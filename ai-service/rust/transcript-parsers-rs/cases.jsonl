@@ -1,0 +1,923 @@
+{"fn": "parse_vtt", "args": ["line1\nline2"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["key_name-1"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["Hello World"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a:b:c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["😀"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["  padded  "], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [":"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ünïcödé"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a..b"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a.b.c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a😀b😀c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["trailing."], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ab"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["tab\tseparated"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [".leading"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["é"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["abc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hello worlda"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["src/a/b.ts"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["emoji 👍🏽 mix"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hello world"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["﻿bom"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["HELLO"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [""], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["straße"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["{name} has {count} itemsabc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["éabc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣabc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["{name} has {count} items"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣ"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["src/a/b.tsab"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["😀key_name-1"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["İstanbul"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["HELLOtab\tseparated"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [":hello world"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["line1\nline2ünïcödé"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["HELLOa😀b😀c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["日本語のテキスト"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["emoji 👍🏽 mixstraße"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["Hello Worldtab\tseparated"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["İstanbulemoji 👍🏽 mix"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["abHELLO"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["trailing.é"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["  padded  line1\nline2"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["line1\nline2src/a/b.ts"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["😀é"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hello worldab"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hello worldstraße"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["./x/**/*.json"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a..b  padded  "], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hellohello"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ns:key.path"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a😀b😀c﻿bom"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["straßeab"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["helloa😀b😀c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["abünïcödé"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["İstanbul{name} has {count} items"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["{name} has {count} itemsa"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hello"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["😀straße"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ünïcödéstraße"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["﻿bomé"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["{name} has {count} itemsns:key.path"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [".leadinga..b"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["  padded  key_name-1"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ünïcödéns:key.path"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣline1\nline2"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["😀abc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["HELLOΣΊΣΥΦΟΣ"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["aa:b:c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ns:key.pathΣΊΣΥΦΟΣ"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["tab\tseparatedtab\tseparated"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a😀b😀ctrailing."], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["😀a..b"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["./x/**/*.json{name} has {count} items"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["line1\nline2é"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["helloa"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ünïcödéİstanbul"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["Hello Worldkey_name-1"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a.b.c./x/**/*.json"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["日本語のテキストé"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [":a..b"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["./x/**/*.json😀"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ünïcödéa.b.c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["trailing.a:b:c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["  padded  a.b.c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣtab\tseparated"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["helloHello World"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["﻿bomHELLO"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["trailing.src/a/b.ts"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hellohello world"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ab:"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣemoji 👍🏽 mix"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["abcsrc/a/b.ts"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["helloünïcödé"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["emoji 👍🏽 mixİstanbul"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["{name} has {count} itemsHELLO"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["HELLO./x/**/*.json"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ünïcödéline1\nline2"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["src/a/b.ts./x/**/*.json"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["HELLOemoji 👍🏽 mix"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ns:key.path😀"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a:b:ca:b:c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["  padded  abc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ns:key.pathhello"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["éHELLO"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hello😀"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ünïcödé:"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["trailing.a.b.c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["key_name-1key_name-1"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["asrc/a/b.ts"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["{name} has {count} items日本語のテキスト"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣ./x/**/*.json"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["İstanbulabc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a:b:chello"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["Hello World  padded  "], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["aba..b"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["src/a/b.tsé"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["é.leading"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["straßekey_name-1"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["﻿bom日本語のテキスト"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["emoji 👍🏽 mixemoji 👍🏽 mix"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["./x/**/*.json.leading"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["abc./x/**/*.json"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [".leadingİstanbul"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ns:key.patha"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["./x/**/*.jsona:b:c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["日本語のテキストabc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["line1\nline2{name} has {count} items"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a:b:csrc/a/b.ts"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["./x/**/*.jsona😀b😀c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["é./x/**/*.json"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["trailing.ünïcödé"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["abstraße"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a  padded  "], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a:b:c﻿bom"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["emoji 👍🏽 mixns:key.path"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ns:key.path日本語のテキスト"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a:b:c{name} has {count} items"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["tab\tseparated😀"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["trailing.😀"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [":a:b:c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a..bemoji 👍🏽 mix"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣHELLO"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["😀a😀b😀c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣ  padded  "], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a😀b😀ca..b"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["Hello Worlda"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["key_name-1ab"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hellokey_name-1"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["emoji 👍🏽 mixsrc/a/b.ts"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["😀Hello World"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣ日本語のテキスト"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["  padded  a"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["İstanbulİstanbul"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a😀b😀ckey_name-1"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a😀b😀c./x/**/*.json"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["  padded  {name} has {count} items"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a:b:cns:key.path"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a:"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["  padded  a..b"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a..bline1\nline2"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["tab\tseparateda:b:c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hello worldemoji 👍🏽 mix"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["HELLOabc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣhello world"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["HELLO  padded  "], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["﻿bomhello world"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ns:key.path﻿bom"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["éline1\nline2"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ababc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a.b.ca:b:c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a.b.cstraße"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣΣΊΣΥΦΟΣ"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["helloİstanbul"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["line1\nline2a"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [".leading😀"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["straße😀"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [":a😀b😀c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["İstanbulünïcödé"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["src/a/b.tshello"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [":line1\nline2"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hello worldHELLO"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hello worldHello World"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["HELLO{name} has {count} items"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["emoji 👍🏽 mixline1\nline2"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a.b.ca.b.c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["straßeé"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["HELLO﻿bom"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": [".leadinghello"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["﻿bomtrailing."], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣa😀b😀c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["straßetab\tseparated"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣ{name} has {count} items"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["hello worldsrc/a/b.ts"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ünïcödéa"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΊΣΥΦΟΣHello World"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["key_name-1a😀b😀c"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["Hello WorldHELLO"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["héllo wörld"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["👍🏽 thumbs"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["日本語"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ılık ırmak"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["👨‍👩‍👧 family"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a b"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a😀b"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a²b x½ y①"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["aⅠb Ⅻ"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a𐐀b 𝐀bc"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["कि ٣٤"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["Iı İi"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["K K k"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ſ s S"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["x‍y 👨‍👩‍👧"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["a b c　d"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["١٢٣ ٤٥"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["𝟘𝟙 ²³"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["snake_case foo-bar o'neil"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ǅungla Ǆ"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["one\r\ntwo threefour"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["café café"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_vtt", "args": ["ΣΑΣ σας ς"], "ok": {"$tuple": ["", []]}}
+{"fn": "parse_json_transcript", "args": [":"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a.b.c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["hello world"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["./x/**/*.json"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["😀"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [""], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["straße"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["{name} has {count} items"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["日本語のテキストHello World"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a:b:c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["line1\nline2"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["﻿bom"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ns:key.path"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["tab\tseparated"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["😀a😀b😀c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["  padded  "], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["emoji 👍🏽 mix:"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["İstanbul"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["src/a/b.tsab"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["é"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ab./x/**/*.json"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ünïcödé"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [":tab\tseparated"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["﻿boma..b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b😀c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["emoji 👍🏽 mix"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [".leading"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["HELLO"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["abc.leading"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["tab\tseparatedhello"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["src/a/b.ts"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a..bé"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ΣΊΣΥΦΟΣkey_name-1"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["Hello World"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["emoji 👍🏽 mixtab\tseparated"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["key_name-1"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["日本語のテキスト"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["﻿bomHello World"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ab"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a..b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["éstraße"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["abc"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ΣΊΣΥΦΟΣ"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["hello"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a:b:cHello World"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["key_name-1ünïcödé"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["trailing."], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [".leadingHello World"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["😀é"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["  padded  src/a/b.ts"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a:b:ca:b:c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ünïcödéa..b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["hello worldline1\nline2"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ab:"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["{name} has {count} items{name} has {count} items"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["😀{name} has {count} items"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a.b.cΣΊΣΥΦΟΣ"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [".leading  padded  "], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["  padded  a"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["😀ab"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["hellohello world"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["  padded  ﻿bom"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a:b:cemoji 👍🏽 mix"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ünïcödéline1\nline2"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["abctrailing."], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a:"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [".leadingstraße"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a..btrailing."], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["abline1\nline2"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b😀cab"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["{name} has {count} itemsa:b:c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["{name} has {count} itemstrailing."], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ns:key.pathab"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["İstanbulİstanbul"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ünïcödéHELLO"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a..b日本語のテキスト"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ünïcödékey_name-1"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["line1\nline2a"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a.b.ctrailing."], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["tab\tseparateda"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["日本語のテキストa.b.c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ünïcödéhello"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["emoji 👍🏽 mixkey_name-1"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a.leading"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["hello worldkey_name-1"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ΣΊΣΥΦΟΣhello world"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["hello worldabc"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ΣΊΣΥΦΟΣ{name} has {count} items"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [":ab"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["straßea"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["HELLOtrailing."], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["helloa.b.c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a.b.cHELLO"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [":trailing."], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a..bab"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["./x/**/*.jsonhello world"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["emoji 👍🏽 mixa..b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ab  padded  "], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["  padded  ΣΊΣΥΦΟΣ"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["emoji 👍🏽 mixa:b:c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["😀a.b.c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["./x/**/*.jsoné"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["Hello Worlda😀b😀c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["abctab\tseparated"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["﻿boma.b.c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b😀cHELLO"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["HELLOa"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["straßeΣΊΣΥΦΟΣ"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["aba:b:c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["emoji 👍🏽 mixstraße"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["abca:b:c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [".leading﻿bom"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["key_name-1{name} has {count} items"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["abca..b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b😀cİstanbul"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ns:key.path  padded  "], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["abca😀b😀c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["HELLOline1\nline2"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [".leadingns:key.path"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a:b:c:"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["HELLOemoji 👍🏽 mix"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["  padded  é"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b😀ca.b.c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["src/a/b.tshello world"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["straße{name} has {count} items"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["éa:b:c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [".leadingtrailing."], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["straßeHello World"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["line1\nline2./x/**/*.json"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["trailing.ab"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ΣΊΣΥΦΟΣ日本語のテキスト"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["abemoji 👍🏽 mix"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["日本語のテキスト😀"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a:b:c{name} has {count} items"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["﻿bomstraße"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ünïcödé😀"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [".leadinghello"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["trailing.src/a/b.ts"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b😀ca..b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ans:key.path"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["trailing.hello world"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["trailing.{name} has {count} items"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["trailing.tab\tseparated"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["éHello World"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a:b:cline1\nline2"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ünïcödéhello world"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b😀cns:key.path"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["Hello Worlda.b.c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ns:key.pathtrailing."], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b😀c.leading"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["helloa..b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b😀cHello World"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b😀ca:b:c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a.b.c{name} has {count} items"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["{name} has {count} itemshello world"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["key_name-1a..b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["İstanbulΣΊΣΥΦΟΣ"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["éa.b.c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ünïcödéHello World"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["HELLOkey_name-1"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["trailing.ns:key.path"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["étab\tseparated"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["abchello world"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["asrc/a/b.ts"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["日本語のテキストünïcödé"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["./x/**/*.jsonhello"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["Hello Worldhello"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["HELLO:"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["İstanbul./x/**/*.json"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["  padded  line1\nline2"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["line1\nline2日本語のテキスト"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [":ΣΊΣΥΦΟΣ"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["éé"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["aa"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["src/a/b.tsa:b:c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["Hello Worldünïcödé"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a..ba.b.c"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ΣΊΣΥΦΟΣstraße"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["emoji 👍🏽 mixns:key.path"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a..bstraße"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["日本語のテキスト日本語のテキスト"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a:b:c./x/**/*.json"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a.b.chello world"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["line1\nline2.leading"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["日本語のテキストstraße"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["hello world:"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["hellosrc/a/b.ts"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["straße  padded  "], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["😀straße"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["﻿bomtrailing."], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["tab\tseparateda..b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["İstanbulab"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": [":日本語のテキスト"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ns:key.path{name} has {count} items"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["HELLOab"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["HELLOHELLO"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a..bsrc/a/b.ts"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["😀日本語のテキスト"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["{name} has {count} items.leading"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["héllo wörld"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["👍🏽 thumbs"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["日本語"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ılık ırmak"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["👨‍👩‍👧 family"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a😀b"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a²b x½ y①"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["aⅠb Ⅻ"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a𐐀b 𝐀bc"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["कि ٣٤"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["Iı İi"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["K K k"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ſ s S"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["x‍y 👨‍👩‍👧"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["a b c　d"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["١٢٣ ٤٥"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["𝟘𝟙 ²³"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["snake_case foo-bar o'neil"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ǅungla Ǆ"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["one\r\ntwo threefour"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["café café"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "parse_json_transcript", "args": ["ΣΑΣ σας ς"], "error": "ValueError: Invalid JSON transcript"}
+{"fn": "check_transcript_quality", "args": ["line1\nline2"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["HELLO"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["İstanbul"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.path"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["key_name-1"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["Hello World"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["./x/**/*.json"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [{"$undefined": true}], "error": "TypeError: check_transcript_quality() missing 1 required positional argument: 'transcript_text'"}
+{"fn": "check_transcript_quality", "args": ["é"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [":"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["hello"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [], "error": "TypeError: check_transcript_quality() missing 1 required positional argument: 'transcript_text'"}
+{"fn": "check_transcript_quality", "args": ["trailing."], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["abc"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["straßeHello World"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [".leading"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["./x/**/*.jsonstraße"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [":straße"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣ﻿bom"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["  padded  a:b:c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["src/a/b.ts"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["日本語のテキストΣΊΣΥΦΟΣ"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["straße"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a..b"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ünïcödé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.pathline1\nline2"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣa.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a😀b😀c.leading"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["😀"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a.b.chello"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mix"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣa:b:c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["tab\tseparated"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["hello world"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.path./x/**/*.json"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["  padded  "], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["İstanbul{name} has {count} items"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a:b:c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [""], "ok": {"$tuple": [400, "Kandungan transkrip atau audio kosong. Tiada percakapan dapat diproses."]}}
+{"fn": "check_transcript_quality", "args": ["ünïcödé{name} has {count} items"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣ./x/**/*.json"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣsrc/a/b.ts"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a..bhello world"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.patha..b"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["line1\nline2:"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ünïcödésrc/a/b.ts"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["key_name-1./x/**/*.json"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣ"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["﻿bom"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mix日本語のテキスト"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["./x/**/*.json日本語のテキスト"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a..bünïcödé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["tab\tseparatedab"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["hello world./x/**/*.json"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["HELLO  padded  "], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["日本語のテキスト😀"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.pathhello world"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["atrailing."], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["é日本語のテキスト"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.path  padded  "], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [".leadinga.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ab"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["src/a/b.tsHello World"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["  padded  HELLO"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["./x/**/*.jsonline1\nline2"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.pathstraße"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["hello:"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["tab\tseparatedHELLO"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["日本語のテキスト"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["helloünïcödé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["﻿bomtrailing."], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a😀"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a😀b😀c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a.b.cünïcödé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a:b:c:"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["{name} has {count} items"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mixhello world"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a.b.ca😀b😀c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a😀b😀ca:b:c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a.b.ca.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a😀b😀ca.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["line1\nline2ab"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["key_name-1tab\tseparated"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["abc  padded  "], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["HELLO{name} has {count} items"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["hello worldns:key.path"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["straßetrailing."], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣünïcödé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.path{name} has {count} items"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["src/a/b.tsé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["straßea😀b😀c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["straßehello world"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a:b:cünïcödé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a..b.leading"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a..b  padded  "], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["{name} has {count} itemsns:key.path"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["Hello Worldİstanbul"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.path日本語のテキスト"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["./x/**/*.jsontrailing."], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mix:"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["src/a/b.tssrc/a/b.ts"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣHello World"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ünïcödéa.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["straßeline1\nline2"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["hello日本語のテキスト"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["﻿bomHELLO"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣ  padded  "], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["./x/**/*.jsontab\tseparated"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mixİstanbul"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["src/a/b.tshello world"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [":key_name-1"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["﻿bomhello"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["😀key_name-1"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣab"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ab﻿bom"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mixHello World"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["abcHello World"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a:b:cΣΊΣΥΦΟΣ"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["key_name-1İstanbul"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["src/a/b.tshello"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a😀b😀c:"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["hello worlda..b"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["日本語のテキストa😀b😀c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["aİstanbul"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["{name} has {count} itemsé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["./x/**/*.json:"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["key_name-1src/a/b.ts"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [":a:b:c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["key_name-1hello"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ab.leading"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mixa.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["é.leading"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a:b:ckey_name-1"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mixa😀b😀c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mixab"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["line1\nline2emoji 👍🏽 mix"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["straße{name} has {count} items"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a😀b😀c日本語のテキスト"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["key_name-1ünïcödé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a..ba.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["😀a"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["trailing.😀"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["line1\nline2  padded  "], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["😀a:b:c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["😀ns:key.path"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [":{name} has {count} items"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["日本語のテキストa..b"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["tab\tseparatedemoji 👍🏽 mix"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣkey_name-1"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["😀hello"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["HELLOé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["HELLO﻿bom"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["tab\tseparated./x/**/*.json"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a.b.ctrailing."], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["aba"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a.b.chello world"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [".leadingsrc/a/b.ts"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [".leadingkey_name-1"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.pathtrailing."], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["abc😀"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["helloab"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["./x/**/*.jsona..b"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ns:key.patha😀b😀c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["İstanbul.leading"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a..bHello World"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["trailing.src/a/b.ts"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["helloHello World"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["  padded  a😀b😀c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a😀b😀ckey_name-1"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["  padded  .leading"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["aba.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mixHELLO"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["::"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["é{name} has {count} items"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (4 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["emoji 👍🏽 mixΣΊΣΥΦΟΣ"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a.b.cline1\nline2"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣ:"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣhello"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["key_name-1﻿bom"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["😀a.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["abns:key.path"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣHELLO"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["İstanbulHello World"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["😀Hello World"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a..b😀"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["İstanbul﻿bom"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣns:key.path"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["asrc/a/b.ts"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ΣΊΣΥΦΟΣé"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["İstanbultab\tseparated"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a..bns:key.path"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["Hello WorldHELLO"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["abΣΊΣΥΦΟΣ"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["éa.b.c"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["abcstraße"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["tab\tseparated😀"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["src/a/b.tsHELLO"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": [".leadingabc"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["héllo wörld"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["👍🏽 thumbs"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["日本語"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["ılık ırmak"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["👨‍👩‍👧 family"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a b"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a😀b"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (1 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a²b x½ y①"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (3 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["aⅠb Ⅻ"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["a𐐀b 𝐀bc"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "check_transcript_quality", "args": ["कि ٣٤"], "ok": {"$tuple": [422, "Transkrip terlalu pendek (2 perkataan). Audio mungkin tidak mengandungi percakapan yang jelas, terlalu bising, atau terlalu singkat untuk dijana minit mesyuarat. Sila cuba audio yang lebih panjang atau lebih jelas."]}}
+{"fn": "escape_xml", "args": ["trailing."], "ok": "trailing."}
+{"fn": "escape_xml", "args": ["src/a/b.ts"], "ok": "src/a/b.ts"}
+{"fn": "escape_xml", "args": ["😀"], "ok": "😀"}
+{"fn": "escape_xml", "args": ["tab\tseparated"], "ok": "tab\tseparated"}
+{"fn": "escape_xml", "args": ["abc"], "ok": "abc"}
+{"fn": "escape_xml", "args": ["  padded  "], "ok": "padded"}
+{"fn": "escape_xml", "args": ["emoji 👍🏽 mix"], "ok": "emoji 👍🏽 mix"}
+{"fn": "escape_xml", "args": ["ΣΊΣΥΦΟΣ"], "ok": "ΣΊΣΥΦΟΣ"}
+{"fn": "escape_xml", "args": [{"$undefined": true}], "error": "TypeError: escape_xml() missing 1 required positional argument: 'val'"}
+{"fn": "escape_xml", "args": [], "error": "TypeError: escape_xml() missing 1 required positional argument: 'val'"}
+{"fn": "escape_xml", "args": ["straßeİstanbul"], "ok": "straßeİstanbul"}
+{"fn": "escape_xml", "args": ["./x/**/*.json"], "ok": "./x/**/*.json"}
+{"fn": "escape_xml", "args": ["a😀b😀c"], "ok": "a😀b😀c"}
+{"fn": "escape_xml", "args": ["HELLOtrailing."], "ok": "HELLOtrailing."}
+{"fn": "escape_xml", "args": ["a😀b😀cHELLO"], "ok": "a😀b😀cHELLO"}
+{"fn": "escape_xml", "args": [":"], "ok": ":"}
+{"fn": "escape_xml", "args": ["a.b.c"], "ok": "a.b.c"}
+{"fn": "escape_xml", "args": ["﻿bomkey_name-1"], "ok": "﻿bomkey_name-1"}
+{"fn": "escape_xml", "args": ["  padded  line1\nline2"], "ok": "padded  line1\nline2"}
+{"fn": "escape_xml", "args": ["ΣΊΣΥΦΟΣa:b:c"], "ok": "ΣΊΣΥΦΟΣa:b:c"}
+{"fn": "escape_xml", "args": ["aba..b"], "ok": "aba..b"}
+{"fn": "escape_xml", "args": ["ns:key.path"], "ok": "ns:key.path"}
+{"fn": "escape_xml", "args": ["straße"], "ok": "straße"}
+{"fn": "escape_xml", "args": ["a:b:c"], "ok": "a:b:c"}
+{"fn": "escape_xml", "args": ["abc日本語のテキスト"], "ok": "abc日本語のテキスト"}
+{"fn": "escape_xml", "args": ["line1\nline2"], "ok": "line1\nline2"}
+{"fn": "escape_xml", "args": ["src/a/b.tsns:key.path"], "ok": "src/a/b.tsns:key.path"}
+{"fn": "escape_xml", "args": [".leading"], "ok": ".leading"}
+{"fn": "escape_xml", "args": ["ab"], "ok": "ab"}
+{"fn": "escape_xml", "args": ["a"], "ok": "a"}
+{"fn": "escape_xml", "args": ["hello"], "ok": "hello"}
+{"fn": "escape_xml", "args": ["é"], "ok": "é"}
+{"fn": "escape_xml", "args": ["İstanbul"], "ok": "İstanbul"}
+{"fn": "escape_xml", "args": ["﻿bom"], "ok": "﻿bom"}
+{"fn": "escape_xml", "args": ["日本語のテキストsrc/a/b.ts"], "ok": "日本語のテキストsrc/a/b.ts"}
+{"fn": "escape_xml", "args": ["a..b"], "ok": "a..b"}
+{"fn": "escape_xml", "args": ["hello world"], "ok": "hello world"}
+{"fn": "escape_xml", "args": ["HELLO"], "ok": "HELLO"}
+{"fn": "escape_xml", "args": ["aline1\nline2"], "ok": "aline1\nline2"}
+{"fn": "escape_xml", "args": [":a"], "ok": ":a"}
+{"fn": "escape_xml", "args": ["{name} has {count} items"], "ok": "{name} has {count} items"}
+{"fn": "escape_xml", "args": ["  padded  ns:key.path"], "ok": "padded  ns:key.path"}
+{"fn": "escape_xml", "args": ["./x/**/*.jsonkey_name-1"], "ok": "./x/**/*.jsonkey_name-1"}
+{"fn": "escape_xml", "args": ["Hello World"], "ok": "Hello World"}
+{"fn": "escape_xml", "args": ["﻿bomabc"], "ok": "﻿bomabc"}
+{"fn": "escape_xml", "args": [""], "ok": ""}
+{"fn": "escape_xml", "args": ["ünïcödé"], "ok": "ünïcödé"}
+{"fn": "escape_xml", "args": ["😀.leading"], "ok": "😀.leading"}
+{"fn": "escape_xml", "args": ["hello worldé"], "ok": "hello worldé"}
+{"fn": "escape_xml", "args": ["key_name-1"], "ok": "key_name-1"}
+{"fn": "escape_xml", "args": ["emoji 👍🏽 mix:"], "ok": "emoji 👍🏽 mix:"}
+{"fn": "escape_xml", "args": ["a:b:c.leading"], "ok": "a:b:c.leading"}
+{"fn": "escape_xml", "args": ["é﻿bom"], "ok": "é﻿bom"}
+{"fn": "escape_xml", "args": ["日本語のテキスト"], "ok": "日本語のテキスト"}
+{"fn": "escape_xml", "args": ["straßeΣΊΣΥΦΟΣ"], "ok": "straßeΣΊΣΥΦΟΣ"}
+{"fn": "escape_xml", "args": ["a.b.cab"], "ok": "a.b.cab"}
+{"fn": "escape_xml", "args": ["a:b:cİstanbul"], "ok": "a:b:cİstanbul"}
+{"fn": "escape_xml", "args": ["line1\nline2ünïcödé"], "ok": "line1\nline2ünïcödé"}
+{"fn": "escape_xml", "args": ["emoji 👍🏽 mixkey_name-1"], "ok": "emoji 👍🏽 mixkey_name-1"}
+{"fn": "escape_xml", "args": ["a.b.cünïcödé"], "ok": "a.b.cünïcödé"}
+{"fn": "escape_xml", "args": ["line1\nline2a.b.c"], "ok": "line1\nline2a.b.c"}
+{"fn": "escape_xml", "args": ["abc{name} has {count} items"], "ok": "abc{name} has {count} items"}
+{"fn": "escape_xml", "args": ["日本語のテキストtrailing."], "ok": "日本語のテキストtrailing."}
+{"fn": "escape_xml", "args": ["ns:key.pathhello world"], "ok": "ns:key.pathhello world"}
+{"fn": "escape_xml", "args": ["﻿bomab"], "ok": "﻿bomab"}
+{"fn": "escape_xml", "args": ["hello world﻿bom"], "ok": "hello world﻿bom"}
+{"fn": "escape_xml", "args": ["helloΣΊΣΥΦΟΣ"], "ok": "helloΣΊΣΥΦΟΣ"}
+{"fn": "escape_xml", "args": ["a😀b😀ca.b.c"], "ok": "a😀b😀ca.b.c"}
+{"fn": "escape_xml", "args": ["straße😀"], "ok": "straße😀"}
+{"fn": "escape_xml", "args": ["a.leading"], "ok": "a.leading"}
+{"fn": "escape_xml", "args": ["ünïcödéa..b"], "ok": "ünïcödéa..b"}
+{"fn": "escape_xml", "args": ["hello world  padded  "], "ok": "hello world  padded"}
+{"fn": "escape_xml", "args": ["  padded  trailing."], "ok": "padded  trailing."}
+{"fn": "escape_xml", "args": ["﻿bom{name} has {count} items"], "ok": "﻿bom{name} has {count} items"}
+{"fn": "escape_xml", "args": ["a..ba:b:c"], "ok": "a..ba:b:c"}
+{"fn": "escape_xml", "args": ["line1\nline2HELLO"], "ok": "line1\nline2HELLO"}
+{"fn": "escape_xml", "args": ["key_name-1hello world"], "ok": "key_name-1hello world"}
+{"fn": "escape_xml", "args": ["line1\nline2straße"], "ok": "line1\nline2straße"}
+{"fn": "escape_xml", "args": ["étab\tseparated"], "ok": "étab\tseparated"}
+{"fn": "escape_xml", "args": ["{name} has {count} itemsa:b:c"], "ok": "{name} has {count} itemsa:b:c"}
+{"fn": "escape_xml", "args": ["line1\nline2src/a/b.ts"], "ok": "line1\nline2src/a/b.ts"}
+{"fn": "escape_xml", "args": ["  padded  é"], "ok": "padded  é"}
+{"fn": "escape_xml", "args": ["Hello Worldabc"], "ok": "Hello Worldabc"}
+{"fn": "escape_xml", "args": ["日本語のテキストns:key.path"], "ok": "日本語のテキストns:key.path"}
+{"fn": "escape_xml", "args": ["İstanbul.leading"], "ok": "İstanbul.leading"}
+{"fn": "escape_xml", "args": ["a:b:c  padded  "], "ok": "a:b:c  padded"}
+{"fn": "escape_xml", "args": ["ünïcödé.leading"], "ok": "ünïcödé.leading"}
+{"fn": "escape_xml", "args": ["a..ba.b.c"], "ok": "a..ba.b.c"}
+{"fn": "escape_xml", "args": ["aabc"], "ok": "aabc"}
+{"fn": "escape_xml", "args": ["{name} has {count} items{name} has {count} items"], "ok": "{name} has {count} items{name} has {count} items"}
+{"fn": "escape_xml", "args": ["tab\tseparateda"], "ok": "tab\tseparateda"}
+{"fn": "escape_xml", "args": ["ékey_name-1"], "ok": "ékey_name-1"}
+{"fn": "escape_xml", "args": ["ns:key.patha:b:c"], "ok": "ns:key.patha:b:c"}
+{"fn": "escape_xml", "args": ["straßeHELLO"], "ok": "straßeHELLO"}
+{"fn": "escape_xml", "args": ["  padded  ./x/**/*.json"], "ok": "padded  ./x/**/*.json"}
+{"fn": "escape_xml", "args": ["﻿boma.b.c"], "ok": "﻿boma.b.c"}
+{"fn": "escape_xml", "args": ["hello日本語のテキスト"], "ok": "hello日本語のテキスト"}
+{"fn": "escape_xml", "args": ["hello{name} has {count} items"], "ok": "hello{name} has {count} items"}
+{"fn": "escape_xml", "args": ["ΣΊΣΥΦΟΣemoji 👍🏽 mix"], "ok": "ΣΊΣΥΦΟΣemoji 👍🏽 mix"}
+{"fn": "escape_xml", "args": ["line1\nline2hello world"], "ok": "line1\nline2hello world"}
+{"fn": "escape_xml", "args": ["emoji 👍🏽 mixsrc/a/b.ts"], "ok": "emoji 👍🏽 mixsrc/a/b.ts"}
+{"fn": "escape_xml", "args": ["tab\tseparated😀"], "ok": "tab\tseparated😀"}
+{"fn": "escape_xml", "args": ["😀tab\tseparated"], "ok": "😀tab\tseparated"}
+{"fn": "escape_xml", "args": ["  padded  tab\tseparated"], "ok": "padded  tab\tseparated"}
+{"fn": "escape_xml", "args": ["line1\nline2a:b:c"], "ok": "line1\nline2a:b:c"}
+{"fn": "escape_xml", "args": ["hello worlda.b.c"], "ok": "hello worlda.b.c"}
+{"fn": "escape_xml", "args": ["line1\nline2a..b"], "ok": "line1\nline2a..b"}
+{"fn": "escape_xml", "args": [":hello"], "ok": ":hello"}
+{"fn": "escape_xml", "args": ["a:b:cline1\nline2"], "ok": "a:b:cline1\nline2"}
+{"fn": "escape_xml", "args": ["Hello WorldΣΊΣΥΦΟΣ"], "ok": "Hello WorldΣΊΣΥΦΟΣ"}
+{"fn": "escape_xml", "args": ["tab\tseparated.leading"], "ok": "tab\tseparated.leading"}
+{"fn": "escape_xml", "args": ["ns:key.pathabc"], "ok": "ns:key.pathabc"}
+{"fn": "escape_xml", "args": ["emoji 👍🏽 mixΣΊΣΥΦΟΣ"], "ok": "emoji 👍🏽 mixΣΊΣΥΦΟΣ"}
+{"fn": "escape_xml", "args": ["key_name-1tab\tseparated"], "ok": "key_name-1tab\tseparated"}
+{"fn": "escape_xml", "args": ["😀﻿bom"], "ok": "😀﻿bom"}
+{"fn": "escape_xml", "args": ["Hello Worlda😀b😀c"], "ok": "Hello Worlda😀b😀c"}
+{"fn": "escape_xml", "args": ["key_name-1abc"], "ok": "key_name-1abc"}
+{"fn": "escape_xml", "args": ["ns:key.patha.b.c"], "ok": "ns:key.patha.b.c"}
+{"fn": "escape_xml", "args": ["helloemoji 👍🏽 mix"], "ok": "helloemoji 👍🏽 mix"}
+{"fn": "escape_xml", "args": ["İstanbula.b.c"], "ok": "İstanbula.b.c"}
+{"fn": "escape_xml", "args": ["./x/**/*.jsona..b"], "ok": "./x/**/*.jsona..b"}
+{"fn": "escape_xml", "args": ["hello worldtrailing."], "ok": "hello worldtrailing."}
+{"fn": "escape_xml", "args": [".leadingünïcödé"], "ok": ".leadingünïcödé"}
+{"fn": "escape_xml", "args": ["ΣΊΣΥΦΟΣline1\nline2"], "ok": "ΣΊΣΥΦΟΣline1\nline2"}
+{"fn": "escape_xml", "args": ["日本語のテキストa"], "ok": "日本語のテキストa"}
+{"fn": "escape_xml", "args": ["helloa😀b😀c"], "ok": "helloa😀b😀c"}
+{"fn": "escape_xml", "args": ["a..bemoji 👍🏽 mix"], "ok": "a..bemoji 👍🏽 mix"}
+{"fn": "escape_xml", "args": ["ΣΊΣΥΦΟΣab"], "ok": "ΣΊΣΥΦΟΣab"}
+{"fn": "escape_xml", "args": ["ab日本語のテキスト"], "ok": "ab日本語のテキスト"}
+{"fn": "escape_xml", "args": ["src/a/b.tsHELLO"], "ok": "src/a/b.tsHELLO"}
+{"fn": "escape_xml", "args": ["ΣΊΣΥΦΟΣtab\tseparated"], "ok": "ΣΊΣΥΦΟΣtab\tseparated"}
+{"fn": "escape_xml", "args": [".leading  padded  "], "ok": ".leading  padded"}
+{"fn": "escape_xml", "args": ["straße./x/**/*.json"], "ok": "straße./x/**/*.json"}
+{"fn": "escape_xml", "args": ["./x/**/*.jsonHello World"], "ok": "./x/**/*.jsonHello World"}
+{"fn": "escape_xml", "args": ["Hello Worldstraße"], "ok": "Hello Worldstraße"}
+{"fn": "escape_xml", "args": ["a:b:cabc"], "ok": "a:b:cabc"}
+{"fn": "escape_xml", "args": ["éHELLO"], "ok": "éHELLO"}
+{"fn": "escape_xml", "args": ["a:b:c日本語のテキスト"], "ok": "a:b:c日本語のテキスト"}
+{"fn": "escape_xml", "args": ["HELLOa😀b😀c"], "ok": "HELLOa😀b😀c"}
+{"fn": "escape_xml", "args": [".leadinga.b.c"], "ok": ".leadinga.b.c"}
+{"fn": "escape_xml", "args": [":HELLO"], "ok": ":HELLO"}
+{"fn": "escape_xml", "args": ["trailing.{name} has {count} items"], "ok": "trailing.{name} has {count} items"}
+{"fn": "escape_xml", "args": ["😀a:b:c"], "ok": "😀a:b:c"}
+{"fn": "escape_xml", "args": ["src/a/b.ts.leading"], "ok": "src/a/b.ts.leading"}
+{"fn": "escape_xml", "args": ["ünïcödéİstanbul"], "ok": "ünïcödéİstanbul"}
+{"fn": "escape_xml", "args": ["straße﻿bom"], "ok": "straße﻿bom"}
+{"fn": "escape_xml", "args": ["abca.b.c"], "ok": "abca.b.c"}
+{"fn": "escape_xml", "args": ["line1\nline2line1\nline2"], "ok": "line1\nline2line1\nline2"}
+{"fn": "escape_xml", "args": [":Hello World"], "ok": ":Hello World"}
+{"fn": "escape_xml", "args": ["src/a/b.tsa:b:c"], "ok": "src/a/b.tsa:b:c"}
+{"fn": "escape_xml", "args": ["a..b{name} has {count} items"], "ok": "a..b{name} has {count} items"}
+{"fn": "escape_xml", "args": ["abcΣΊΣΥΦΟΣ"], "ok": "abcΣΊΣΥΦΟΣ"}
+{"fn": "escape_xml", "args": [":﻿bom"], "ok": ":﻿bom"}
+{"fn": "escape_xml", "args": ["a..bΣΊΣΥΦΟΣ"], "ok": "a..bΣΊΣΥΦΟΣ"}
+{"fn": "escape_xml", "args": ["日本語のテキスト﻿bom"], "ok": "日本語のテキスト﻿bom"}
+{"fn": "escape_xml", "args": ["./x/**/*.jsonstraße"], "ok": "./x/**/*.jsonstraße"}
+{"fn": "escape_xml", "args": ["a.b.c﻿bom"], "ok": "a.b.c﻿bom"}
+{"fn": "escape_xml", "args": ["İstanbula😀b😀c"], "ok": "İstanbula😀b😀c"}
+{"fn": "escape_xml", "args": ["﻿bomHello World"], "ok": "﻿bomHello World"}
+{"fn": "escape_xml", "args": ["hellosrc/a/b.ts"], "ok": "hellosrc/a/b.ts"}
+{"fn": "escape_xml", "args": ["ünïcödéstraße"], "ok": "ünïcödéstraße"}
+{"fn": "escape_xml", "args": ["src/a/b.ts:"], "ok": "src/a/b.ts:"}
+{"fn": "escape_xml", "args": ["hello worldünïcödé"], "ok": "hello worldünïcödé"}
+{"fn": "escape_xml", "args": ["HELLOkey_name-1"], "ok": "HELLOkey_name-1"}
+{"fn": "escape_xml", "args": ["aünïcödé"], "ok": "aünïcödé"}
+{"fn": "escape_xml", "args": ["abhello"], "ok": "abhello"}
+{"fn": "escape_xml", "args": ["line1\nline2İstanbul"], "ok": "line1\nline2İstanbul"}
+{"fn": "escape_xml", "args": ["a{name} has {count} items"], "ok": "a{name} has {count} items"}
+{"fn": "escape_xml", "args": ["./x/**/*.jsonsrc/a/b.ts"], "ok": "./x/**/*.jsonsrc/a/b.ts"}
+{"fn": "escape_xml", "args": ["tab\tseparatedünïcödé"], "ok": "tab\tseparatedünïcödé"}
+{"fn": "escape_xml", "args": ["HELLOİstanbul"], "ok": "HELLOİstanbul"}
+{"fn": "escape_xml", "args": ["İstanbula"], "ok": "İstanbula"}
+{"fn": "escape_xml", "args": ["hello worldab"], "ok": "hello worldab"}
+{"fn": "escape_xml", "args": [":key_name-1"], "ok": ":key_name-1"}
+{"fn": "escape_xml", "args": ["éünïcödé"], "ok": "éünïcödé"}
+{"fn": "escape_xml", "args": ["a:b:ca:b:c"], "ok": "a:b:ca:b:c"}
+{"fn": "escape_xml", "args": ["😀a..b"], "ok": "😀a..b"}
+{"fn": "escape_xml", "args": ["😀:"], "ok": "😀:"}
+{"fn": "escape_xml", "args": ["İstanbulünïcödé"], "ok": "İstanbulünïcödé"}
+{"fn": "escape_xml", "args": ["abchello"], "ok": "abchello"}
+{"fn": "escape_xml", "args": ["İstanbulhello"], "ok": "İstanbulhello"}
+{"fn": "escape_xml", "args": ["hellohello world"], "ok": "hellohello world"}
+{"fn": "escape_xml", "args": ["日本語のテキストünïcödé"], "ok": "日本語のテキストünïcödé"}
+{"fn": "escape_xml", "args": ["key_name-1:"], "ok": "key_name-1:"}
+{"fn": "escape_xml", "args": ["emoji 👍🏽 mixline1\nline2"], "ok": "emoji 👍🏽 mixline1\nline2"}
+{"fn": "escape_xml", "args": ["tab\tseparatedns:key.path"], "ok": "tab\tseparatedns:key.path"}
+{"fn": "escape_xml", "args": ["a😀b😀c:"], "ok": "a😀b😀c:"}
+{"fn": "escape_xml", "args": ["HELLO:"], "ok": "HELLO:"}
+{"fn": "escape_xml", "args": ["atab\tseparated"], "ok": "atab\tseparated"}
+{"fn": "escape_xml", "args": ["straße{name} has {count} items"], "ok": "straße{name} has {count} items"}
+{"fn": "escape_xml", "args": ["ns:key.pathhello"], "ok": "ns:key.pathhello"}
+{"fn": "escape_xml", "args": ["日本語のテキストİstanbul"], "ok": "日本語のテキストİstanbul"}
+{"fn": "escape_xml", "args": ["İstanbulΣΊΣΥΦΟΣ"], "ok": "İstanbulΣΊΣΥΦΟΣ"}
+{"fn": "escape_xml", "args": ["éhello"], "ok": "éhello"}
+{"fn": "escape_xml", "args": ["tab\tseparated:"], "ok": "tab\tseparated:"}
+{"fn": "escape_xml", "args": [".leadingkey_name-1"], "ok": ".leadingkey_name-1"}
+{"fn": "escape_xml", "args": ["tab\tseparated﻿bom"], "ok": "tab\tseparated﻿bom"}
+{"fn": "escape_xml", "args": ["emoji 👍🏽 mixünïcödé"], "ok": "emoji 👍🏽 mixünïcödé"}
+{"fn": "escape_xml", "args": ["İstanbulabc"], "ok": "İstanbulabc"}
+{"fn": "escape_xml", "args": ["a:b:cstraße"], "ok": "a:b:cstraße"}
+{"fn": "escape_xml", "args": ["héllo wörld"], "ok": "héllo wörld"}
+{"fn": "escape_xml", "args": ["👍🏽 thumbs"], "ok": "👍🏽 thumbs"}
+{"fn": "escape_xml", "args": ["日本語"], "ok": "日本語"}
+{"fn": "escape_xml", "args": ["ılık ırmak"], "ok": "ılık ırmak"}
+{"fn": "escape_xml", "args": ["👨‍👩‍👧 family"], "ok": "👨‍👩‍👧 family"}
+{"fn": "escape_xml", "args": ["a b"], "ok": "a b"}
+{"fn": "escape_xml", "args": ["a😀b"], "ok": "a😀b"}
+{"fn": "escape_xml", "args": ["a²b x½ y①"], "ok": "a²b x½ y①"}
+{"fn": "escape_xml", "args": ["aⅠb Ⅻ"], "ok": "aⅠb Ⅻ"}
+{"fn": "escape_xml", "args": ["a𐐀b 𝐀bc"], "ok": "a𐐀b 𝐀bc"}
+{"fn": "escape_xml", "args": ["कि ٣٤"], "ok": "कि ٣٤"}
+{"fn": "escape_xml", "args": ["MESYUARAT SEMAKAN SILIBUS FAKULTI SAINS KOMPUTER"], "ok": "MESYUARAT SEMAKAN SILIBUS FAKULTI SAINS KOMPUTER"}
+{"fn": "escape_xml", "args": ["Tidak dinyatakan dengan jelas dalam transkrip"], "ok": "Tidak dinyatakan dengan jelas dalam transkrip"}
+{"fn": "escape_xml", "args": ["Bilik Mesyuarat Senat Fakulti"], "ok": "Bilik Mesyuarat Senat Fakulti"}
+{"fn": "escape_xml", "args": ["Prof. Madya Dr. Noraini (Dekan), Dr. Khairul (Ketua Program AI), Puan Salmah (Pegawai Peperiksaan)"], "ok": "Prof. Madya Dr. Noraini (Dekan), Dr. Khairul (Ketua Program AI), Puan Salmah (Pegawai Peperiksaan)"}
+{"fn": "escape_xml", "args": ["Semakan silibus program Kecerdasan Buatan dan Sains Data"], "ok": "Semakan silibus program Kecerdasan Buatan dan Sains Data"}
+{"fn": "escape_xml", "args": ["Ringkasan berstruktur daripada transkrip rakaman. Istilah atau singkatan yang tidak jelas serta tarikh dan pemilik tindakan yang belum dapat disahkan hendaklah disemak sebelum minit disahkan."], "ok": "Ringkasan berstruktur daripada transkrip rakaman. Istilah atau singkatan yang tidak jelas serta tarikh dan pemilik tindakan yang belum dapat disahkan hendaklah disemak sebelum minit disahkan."}
+{"fn": "escape_xml", "args": ["Pengerusi memulakan mesyuarat dengan memaklumkan bahawa agenda mesyuarat fakulti hari ini adalah menyemak silibus baharu bagi program Kecerdasan Buatan dan Sains Data."], "ok": "Pengerusi memulakan mesyuarat dengan memaklumkan bahawa agenda mesyuarat fakulti hari ini adalah menyemak silibus baharu bagi program Kecerdasan Buatan dan Sains Data."}
+{"fn": "escape_xml", "args": ["Semakan Silibus Program AI"], "ok": "Semakan Silibus Program AI"}
+{"fn": "escape_xml", "args": ["Pengemaskinian modul pembelajaran mesin mendalam"], "ok": "Pengemaskinian modul pembelajaran mesin mendalam"}
+{"fn": "escape_xml", "args": ["Penyediaan jadual pengesahan senat bagi program baharu"], "ok": "Penyediaan jadual pengesahan senat bagi program baharu"}
+{"fn": "escape_xml", "args": ["Persetujuan pengemaskinian sukatan pelajaran dan penyelarasan jadual senat."], "ok": "Persetujuan pengemaskinian sukatan pelajaran dan penyelarasan jadual senat."}
+{"fn": "escape_xml", "args": ["01"], "ok": "01"}
+{"fn": "escape_xml", "args": ["Serahkan draf sukatan pelajaran modul pembelajaran mesin"], "ok": "Serahkan draf sukatan pelajaran modul pembelajaran mesin"}
+{"fn": "escape_xml", "args": ["Dr. Khairul (Ketua Program AI)"], "ok": "Dr. Khairul (Ketua Program AI)"}
+{"fn": "escape_xml", "args": ["Hari Isnin depan"], "ok": "Hari Isnin depan"}
+{"fn": "escape_xml", "args": ["02"], "ok": "02"}
+{"fn": "escape_xml", "args": ["Sediakan jadual pengesahan senat"], "ok": "Sediakan jadual pengesahan senat"}
+{"fn": "escape_xml", "args": ["Puan Salmah (Pegawai Peperiksaan)"], "ok": "Puan Salmah (Pegawai Peperiksaan)"}
+{"fn": "escape_xml", "args": ["Akhir bulan ini"], "ok": "Akhir bulan ini"}
+{"fn": "escape_xml", "args": ["Mesyuarat senat fakulti ditangguhkan dengan ucapan penghargaan."], "ok": "Mesyuarat senat fakulti ditangguhkan dengan ucapan penghargaan."}
+{"fn": "escape_xml", "args": ["Tarikh, masa, lokasi, jawatan dan senarai kehadiran; nama penuh projek serta singkatan yang disebut; senarai dokumen wajib; keputusan sebenar dan status tandatangan serta laporan serahan."], "ok": "Tarikh, masa, lokasi, jawatan dan senarai kehadiran; nama penuh projek serta singkatan yang disebut; senarai dokumen wajib; keputusan sebenar dan status tandatangan serta laporan serahan."}
+{"fn": "escape_xml", "args": ["MESYUARAT KEJURUTERAAN SISTEM"], "ok": "MESYUARAT KEJURUTERAAN SISTEM"}
+{"fn": "escape_xml", "args": ["Untuk pengesahan urus setia berdasarkan rekod kehadiran rasmi"], "ok": "Untuk pengesahan urus setia berdasarkan rekod kehadiran rasmi"}
+{"fn": "escape_xml", "args": ["Nota Minit"], "ok": "Nota Minit"}
+{"fn": "escape_xml", "args": ["Ringkasan eksekutif mesyuarat kejuruteraan."], "ok": "Ringkasan eksekutif mesyuarat kejuruteraan."}
+{"fn": "escape_xml", "args": ["Perkara Utama Yang Dibincangkan"], "ok": "Perkara Utama Yang Dibincangkan"}
+{"fn": "escape_xml", "args": ["Isu 1: Prestasi pangkalan data."], "ok": "Isu 1: Prestasi pangkalan data."}
+{"fn": "escape_xml", "args": ["Perincian Teknikal dan Operasi"], "ok": "Perincian Teknikal dan Operasi"}
+{"fn": "escape_xml", "args": ["Isu 2: Skala pelayan."], "ok": "Isu 2: Skala pelayan."}
+{"fn": "escape_xml", "args": ["Keputusan: Menaik taraf nod pangkalan data."], "ok": "Keputusan: Menaik taraf nod pangkalan data."}
+{"fn": "escape_xml", "args": ["Laksana penalaan indeks"], "ok": "Laksana penalaan indeks"}
+{"fn": "escape_xml", "args": ["Ahmad"], "ok": "Ahmad"}
+{"fn": "escape_xml", "args": ["Jumaat"], "ok": "Jumaat"}
+{"fn": "escape_xml", "args": ["Mesyuarat ditangguhkan dengan ucapan terima kasih."], "ok": "Mesyuarat ditangguhkan dengan ucapan terima kasih."}
+{"fn": "parse_vtt", "args": ["WEBVTT\n\n00:00:02.000 --> 00:00:10.125\n<v Nadhirah (Head of Data & Analytics)>Selamat pagi semua. Terima kasih kerana menyertai sesi semakan migrasi gudang data awan baharu dan tadbir urus data syarikat.\n\n00:01:43.141 --> 00:01:53.281\n<v Luqman (Data Engineer)>Selamat pagi Nadhirah. Saya sudah membawa status pemindahan saluran paip ETL daripada pangkalan data lama ke gudang data baharu serta metrik kelajuan kueri.\n\n00:04:02.812 --> 00:04:11.327\n<v Priya (Data Governance Specialist)>Selamat pagi semua. Saya pula telah menyediakan katalog data, peraturan kualiti data, dan senarai kawalan akses berasaskan peranan.\n\n00:06:07.499 --> 00:06:17.639\n<v Hisham (Senior BI Analyst)>Hai semua, bagi pihak penganalisis perniagaan, saya membawa laporan perbandingan hasil kueri antara sistem lama dan sistem baharu serta isu definisi metrik.\n\n00:08:06.835 --> 00:08:12.490\n<v Nadhirah (Head of Data & Analytics)>Bagus. Luqman, sejauh manakah kemajuan pemindahan saluran paip data setakat minggu ini?\n\n00:09:49.046 --> 00:09:57.496\n<v Luqman (Data Engineer)>Daripada 36 saluran paip ETL yang dikenal pasti, 29 saluran paip telah berjaya dipindahkan dan berjalan secara harian tanpa ralat.\n\n00:11:56.409 --> 00:12:06.614\n<v Luqman (Data Engineer)>Baki tujuh saluran paip lagi melibatkan data jualan bersejarah selama lima tahun yang memerlukan pembersihan format tarikh dan mata wang sebelum dimuat naik.\n\n00:13:54.139 --> 00:14:04.539\n<v Hisham (Senior BI Analyst)>Dalam ujian perbandingan yang kami jalankan minggu lepas, kueri laporan bulanan yang sebelum ini mengambil masa 11 minit kini selesai dalam masa 42 saat sahaja.\n\n00:16:14.345 --> 00:16:27.865\n<v Hisham (Senior BI Analyst)>Namun, kami perasan terdapat perbezaan kecil pada definisi 'pelanggan aktif' antara laporan pemasaran dan laporan kewangan kerana satu pihak mengira langganan percubaan dan satu lagi hanya langganan berbayar.\n\n00:18:55.957 --> 00:19:06.292\n<v Nadhirah (Head of Data & Analytics)>Isu definisi metrik itu sangat penting. Priya, bagaimanakah kita dapat menyeragamkan kamus metrik rasmi supaya semua jabatan merujuk kepada definisi yang sama?\n\n00:20:45.660 --> 00:20:55.605\n<v Priya (Data Governance Specialist)>Kami sedang membina glosari metrik berpusat di dalam katalog data yang mengaitkan setiap KPI dengan formula SQL rasmi serta pemilik data yang diluluskan.\n\n00:22:58.374 --> 00:23:10.529\n<v Priya (Data Governance Specialist)>Selain itu, kami juga menetapkan peraturan kualiti data automatik yang akan menghantar amaran sekiranya terdapat nilai kosong atau pendua melebihi 0.5 peratus pada mana-mana jadual utama.\n\n00:25:29.283 --> 00:25:42.998\n<v Luqman (Data Engineer)>Dari sudut keselamatan data, akses kepada jadual data mentah pelanggan akan dihadkan kepada jurutera data sahaja, manakala penganalisis dan staf perniagaan akan menggunakan pandangan agregat yang telah disahkan.\n\n00:27:52.164 --> 00:28:00.809\n<v Nadhirah (Head of Data & Analytics)>Langkah itu selari dengan prinsip kawalan akses berasaskan peranan kita. Bilakah kita sasarkan migrasi penuh gudang data ini selesai?\n\n00:29:31.165 --> 00:29:39.615\n<v Luqman (Data Engineer)>Kita sasarkan kesemua tujuh saluran paip data bersejarah siap dimuat naik dan disahkan menjelang akhir minggu kedua bulan hadapan.\n\n00:31:32.641 --> 00:31:42.001\n<v Nadhirah (Head of Data & Analytics)>Mari kita rumuskan tindakan susulan minggu ini. Luqman akan menyiapkan pembersihan skrip bagi baki tujuh saluran paip ETL menjelang hari Jumaat.\n\n00:33:29.301 --> 00:33:38.726\n<v Priya (Data Governance Specialist)>Saya akan menerbitkan draf glosari metrik rasmi termasuk definisi pelanggan aktif dan mengedarkannya kepada ketua jabatan pada hari Selasa depan.\n\n00:35:42.015 --> 00:35:51.310\n<v Hisham (Senior BI Analyst)>Saya pula akan memindahkan lima laporan papan pemuka eksekutif ke sumber data baharu dan mengesahkan ketepatan angkanya pada hari Khamis depan.\n\n00:37:43.491 --> 00:37:50.706\n<v Nadhirah (Head of Data & Analytics)>Terima kasih semua atas kerjasama teknikal dan tadbir urus yang sangat baik. Selamat pagi dan selamat bertugas.\n"], "ok": {"$tuple": ["Nadhirah (Head of Data & Analytics): Selamat pagi semua. Terima kasih kerana menyertai sesi semakan migrasi gudang data awan baharu dan tadbir urus data syarikat.\nLuqman (Data Engineer): Selamat pagi Nadhirah. Saya sudah membawa status pemindahan saluran paip ETL daripada pangkalan data lama ke gudang data baharu serta metrik kelajuan kueri.\nPriya (Data Governance Specialist): Selamat pagi semua. Saya pula telah menyediakan katalog data, peraturan kualiti data, dan senarai kawalan akses berasaskan peranan.\nHisham (Senior BI Analyst): Hai semua, bagi pihak penganalisis perniagaan, saya membawa laporan perbandingan hasil kueri antara sistem lama dan sistem baharu serta isu definisi metrik.\nNadhirah (Head of Data & Analytics): Bagus. Luqman, sejauh manakah kemajuan pemindahan saluran paip data setakat minggu ini?\nLuqman (Data Engineer): Daripada 36 saluran paip ETL yang dikenal pasti, 29 saluran paip telah berjaya dipindahkan dan berjalan secara harian tanpa ralat.\nLuqman (Data Engineer): Baki tujuh saluran paip lagi melibatkan data jualan bersejarah selama lima tahun yang memerlukan pembersihan format tarikh dan mata wang sebelum dimuat naik.\nHisham (Senior BI Analyst): Dalam ujian perbandingan yang kami jalankan minggu lepas, kueri laporan bulanan yang sebelum ini mengambil masa 11 minit kini selesai dalam masa 42 saat sahaja.\nHisham (Senior BI Analyst): Namun, kami perasan terdapat perbezaan kecil pada definisi 'pelanggan aktif' antara laporan pemasaran dan laporan kewangan kerana satu pihak mengira langganan percubaan dan satu lagi hanya langganan berbayar.\nNadhirah (Head of Data & Analytics): Isu definisi metrik itu sangat penting. Priya, bagaimanakah kita dapat menyeragamkan kamus metrik rasmi supaya semua jabatan merujuk kepada definisi yang sama?\nPriya (Data Governance Specialist): Kami sedang membina glosari metrik berpusat di dalam katalog data yang mengaitkan setiap KPI dengan formula SQL rasmi serta pemilik data yang diluluskan.\nPriya (Data Governance Specialist): Selain itu, kami juga menetapkan peraturan kualiti data automatik yang akan menghantar amaran sekiranya terdapat nilai kosong atau pendua melebihi 0.5 peratus pada mana-mana jadual utama.\nLuqman (Data Engineer): Dari sudut keselamatan data, akses kepada jadual data mentah pelanggan akan dihadkan kepada jurutera data sahaja, manakala penganalisis dan staf perniagaan akan menggunakan pandangan agregat yang telah disahkan.\nNadhirah (Head of Data & Analytics): Langkah itu selari dengan prinsip kawalan akses berasaskan peranan kita. Bilakah kita sasarkan migrasi penuh gudang data ini selesai?\nLuqman (Data Engineer): Kita sasarkan kesemua tujuh saluran paip data bersejarah siap dimuat naik dan disahkan menjelang akhir minggu kedua bulan hadapan.\nNadhirah (Head of Data & Analytics): Mari kita rumuskan tindakan susulan minggu ini. Luqman akan menyiapkan pembersihan skrip bagi baki tujuh saluran paip ETL menjelang hari Jumaat.\nPriya (Data Governance Specialist): Saya akan menerbitkan draf glosari metrik rasmi termasuk definisi pelanggan aktif dan mengedarkannya kepada ketua jabatan pada hari Selasa depan.\nHisham (Senior BI Analyst): Saya pula akan memindahkan lima laporan papan pemuka eksekutif ke sumber data baharu dan mengesahkan ketepatan angkanya pada hari Khamis depan.\nNadhirah (Head of Data & Analytics): Terima kasih semua atas kerjasama teknikal dan tadbir urus yang sangat baik. Selamat pagi dan selamat bertugas.", [{"start": {"$float": "2.0"}, "end": 10.125, "text": "Nadhirah (Head of Data & Analytics): Selamat pagi semua. Terima kasih kerana menyertai sesi semakan migrasi gudang data awan baharu dan tadbir urus data syarikat."}, {"start": 103.141, "end": 113.281, "text": "Luqman (Data Engineer): Selamat pagi Nadhirah. Saya sudah membawa status pemindahan saluran paip ETL daripada pangkalan data lama ke gudang data baharu serta metrik kelajuan kueri."}, {"start": 242.812, "end": 251.327, "text": "Priya (Data Governance Specialist): Selamat pagi semua. Saya pula telah menyediakan katalog data, peraturan kualiti data, dan senarai kawalan akses berasaskan peranan."}, {"start": 367.499, "end": 377.639, "text": "Hisham (Senior BI Analyst): Hai semua, bagi pihak penganalisis perniagaan, saya membawa laporan perbandingan hasil kueri antara sistem lama dan sistem baharu serta isu definisi metrik."}, {"start": 486.835, "end": 492.49, "text": "Nadhirah (Head of Data & Analytics): Bagus. Luqman, sejauh manakah kemajuan pemindahan saluran paip data setakat minggu ini?"}, {"start": 589.046, "end": 597.496, "text": "Luqman (Data Engineer): Daripada 36 saluran paip ETL yang dikenal pasti, 29 saluran paip telah berjaya dipindahkan dan berjalan secara harian tanpa ralat."}, {"start": 716.409, "end": 726.614, "text": "Luqman (Data Engineer): Baki tujuh saluran paip lagi melibatkan data jualan bersejarah selama lima tahun yang memerlukan pembersihan format tarikh dan mata wang sebelum dimuat naik."}, {"start": 834.139, "end": 844.539, "text": "Hisham (Senior BI Analyst): Dalam ujian perbandingan yang kami jalankan minggu lepas, kueri laporan bulanan yang sebelum ini mengambil masa 11 minit kini selesai dalam masa 42 saat sahaja."}, {"start": 974.345, "end": 987.865, "text": "Hisham (Senior BI Analyst): Namun, kami perasan terdapat perbezaan kecil pada definisi 'pelanggan aktif' antara laporan pemasaran dan laporan kewangan kerana satu pihak mengira langganan percubaan dan satu lagi hanya langganan berbayar."}, {"start": 1135.957, "end": 1146.292, "text": "Nadhirah (Head of Data & Analytics): Isu definisi metrik itu sangat penting. Priya, bagaimanakah kita dapat menyeragamkan kamus metrik rasmi supaya semua jabatan merujuk kepada definisi yang sama?"}, {"start": 1245.66, "end": 1255.605, "text": "Priya (Data Governance Specialist): Kami sedang membina glosari metrik berpusat di dalam katalog data yang mengaitkan setiap KPI dengan formula SQL rasmi serta pemilik data yang diluluskan."}, {"start": 1378.374, "end": 1390.529, "text": "Priya (Data Governance Specialist): Selain itu, kami juga menetapkan peraturan kualiti data automatik yang akan menghantar amaran sekiranya terdapat nilai kosong atau pendua melebihi 0.5 peratus pada mana-mana jadual utama."}, {"start": 1529.283, "end": 1542.998, "text": "Luqman (Data Engineer): Dari sudut keselamatan data, akses kepada jadual data mentah pelanggan akan dihadkan kepada jurutera data sahaja, manakala penganalisis dan staf perniagaan akan menggunakan pandangan agregat yang telah disahkan."}, {"start": 1672.164, "end": 1680.809, "text": "Nadhirah (Head of Data & Analytics): Langkah itu selari dengan prinsip kawalan akses berasaskan peranan kita. Bilakah kita sasarkan migrasi penuh gudang data ini selesai?"}, {"start": 1771.165, "end": 1779.615, "text": "Luqman (Data Engineer): Kita sasarkan kesemua tujuh saluran paip data bersejarah siap dimuat naik dan disahkan menjelang akhir minggu kedua bulan hadapan."}, {"start": 1892.641, "end": 1902.001, "text": "Nadhirah (Head of Data & Analytics): Mari kita rumuskan tindakan susulan minggu ini. Luqman akan menyiapkan pembersihan skrip bagi baki tujuh saluran paip ETL menjelang hari Jumaat."}, {"start": 2009.301, "end": 2018.726, "text": "Priya (Data Governance Specialist): Saya akan menerbitkan draf glosari metrik rasmi termasuk definisi pelanggan aktif dan mengedarkannya kepada ketua jabatan pada hari Selasa depan."}, {"start": 2142.015, "end": 2151.31, "text": "Hisham (Senior BI Analyst): Saya pula akan memindahkan lima laporan papan pemuka eksekutif ke sumber data baharu dan mengesahkan ketepatan angkanya pada hari Khamis depan."}, {"start": 2263.491, "end": 2270.706, "text": "Nadhirah (Head of Data & Analytics): Terima kasih semua atas kerjasama teknikal dan tadbir urus yang sangat baik. Selamat pagi dan selamat bertugas."}]]}}
+{"fn": "check_transcript_quality", "args": ["Nadhirah (Head of Data & Analytics): Selamat pagi semua. Terima kasih kerana menyertai sesi semakan migrasi gudang data awan baharu dan tadbir urus data syarikat.\nLuqman (Data Engineer): Selamat pagi Nadhirah. Saya sudah membawa status pemindahan saluran paip ETL daripada pangkalan data lama ke gudang data baharu serta metrik kelajuan kueri.\nPriya (Data Governance Specialist): Selamat pagi semua. Saya pula telah menyediakan katalog data, peraturan kualiti data, dan senarai kawalan akses berasaskan peranan.\nHisham (Senior BI Analyst): Hai semua, bagi pihak penganalisis perniagaan, saya membawa laporan perbandingan hasil kueri antara sistem lama dan sistem baharu serta isu definisi metrik.\nNadhirah (Head of Data & Analytics): Bagus. Luqman, sejauh manakah kemajuan pemindahan saluran paip data setakat minggu ini?\nLuqman (Data Engineer): Daripada 36 saluran paip ETL yang dikenal pasti, 29 saluran paip telah berjaya dipindahkan dan berjalan secara harian tanpa ralat.\nLuqman (Data Engineer): Baki tujuh saluran paip lagi melibatkan data jualan bersejarah selama lima tahun yang memerlukan pembersihan format tarikh dan mata wang sebelum dimuat naik.\nHisham (Senior BI Analyst): Dalam ujian perbandingan yang kami jalankan minggu lepas, kueri laporan bulanan yang sebelum ini mengambil masa 11 minit kini selesai dalam masa 42 saat sahaja.\nHisham (Senior BI Analyst): Namun, kami perasan terdapat perbezaan kecil pada definisi 'pelanggan aktif' antara laporan pemasaran dan laporan kewangan kerana satu pihak mengira langganan percubaan dan satu lagi hanya langganan berbayar.\nNadhirah (Head of Data & Analytics): Isu definisi metrik itu sangat penting. Priya, bagaimanakah kita dapat menyeragamkan kamus metrik rasmi supaya semua jabatan merujuk kepada definisi yang sama?\nPriya (Data Governance Specialist): Kami sedang membina glosari metrik berpusat di dalam katalog data yang mengaitkan setiap KPI dengan formula SQL rasmi serta pemilik data yang diluluskan.\nPriya (Data Governance Specialist): Selain itu, kami juga menetapkan peraturan kualiti data automatik yang akan menghantar amaran sekiranya terdapat nilai kosong atau pendua melebihi 0.5 peratus pada mana-mana jadual utama.\nLuqman (Data Engineer): Dari sudut keselamatan data, akses kepada jadual data mentah pelanggan akan dihadkan kepada jurutera data sahaja, manakala penganalisis dan staf perniagaan akan menggunakan pandangan agregat yang telah disahkan.\nNadhirah (Head of Data & Analytics): Langkah itu selari dengan prinsip kawalan akses berasaskan peranan kita. Bilakah kita sasarkan migrasi penuh gudang data ini selesai?\nLuqman (Data Engineer): Kita sasarkan kesemua tujuh saluran paip data bersejarah siap dimuat naik dan disahkan menjelang akhir minggu kedua bulan hadapan.\nNadhirah (Head of Data & Analytics): Mari kita rumuskan tindakan susulan minggu ini. Luqman akan menyiapkan pembersihan skrip bagi baki tujuh saluran paip ETL menjelang hari Jumaat.\nPriya (Data Governance Specialist): Saya akan menerbitkan draf glosari metrik rasmi termasuk definisi pelanggan aktif dan mengedarkannya kepada ketua jabatan pada hari Selasa depan.\nHisham (Senior BI Analyst): Saya pula akan memindahkan lima laporan papan pemuka eksekutif ke sumber data baharu dan mengesahkan ketepatan angkanya pada hari Khamis depan.\nNadhirah (Head of Data & Analytics): Terima kasih semua atas kerjasama teknikal dan tadbir urus yang sangat baik. Selamat pagi dan selamat bertugas."], "ok": {"$tuple": [0, "Nadhirah (Head of Data & Analytics): Selamat pagi semua. Terima kasih kerana menyertai sesi semakan migrasi gudang data awan baharu dan tadbir urus data syarikat.\nLuqman (Data Engineer): Selamat pagi Nadhirah. Saya sudah membawa status pemindahan saluran paip ETL daripada pangkalan data lama ke gudang data baharu serta metrik kelajuan kueri.\nPriya (Data Governance Specialist): Selamat pagi semua. Saya pula telah menyediakan katalog data, peraturan kualiti data, dan senarai kawalan akses berasaskan peranan.\nHisham (Senior BI Analyst): Hai semua, bagi pihak penganalisis perniagaan, saya membawa laporan perbandingan hasil kueri antara sistem lama dan sistem baharu serta isu definisi metrik.\nNadhirah (Head of Data & Analytics): Bagus. Luqman, sejauh manakah kemajuan pemindahan saluran paip data setakat minggu ini?\nLuqman (Data Engineer): Daripada 36 saluran paip ETL yang dikenal pasti, 29 saluran paip telah berjaya dipindahkan dan berjalan secara harian tanpa ralat.\nLuqman (Data Engineer): Baki tujuh saluran paip lagi melibatkan data jualan bersejarah selama lima tahun yang memerlukan pembersihan format tarikh dan mata wang sebelum dimuat naik.\nHisham (Senior BI Analyst): Dalam ujian perbandingan yang kami jalankan minggu lepas, kueri laporan bulanan yang sebelum ini mengambil masa 11 minit kini selesai dalam masa 42 saat sahaja.\nHisham (Senior BI Analyst): Namun, kami perasan terdapat perbezaan kecil pada definisi 'pelanggan aktif' antara laporan pemasaran dan laporan kewangan kerana satu pihak mengira langganan percubaan dan satu lagi hanya langganan berbayar.\nNadhirah (Head of Data & Analytics): Isu definisi metrik itu sangat penting. Priya, bagaimanakah kita dapat menyeragamkan kamus metrik rasmi supaya semua jabatan merujuk kepada definisi yang sama?\nPriya (Data Governance Specialist): Kami sedang membina glosari metrik berpusat di dalam katalog data yang mengaitkan setiap KPI dengan formula SQL rasmi serta pemilik data yang diluluskan.\nPriya (Data Governance Specialist): Selain itu, kami juga menetapkan peraturan kualiti data automatik yang akan menghantar amaran sekiranya terdapat nilai kosong atau pendua melebihi 0.5 peratus pada mana-mana jadual utama.\nLuqman (Data Engineer): Dari sudut keselamatan data, akses kepada jadual data mentah pelanggan akan dihadkan kepada jurutera data sahaja, manakala penganalisis dan staf perniagaan akan menggunakan pandangan agregat yang telah disahkan.\nNadhirah (Head of Data & Analytics): Langkah itu selari dengan prinsip kawalan akses berasaskan peranan kita. Bilakah kita sasarkan migrasi penuh gudang data ini selesai?\nLuqman (Data Engineer): Kita sasarkan kesemua tujuh saluran paip data bersejarah siap dimuat naik dan disahkan menjelang akhir minggu kedua bulan hadapan.\nNadhirah (Head of Data & Analytics): Mari kita rumuskan tindakan susulan minggu ini. Luqman akan menyiapkan pembersihan skrip bagi baki tujuh saluran paip ETL menjelang hari Jumaat.\nPriya (Data Governance Specialist): Saya akan menerbitkan draf glosari metrik rasmi termasuk definisi pelanggan aktif dan mengedarkannya kepada ketua jabatan pada hari Selasa depan.\nHisham (Senior BI Analyst): Saya pula akan memindahkan lima laporan papan pemuka eksekutif ke sumber data baharu dan mengesahkan ketepatan angkanya pada hari Khamis depan.\nNadhirah (Head of Data & Analytics): Terima kasih semua atas kerjasama teknikal dan tadbir urus yang sangat baik. Selamat pagi dan selamat bertugas."]}}
+{"fn": "escape_xml", "args": ["MESYUARAT MIGRASI SISTEM"], "ok": "MESYUARAT MIGRASI SISTEM"}
+{"fn": "escape_xml", "args": ["Halim (Ketua Pegawai), Zainal"], "ok": "Halim (Ketua Pegawai), Zainal"}
+{"fn": "escape_xml", "args": ["Pelan migrasi sistem"], "ok": "Pelan migrasi sistem"}
+{"fn": "escape_xml", "args": ["Ringkasan berasaskan transkrip."], "ok": "Ringkasan berasaskan transkrip."}
+{"fn": "escape_xml", "args": ["Halim membuka mesyuarat."], "ok": "Halim membuka mesyuarat."}
+{"fn": "escape_xml", "args": ["Pelan Migrasi"], "ok": "Pelan Migrasi"}
+{"fn": "escape_xml", "args": ["Semakan sandaran data."], "ok": "Semakan sandaran data."}
+{"fn": "escape_xml", "args": ["Persetujuan pelan migrasi."], "ok": "Persetujuan pelan migrasi."}
+{"fn": "escape_xml", "args": ["Siapkan sandaran data"], "ok": "Siapkan sandaran data"}
+{"fn": "escape_xml", "args": ["Zainal"], "ok": "Zainal"}
+{"fn": "escape_xml", "args": ["Hari Rabu"], "ok": "Hari Rabu"}
+{"fn": "escape_xml", "args": ["Mesyuarat ditangguhkan."], "ok": "Mesyuarat ditangguhkan."}
+{"fn": "escape_xml", "args": ["Semakan sebelum edaran rasmi."], "ok": "Semakan sebelum edaran rasmi."}
+{"fn": "escape_xml", "args": ["MESYUARAT DIBUKA DAN DITANGGUHKAN DENGAN UCAPAN TERIMA KASIH KERANA TIADA KORUM"], "ok": "MESYUARAT DIBUKA DAN DITANGGUHKAN DENGAN UCAPAN TERIMA KASIH KERANA TIADA KORUM"}
+{"fn": "escape_xml", "args": ["Pengerusi"], "ok": "Pengerusi"}
+{"fn": "escape_xml", "args": ["Kemajuan perbincangan, ketetapan serahan dan perancangan tindakan susulan"], "ok": "Kemajuan perbincangan, ketetapan serahan dan perancangan tindakan susulan"}
+{"fn": "escape_xml", "args": ["memulakan mesyuarat dengan memaklumkan bahawa mesyuarat dibuka dan ditangguhkan dengan ucapan terima kasih kerana tiada korum."], "ok": "memulakan mesyuarat dengan memaklumkan bahawa mesyuarat dibuka dan ditangguhkan dengan ucapan terima kasih kerana tiada korum."}
+{"fn": "escape_xml", "args": ["Perbincangan dijalankan mengikut agenda mesyuarat."], "ok": "Perbincangan dijalankan mengikut agenda mesyuarat."}
+{"fn": "escape_xml", "args": ["Persetujuan bersama terhadap perkara yang dibincangkan."], "ok": "Persetujuan bersama terhadap perkara yang dibincangkan."}

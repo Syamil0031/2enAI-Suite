@@ -1,0 +1,90 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\UniServerZ\\www\\AI Minute Meeting pdf - rust-anything\\ai-service",
+  "unit": "doc_text_utils.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "doc-text-utils-rs",
+  "exports": [
+    {
+      "name": "dedup_doc_heading",
+      "file": "doc_text_utils.py",
+      "line": 11,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "clean_doc_action_task",
+      "file": "doc_text_utils.py",
+      "line": 18,
+      "params": [
+        {
+          "name": "tindakan",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "clean_doc_action_deadline",
+      "file": "doc_text_utils.py",
+      "line": 53,
+      "params": [
+        {
+          "name": "sasaran",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "clean_doc_decision_text",
+      "file": "doc_text_utils.py",
+      "line": 60,
+      "params": [
+        {
+          "name": "raw_dec",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "dec_idx",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

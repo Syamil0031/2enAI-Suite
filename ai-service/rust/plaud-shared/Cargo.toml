@@ -1,0 +1,16 @@
+[package]
+name = "plaud-shared"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+description = "Pure-Rust shared module facade re-exporting verified rust-anything port.rs modules without PyO3 PyInit symbol collisions"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+fancy-regex = "0.14"
+regex = "1"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }

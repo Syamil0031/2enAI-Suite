@@ -1,0 +1,84 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\UniServerZ\\www\\AI Minute Meeting pdf - rust-anything\\ai-service",
+  "unit": "transcript_parsers.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "transcript-parsers-rs",
+  "exports": [
+    {
+      "name": "parse_vtt",
+      "file": "transcript_parsers.py",
+      "line": 13,
+      "params": [
+        {
+          "name": "vtt_text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Tuple",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "parse_json_transcript",
+      "file": "transcript_parsers.py",
+      "line": 62,
+      "params": [
+        {
+          "name": "json_text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Tuple",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "check_transcript_quality",
+      "file": "transcript_parsers.py",
+      "line": 82,
+      "params": [
+        {
+          "name": "transcript_text",
+          "ts_type": "string | undefined",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Tuple",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "escape_xml",
+      "file": "transcript_parsers.py",
+      "line": 113,
+      "params": [
+        {
+          "name": "val",
+          "ts_type": "string | undefined",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

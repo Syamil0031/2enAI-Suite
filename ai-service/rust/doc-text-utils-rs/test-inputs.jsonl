@@ -1,0 +1,18 @@
+{"fn": "clean_doc_action_task", "args": ["Serahkan draf sukatan pelajaran modul pembelajaran mesin"]}
+{"fn": "clean_doc_action_deadline", "args": ["Hari Isnin depan"]}
+{"fn": "clean_doc_action_task", "args": ["Sediakan jadual pengesahan senat"]}
+{"fn": "clean_doc_action_deadline", "args": ["Akhir bulan ini"]}
+{"fn": "clean_doc_decision_text", "args": ["Persetujuan pengemaskinian sukatan pelajaran dan penyelarasan jadual senat.", 1]}
+{"fn": "clean_doc_action_task", "args": ["Draf semula Klausa 14 berkaitan hak cipta kod sumber"]}
+{"fn": "clean_doc_action_deadline", "args": ["Hari Jumaat ini"]}
+{"fn": "clean_doc_decision_text", "args": ["Persetujuan penolakan liabiliti tanpa had dan semakan Klausa 14.", 1]}
+{"fn": "clean_doc_action_task", "args": ["Sediakan draf pemasaran"]}
+{"fn": "clean_doc_action_deadline", "args": ["Isnin"]}
+{"fn": "clean_doc_decision_text", "args": ["Pelancaran ciri baharu.", 1]}
+{"fn": "clean_doc_action_task", "args": ["Laksana penalaan indeks"]}
+{"fn": "clean_doc_action_deadline", "args": ["Jumaat"]}
+{"fn": "clean_doc_decision_text", "args": ["Keputusan: Menaik taraf nod pangkalan data.", 1]}
+{"fn": "clean_doc_action_task", "args": ["Siapkan sandaran data"]}
+{"fn": "clean_doc_action_deadline", "args": ["Hari Rabu"]}
+{"fn": "clean_doc_decision_text", "args": ["Persetujuan pelan migrasi.", 1]}
+{"fn": "clean_doc_decision_text", "args": ["Persetujuan bersama terhadap perkara yang dibincangkan.", 1]}

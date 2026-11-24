@@ -1,0 +1,210 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\UniServerZ\\www\\AI Minute Meeting pdf - rust-anything\\ai-service",
+  "unit": "pipeline_helpers.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "pipeline-helpers-rs",
+  "exports": [
+    {
+      "name": "is_placeholder_or_template",
+      "file": "pipeline_helpers.py",
+      "line": 75,
+      "params": [
+        {
+          "name": "s",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "classify_transcript_turn",
+      "file": "pipeline_helpers.py",
+      "line": 97,
+      "params": [
+        {
+          "name": "utt_text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "explicit_speakers",
+          "ts_type": "string[]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "is_heading_echo",
+      "file": "pipeline_helpers.py",
+      "line": 140,
+      "params": [
+        {
+          "name": "topic_text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "sub_text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "is_pending_contradiction",
+      "file": "pipeline_helpers.py",
+      "line": 162,
+      "params": [
+        {
+          "name": "decision_str",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "transcript_lower",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "polish_sec3_tone_and_tense",
+      "file": "pipeline_helpers.py",
+      "line": 191,
+      "params": [
+        {
+          "name": "dec_str",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "turns",
+          "ts_type": "Tuple[]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "find_true_speaker_for_task",
+      "file": "pipeline_helpers.py",
+      "line": 242,
+      "params": [
+        {
+          "name": "task_text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "fallback_spk",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "raw_task_uncleaned",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "turns",
+          "ts_type": "Tuple[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "explicit_speakers",
+          "ts_type": "string[]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "grounded_deadline_for_task",
+      "file": "pipeline_helpers.py",
+      "line": 295,
+      "params": [
+        {
+          "name": "task_text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "assignee",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "turns",
+          "ts_type": "Tuple[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "explicit_speakers",
+          "ts_type": "string[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "closing_recap_start_idx",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Tuple",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

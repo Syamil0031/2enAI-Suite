@@ -1,0 +1,127 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\UniServerZ\\www\\AI Minute Meeting pdf - rust-anything\\ai-service",
+  "unit": "dialogue_pronouns.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "dialogue-pronouns-rs",
+  "exports": [
+    {
+      "name": "clean_speaker_prefix",
+      "file": "dialogue_pronouns.py",
+      "line": 26,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "derive_title_from_transcript",
+      "file": "dialogue_pronouns.py",
+      "line": 33,
+      "params": [
+        {
+          "name": "transcript",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "clean_spoken_dialogue_for_minutes",
+      "file": "dialogue_pronouns.py",
+      "line": 101,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "clean_third_person_pronouns",
+      "file": "dialogue_pronouns.py",
+      "line": 150,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "convert_to_third_person_minutes",
+      "file": "dialogue_pronouns.py",
+      "line": 279,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "chair_title",
+          "ts_type": "string",
+          "optional": true,
+          "rest": false,
+          "default": "\"Pengerusi\""
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "repair_truncated_json",
+      "file": "dialogue_pronouns.py",
+      "line": 341,
+      "params": [
+        {
+          "name": "raw",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Record<string, unknown>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

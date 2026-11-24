@@ -1,0 +1,237 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\UniServerZ\\www\\AI Minute Meeting pdf - rust-anything\\ai-service",
+  "unit": "topic_actions.py",
+  "language": "python",
+  "kind": "pyo3",
+  "crate_name": "topic-actions-rs",
+  "exports": [
+    {
+      "name": "strip_ungrounded_status_tags",
+      "file": "topic_actions.py",
+      "line": 27,
+      "params": [
+        {
+          "name": "bullet",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "turns_list",
+          "ts_type": "Tuple[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "transcript_low",
+          "ts_type": "string",
+          "optional": true,
+          "rest": false,
+          "default": "\"\""
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "strip_leading_pic_name",
+      "file": "topic_actions.py",
+      "line": 69,
+      "params": [
+        {
+          "name": "task_str",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "assignee",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "action_task_richness_key",
+      "file": "topic_actions.py",
+      "line": 112,
+      "params": [
+        {
+          "name": "task_str",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Tuple",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "validate_raw_action_items",
+      "file": "topic_actions.py",
+      "line": 144,
+      "params": [
+        {
+          "name": "raw_actions",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Tuple",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "resolve_named_assignee_in_text",
+      "file": "topic_actions.py",
+      "line": 185,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "explicit_speakers",
+          "ts_type": "string[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "exclude_speaker",
+          "ts_type": "string",
+          "optional": true,
+          "rest": false,
+          "default": "\"\""
+        }
+      ],
+      "returns": "string | undefined",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "detect_delegated_target",
+      "file": "topic_actions.py",
+      "line": 228,
+      "params": [
+        {
+          "name": "utt",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "speaker",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "explicit_speakers",
+          "ts_type": "string[]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string | undefined",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "derive_neutral_topic_heading",
+      "file": "topic_actions.py",
+      "line": 246,
+      "params": [
+        {
+          "name": "anchor_utt",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "sanitize_topic_heading_framing",
+      "file": "topic_actions.py",
+      "line": 330,
+      "params": [
+        {
+          "name": "tajuk",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "segment_text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "transcript_lower",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "segment_transcript_into_topics",
+      "file": "topic_actions.py",
+      "line": 368,
+      "params": [
+        {
+          "name": "turns",
+          "ts_type": "Tuple[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "allow_fallback_chunking",
+          "ts_type": "boolean",
+          "optional": true,
+          "rest": false,
+          "default": "False"
+        }
+      ],
+      "returns": "Record<string, unknown>[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

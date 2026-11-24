@@ -1,0 +1,52 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd.old
+
+# Virtual Environments
+venv/
+*/venv/
+.venv/
+env/
+ENV/
+
+# Rust build artifacts
+target/
+**/target/
+**/*.rs.bk
+
+# Environment variables & secrets
+.env
+*.env.local
+
+# Databases & local persistent stores
+*.sqlite3
+**/chroma_db/
+**/chroma_db/*
+nextcloud-rag-service/chroma_db/
+nextcloud-rag-service/sync_state.sqlite3
+
+# Service runtime outputs & uploads
+ai-service/uploads/*
+!ai-service/uploads/.gitkeep
+ai-service/generated_docs/*
+!ai-service/generated_docs/.gitkeep
+ai-service/generated_pdfs/*
+!ai-service/generated_pdfs/.gitkeep
+backend/uploads/audio/*
+!backend/uploads/audio/.gitkeep
+backend/uploads/pdf/*
+!backend/uploads/pdf/.gitkeep
+backend/uploads/docs/*
+!backend/uploads/docs/.gitkeep
+nextcloud-rag-service/data/*
+!nextcloud-rag-service/data/.gitkeep
+
+# Logs & temp
+*.log
+.freebuff/
+scratch/
+.idea/
+.vscode/
+*.tmp
