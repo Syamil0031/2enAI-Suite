@@ -460,16 +460,16 @@ def sanitize_meeting_title(t: Optional[str]) -> str:
     if not t:
         return ""
     s = collapse_consecutive_duplicate_words(t.strip())
-    # 1. Leading leak: strip 'SEKSYEN 2:' / 'PERKARA UTAMA PERBINCANGAN:' prefix, keeping title after it
+    # 1. Leading leak: strip 'SEKSYEN 2:' / 'SEKSIYEN 2:' / 'SECTION 2:' / 'PERKARA UTAMA PERBINCANGAN:' prefix, keeping title after it
     s = re.sub(
-        r'^(?:SEKSYEN\s*\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|'
+        r'^(?:(?:SEKS(?:I|Y|IY)?EN|SECTION)\s*\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|'
         r'PERKARA\s+(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*)+',
         '',
         s,
         flags=re.IGNORECASE,
     ).strip(" :-–—")
     # 2. Mid-title leak: truncate ' - SEKSYEN 2: ...' if preceded by at least 3 valid words
-    m_mid = re.search(r'(?:\s*[-–—:|]\s*)SEKSYEN\s*\d+\s*:.*$', s, flags=re.IGNORECASE)
+    m_mid = re.search(r'(?:\s*[-–—:|]\s*)(?:SEKS(?:I|Y|IY)?EN|SECTION)\s*\d+\s*:.*$', s, flags=re.IGNORECASE)
     if m_mid:
         prefix = s[:m_mid.start()].strip(" :-–—|")
         if len(prefix.split()) >= 3:

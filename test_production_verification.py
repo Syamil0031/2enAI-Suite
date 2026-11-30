@@ -3640,6 +3640,14 @@ console.log('JS_ETA_OK');
             main.sanitize_meeting_title("SEKSYEN 2: PRESTASI AKADEMIK PELAJAR BIASISWA"),
             "PRESTASI AKADEMIK PELAJAR BIASISWA",
         )
+        self.assertEqual(
+            main.sanitize_meeting_title("SEKSIYEN 2: PERBINCANGAN MESYUARAT PRESTASI LADANG FERTIGASI PINTAR DAN LOGISTIK RANTAIAN SEJUK"),
+            "PERBINCANGAN MESYUARAT PRESTASI LADANG FERTIGASI PINTAR DAN LOGISTIK RANTAIAN SEJUK",
+        )
+        self.assertEqual(
+            main.sanitize_meeting_title("MESYUARAT PRESTASI LADANG - SEKSIYEN 2: LOGISTIK"),
+            "MESYUARAT PRESTASI LADANG",
+        )
 
         # 3. Compound time ('Malam esok') + trailing-only preposition strip preserving mid-sentence 'kepada 72 jam'
         self.assertEqual(len(grounded["tindakan_susulan"]), 1)

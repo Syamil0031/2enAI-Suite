@@ -2406,14 +2406,14 @@ def _strip_seksyen_title_leaks(raw: str) -> str:
         return ""
     # 1. Leading leak: strip ONLY the prefix and keep the title text after it
     s = re.sub(
-        r'^(?:SEKSYEN\s*\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|'
+        r'^(?:(?:SEKS(?:I|Y|IY)?EN|SECTION)\s*\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|'
         r'PERKARA\s+(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*)+',
         '',
         s,
         flags=re.IGNORECASE,
     ).strip(" :-–—")
     # 2. Mid-title leak: truncate from separator onward if preceded by >= 3 valid words
-    m_mid = re.search(r'(?:\s*[-–—:|]\s*)SEKSYEN\s*\d+\s*:.*$', s, flags=re.IGNORECASE)
+    m_mid = re.search(r'(?:\s*[-–—:|]\s*)(?:SEKS(?:I|Y|IY)?EN|SECTION)\s*\d+\s*:.*$', s, flags=re.IGNORECASE)
     if m_mid:
         prefix = s[:m_mid.start()].strip(" :-–—|")
         if len(prefix.split()) >= 3:
