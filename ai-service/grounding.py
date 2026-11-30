@@ -69,6 +69,44 @@ _5W1H_OPT_STOPWORDS: Set[str] = {
     "sistem", "pihak", "pasukan", "sebagai", "kerana", "demi",
 }
 
+_DECISION_STEM_PAT = re.compile(
+    r'\b(?:'
+    r'(?:me|di|ber|ter|pe|ke)?(?:m|n|ng|ny|l|r)?'
+    r'(?:lulus|setuju|putus|tetap|tangguh|tunda|wajib|mesti|pastikan|aktif|terus|arah|laksana|naik)'
+    r'[a-z]*'
+    r'|kuat\s*kuasa[a-z]*'
+    r'|ketetapan|keputusan|kelulusan|persetujuan|upgrade'
+    r')\b',
+    re.IGNORECASE,
+)
+
+_TRAILING_DANGLING_PREP_PAT = re.compile(
+    r'(?:\s+(?:pada\s+(?:malam|pagi|petang|hari)|pada|menjelang|sebelum|bermula|di|ke|bagi|untuk|dengan))+\s*[.,;:]?\s*$',
+    re.IGNORECASE,
+)
+
+
+def has_decision_stem(text: str) -> bool:
+    """Return True if text contains an explicit Malay decision, approval, directive, or policy stem."""
+    return bool(_DECISION_STEM_PAT.search(text or ""))
+
+
+def strip_trailing_dangling_prepositions(text: str) -> str:
+    """
+    Strip ONLY dangling orphan prepositions/time stubs anchored at the very end of a sentence
+    (e.g., 'pada malam', 'pada', 'menjelang', 'sebelum', 'di', 'ke', 'bagi', 'untuk', 'dengan').
+    Never touches valid mid-sentence prepositions or numbers (e.g., 'kepada 72 jam').
+    """
+    s = (text or "").strip()
+    if not s:
+        return ""
+    while True:
+        updated = _TRAILING_DANGLING_PREP_PAT.sub("", s).strip(" ,;:")
+        if updated == s:
+            break
+        s = updated
+    return s
+
 
 def validate_ollama_host(url: str, allow_non_loopback: Optional[bool] = None) -> str:
     """
@@ -414,7 +452,8 @@ def compose_5w1h_action_sentence(
         else:
             parts.append(f"bagi {w_why}")
 
-    return re.sub(r'\s+', ' ', ' '.join(parts)).strip()
+    composed = re.sub(r'\s+', ' ', ' '.join(parts)).strip()
+    return strip_trailing_dangling_prepositions(composed)
 
 
 def build_5w1h_verification_reminder(actions: List[Any]) -> str:
@@ -486,6 +525,9 @@ def ground_minutes_output(
                     continue
                 if _has_hallucinated_numbers(teks, line_text):
                     logger.debug("Grounding dropped decision (hallucinated number on %s): %s", line_id, teks[:80])
+                    continue
+                if not (has_decision_stem(teks) or has_decision_stem(line_text)):
+                    logger.debug("Grounding dropped non-decision status/metric on %s: %s", line_id, teks[:80])
                     continue
                 grounded_decisions.append(teks)
             elif isinstance(item, str):

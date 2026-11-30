@@ -460,14 +460,20 @@ def sanitize_meeting_title(t: Optional[str]) -> str:
     if not t:
         return ""
     s = collapse_consecutive_duplicate_words(t.strip())
-    # Strip leaked prompt/section prefixes such as 'SEKSYEN 2:' or 'PERKARA UTAMA PERBINCANGAN:'
+    # 1. Leading leak: strip 'SEKSYEN 2:' / 'PERKARA UTAMA PERBINCANGAN:' prefix, keeping title after it
     s = re.sub(
-        r'^(?:SEKSYEN\s+\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:DI)?BINCANGKAN\s*[:\-–—]?\s*|'
-        r'PERKARA\s+(?:DI)?BINCANGKAN\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*)+',
+        r'^(?:SEKSYEN\s*\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|'
+        r'PERKARA\s+(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*)+',
         '',
         s,
         flags=re.IGNORECASE,
     ).strip(" :-–—")
+    # 2. Mid-title leak: truncate ' - SEKSYEN 2: ...' if preceded by at least 3 valid words
+    m_mid = re.search(r'(?:\s*[-–—:|]\s*)SEKSYEN\s*\d+\s*:.*$', s, flags=re.IGNORECASE)
+    if m_mid:
+        prefix = s[:m_mid.start()].strip(" :-–—|")
+        if len(prefix.split()) >= 3:
+            s = prefix
     if len(s) < 4 or "_" in s:
         return ""
     banned_patterns = [

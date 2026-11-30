@@ -166,8 +166,10 @@ def resolve_ollama_timeout_seconds(raw_val: Optional[Any] = None) -> float:
 from grounding import (
     build_5w1h_verification_reminder,
     ground_minutes_output,
+    has_decision_stem,
     index_transcript_lines,
     is_no_action_meeting,
+    strip_trailing_dangling_prepositions,
     validate_ollama_host,
 )
 
@@ -2397,18 +2399,35 @@ from minutes_core import (
 )
 
 
-def sanitize_meeting_title(t: Optional[str]) -> str:
-    """Strip leaked prompt/section prefixes before delegating to minutes_core.sanitize_meeting_title."""
-    if not t:
+def _strip_seksyen_title_leaks(raw: str) -> str:
+    """Handle both leading 'SEKSYEN 2: ...' and mid-title '... - SEKSYEN 2: ...' leaks safely."""
+    s = str(raw or "").strip()
+    if not s:
         return ""
-    cleaned = re.sub(
-        r'^(?:SEKSYEN\s+\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|'
+    # 1. Leading leak: strip ONLY the prefix and keep the title text after it
+    s = re.sub(
+        r'^(?:SEKSYEN\s*\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|'
         r'PERKARA\s+(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*)+',
         '',
-        str(t).strip(),
+        s,
         flags=re.IGNORECASE,
     ).strip(" :-–—")
-    return _core_sanitize_meeting_title(cleaned)
+    # 2. Mid-title leak: truncate from separator onward if preceded by >= 3 valid words
+    m_mid = re.search(r'(?:\s*[-–—:|]\s*)SEKSYEN\s*\d+\s*:.*$', s, flags=re.IGNORECASE)
+    if m_mid:
+        prefix = s[:m_mid.start()].strip(" :-–—|")
+        if len(prefix.split()) >= 3:
+            s = prefix
+    return s
+
+
+def sanitize_meeting_title(t: Optional[str]) -> str:
+    """Strip leaked prompt/section prefixes before AND after Rust-delegated minutes_core.sanitize_meeting_title."""
+    if not t:
+        return ""
+    pre_cleaned = _strip_seksyen_title_leaks(str(t))
+    res = _core_sanitize_meeting_title(pre_cleaned)
+    return _strip_seksyen_title_leaks(res) if res else ""
 
 
 from dialogue_pronouns import (
@@ -2537,6 +2556,8 @@ _EXTENDED_DL_PAT = re.compile(
     r'\b(?:'
     r'(?:(?:pada|menjelang|selewat-lewatnya|sebelum|by)\s+)?\d{1,2}\s+(?:januari|februari|mac|april|mei|jun|julai|ogos|september|oktober|november|disember)(?:\s+\d{4})?'
     r'|'
+    r'(?:(?:pada|menjelang|selewat-lewatnya|sebelum|by)\s+)?(?:malam|pagi|petang|tengah\s+hari)\s+(?:esok|lusa|ini|ni|isnin|selasa|rabu|khamis|jumaat|jumat|sabtu|ahad)(?:\s+(?:ini|ni|depan|hadapan))?'
+    r'|'
     r'(?:(?:pada|menjelang|selewat-lewatnya|sebelum|by)\s+)?(?:hari\s+)?'
     r'(?:isnin|selasa|rabu|khamis|jumaat|jumat|sabtu|ahad|'
     r'esok(?:\s+(?:pagi|tengah\s+hari|petang|malam))?|lusa(?:\s+(?:pagi|tengah\s+hari|petang|malam))?|'
@@ -2616,6 +2637,20 @@ def format_extended_deadline_text(raw_dl: str) -> str:
         mon_cap = m_cal.group(2)[0].upper() + m_cal.group(2)[1:].lower()
         yr_part = f" {m_cal.group(3)}" if m_cal.group(3) else ""
         return f"{day_num} {mon_cap}{yr_part}"
+
+    # 1b. Compound relative time phrases: 'malam esok', 'pagi esok', 'petang esok', 'malam Jumaat ini'
+    m_comp_rel = re.search(
+        r'\b((?:malam|pagi|petang|tengah\s+hari)\s+(?:esok|lusa|ini|ni|isnin|selasa|rabu|khamis|jumaat|sabtu|ahad)(?:\s+(?:ini|ni|depan|hadapan))?)\b',
+        low,
+    )
+    if m_comp_rel and not re.search(r'\b(?:jam|pukul)\s+\d|\b\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|petang|malam|tengah)', low):
+        comp_str = re.sub(r'\bni\b', 'ini', m_comp_rel.group(1)).strip()
+        comp_str = re.sub(
+            r'\b(isnin|selasa|rabu|khamis|jumaat|sabtu|ahad)\b',
+            lambda m_d: m_d.group(1)[0].upper() + m_d.group(1)[1:],
+            comp_str,
+        )
+        return comp_str[0].upper() + comp_str[1:]
 
     # 2. Relative timeframe: 'dua minggu lagi', '3 hari lagi'
     m_rel = re.search(
@@ -5230,7 +5265,9 @@ def normalize_sv_minutes_pipeline(
     ]
     clean_dec = [sanitize_minutes_text_artifacts(d, has_syarikat_in_transcript) for d in clean_dec if d]
     for a in cleaned_actions:
-        a.tindakan = sanitize_minutes_text_artifacts(a.tindakan, has_syarikat_in_transcript).rstrip('.')
+        a.tindakan = strip_trailing_dangling_prepositions(
+            sanitize_minutes_text_artifacts(a.tindakan, has_syarikat_in_transcript).rstrip('.')
+        )
         # Final deadline column overflow guard: ensure sasaran_status never holds a full sentence or > 48 chars
         if a.sasaran_status and a.sasaran_status != "Tidak dinyatakan":
             if " & " in a.sasaran_status:

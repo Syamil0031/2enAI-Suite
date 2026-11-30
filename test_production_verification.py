@@ -3576,6 +3576,92 @@ console.log('JS_ETA_OK');
         self.assertIn("Semakan 5W1H", res_pipe.pengesahan_sebelum_edaran)
         self.assertIn("Bil. 01", res_pipe.pengesahan_sebelum_edaran)
 
+    def test_polish_sec3_gate_mid_title_seksyen_and_compound_time_prepositions(self):
+        """
+        Final polish regression tests (meeting_26 - meeting_30):
+        1. Section 3 rejects pure status/metric sentences while keeping real decision verbs.
+        2. sanitize_meeting_title handles BOTH mid-title '- SEKSYEN 2: ...' truncation
+           AND leading 'SEKSYEN 2: ...' prefix stripping.
+        3. Section 4 extracts 'Malam esok' intact and strips trailing 'pada malam' / 'pada'
+           without harming mid-sentence prepositions or numbers (e.g. 'kepada 72 jam').
+        """
+        vtt_polish = (
+            "WEBVTT\n\n"
+            "00:01:00.000 --> 00:01:12.000\n"
+            "<v Encik Farid (Pengurus Operasi)>Pasukan pula telah menyusun laporan prestasi dan purata masa pengendalian dikekalkan pada 14 minit dengan kadar penyiapan 81 peratus.\n\n"
+            "00:02:00.000 --> 00:02:12.000\n"
+            "<v Encik Farid (Pengurus Operasi)>Mesyuarat meluluskan pelanjutan tempoh pemantauan kepada 72 jam mulai esok.\n\n"
+            "00:03:00.000 --> 00:03:12.000\n"
+            "<v Puan Aina (Ketua Teknikal)>Saya akan menaikkan had tempoh pemantauan kepada 72 jam pada malam esok.\n"
+        )
+        _, indexed_lines = main.index_transcript_lines(vtt_polish)
+
+        raw_polish = {
+            "keputusan_mesyuarat": [
+                # Pure status/metric finding -> MUST BE REJECTED
+                {
+                    "teks": "Purata masa pengendalian dikekalkan pada 14 minit dengan kadar penyiapan 81 peratus.",
+                    "line_id": "L001",
+                    "quote": "purata masa pengendalian dikekalkan pada 14 minit dengan kadar penyiapan 81 peratus",
+                },
+                # Real decision verb ('meluluskan') -> MUST BE KEPT
+                {
+                    "teks": "Mesyuarat meluluskan pelanjutan tempoh pemantauan kepada 72 jam.",
+                    "line_id": "L002",
+                    "quote": "Mesyuarat meluluskan pelanjutan tempoh pemantauan kepada 72 jam mulai esok",
+                },
+            ],
+            "tindakan_susulan": [
+                {
+                    "who": "Puan Aina (Ketua Teknikal)",
+                    "what": "Menaikkan had tempoh pemantauan kepada 72 jam pada malam",
+                    "when": "Malam esok",
+                    "where": "",
+                    "how": "",
+                    "why": "",
+                    "line_id": "L003",
+                    "quote": "Saya akan menaikkan had tempoh pemantauan kepada 72 jam pada malam esok",
+                }
+            ],
+        }
+
+        grounded = main.ground_minutes_output(raw_polish, indexed_lines, chair_deadline=None)
+        # 1. Section 3 gate
+        self.assertEqual(len(grounded["keputusan_mesyuarat"]), 1)
+        self.assertIn("meluluskan", grounded["keputusan_mesyuarat"][0].lower())
+        self.assertNotIn("81 peratus", " ".join(grounded["keputusan_mesyuarat"]).lower())
+
+        # 2. Mid-title vs leading SEKSYEN title leak
+        self.assertEqual(
+            main.sanitize_meeting_title("SESI MESYUARAT PENGENDALIAN DARAT LAPANGAN TERBANG - SEKSYEN 2: PRESTASI MASA"),
+            "SESI MESYUARAT PENGENDALIAN DARAT LAPANGAN TERBANG",
+        )
+        self.assertEqual(
+            main.sanitize_meeting_title("SEKSYEN 2: PRESTASI AKADEMIK PELAJAR BIASISWA"),
+            "PRESTASI AKADEMIK PELAJAR BIASISWA",
+        )
+
+        # 3. Compound time ('Malam esok') + trailing-only preposition strip preserving mid-sentence 'kepada 72 jam'
+        self.assertEqual(len(grounded["tindakan_susulan"]), 1)
+        self.assertEqual(grounded["tindakan_susulan"][0]["tindakan"], "Menaikkan had tempoh pemantauan kepada 72 jam")
+        self.assertEqual(grounded["tindakan_susulan"][0]["sasaran_status"], "Malam esok")
+
+        # Verify _EXTENDED_DL_PAT matches 'pada malam esok' as a single compound match (not just 'esok')
+        m_dl = main._EXTENDED_DL_PAT.search("Saya akan siapkan laporan pada malam esok.")
+        self.assertIsNotNone(m_dl)
+        self.assertIn("malam esok", m_dl.group(0).lower())
+        self.assertEqual(main.format_extended_deadline_text(m_dl.group(0)), "Malam esok")
+
+        # Trailing-only strip preserves mid-sentence prepositions/numbers
+        self.assertEqual(
+            main.strip_trailing_dangling_prepositions("Menaikkan had tempoh pemantauan kepada 72 jam pada malam"),
+            "Menaikkan had tempoh pemantauan kepada 72 jam",
+        )
+        self.assertEqual(
+            main.strip_trailing_dangling_prepositions("Menghantar laporan audit kepada lembaga pengarah pada"),
+            "Menghantar laporan audit kepada lembaga pengarah",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
