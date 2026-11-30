@@ -232,6 +232,7 @@ def unload_ollama_vram() -> None:
     Send a quick unload request to local Ollama (keep_alive: 0) before loading ASR/Whisper on CUDA
     so Ollama frees GPU VRAM first on 4GB VRAM GPUs.
     """
+    t0 = time.perf_counter()
     try:
         ollama_url = validate_ollama_host(OLLAMA_BASE_URL)
         httpx.post(
@@ -239,9 +240,61 @@ def unload_ollama_vram() -> None:
             json={"model": OLLAMA_MODEL, "keep_alive": 0},
             timeout=5.0,
         )
-        logger.info("Requested Ollama VRAM unload (%s, keep_alive=0) prior to ASR CUDA load.", OLLAMA_MODEL)
+        logger.info(
+            "Requested Ollama VRAM unload (%s, keep_alive=0) prior to ASR CUDA load in %.2fs.",
+            OLLAMA_MODEL,
+            time.perf_counter() - t0,
+        )
     except Exception as exc:
-        logger.debug("Non-fatal Ollama VRAM unload skipped/failed: %s", exc)
+        logger.debug(
+            "Non-fatal Ollama VRAM unload skipped/failed after %.2fs: %s",
+            time.perf_counter() - t0,
+            exc,
+        )
+
+
+def _resolve_whisper_device_and_compute() -> Tuple[str, str]:
+    """
+    Resolve effective (device, compute_type) for faster-whisper with explicit CUDA verification
+    and clear warning logs if CUDA is requested/auto but unavailable.
+    """
+    requested_device = str(WHISPER_DEVICE or "cpu").strip().lower()
+    requested_compute = str(WHISPER_COMPUTE_TYPE or "int8").strip().lower()
+
+    cuda_count = 0
+    try:
+        import ctranslate2
+        cuda_count = int(ctranslate2.get_cuda_device_count() or 0)
+    except Exception as exc:
+        logger.debug("ctranslate2 CUDA probe failed: %s", exc)
+
+    if requested_device == "auto":
+        if cuda_count > 0:
+            compute = "int8_float16" if requested_compute == "int8" else requested_compute
+            return "cuda", compute
+        logger.warning(
+            "WHISPER_DEVICE=auto: no CUDA device detected by ctranslate2; using cpu (int8)."
+        )
+        return "cpu", "int8"
+
+    if requested_device.startswith("cuda"):
+        if cuda_count <= 0:
+            logger.warning(
+                "WHISPER_DEVICE=%s requested, but ctranslate2 detected 0 CUDA devices; falling back to cpu (int8).",
+                requested_device,
+            )
+            return "cpu", "int8"
+        compute = "int8_float16" if requested_compute == "int8" else requested_compute
+        return requested_device, compute
+
+    if cuda_count > 0:
+        logger.info(
+            "WHISPER_DEVICE=%s (%s) configured explicitly while %d CUDA device(s) are available.",
+            requested_device,
+            requested_compute,
+            cuda_count,
+        )
+    return requested_device, requested_compute
 
 
 def _get_or_init_whisper_pipeline() -> WhisperModel:
@@ -254,20 +307,27 @@ def _get_or_init_whisper_pipeline() -> WhisperModel:
         return whisper_pipeline
     with WHISPER_INIT_LOCK:
         if whisper_pipeline is None:
-            if str(WHISPER_DEVICE or "").lower().startswith("cuda"):
+            eff_device, eff_compute = _resolve_whisper_device_and_compute()
+            if eff_device.startswith("cuda"):
                 unload_ollama_vram()
+            t0 = time.perf_counter()
             logger.info(
                 "Lazy-loading faster-whisper [%s] on [%s] with compute type [%s]...",
                 WHISPER_MODEL_SIZE,
-                WHISPER_DEVICE,
-                WHISPER_COMPUTE_TYPE,
+                eff_device,
+                eff_compute,
             )
             whisper_pipeline = WhisperModel(
                 WHISPER_MODEL_SIZE,
-                device=WHISPER_DEVICE,
-                compute_type=WHISPER_COMPUTE_TYPE,
+                device=eff_device,
+                compute_type=eff_compute,
             )
-            logger.info("Whisper model lazy-loaded successfully on [%s].", WHISPER_DEVICE)
+            logger.info(
+                "Whisper model lazy-loaded successfully on [%s] (%s) in %.2fs.",
+                eff_device,
+                eff_compute,
+                time.perf_counter() - t0,
+            )
         return whisper_pipeline
 
 
@@ -277,6 +337,7 @@ def unload_whisper_pipeline() -> None:
     so python.exe never contends with Ollama for GPU VRAM during LLM summarization.
     """
     global whisper_pipeline
+    t0 = time.perf_counter()
     with WHISPER_INIT_LOCK:
         had_model = whisper_pipeline is not None
         whisper_pipeline = None
@@ -289,7 +350,10 @@ def unload_whisper_pipeline() -> None:
                     torch_mod.cuda.empty_cache()
             except Exception:
                 pass
-        logger.info("Unloaded faster-whisper pipeline to release memory before LLM summarization.")
+        logger.info(
+            "Unloaded faster-whisper pipeline to release memory before LLM summarization (%.2fs).",
+            time.perf_counter() - t0,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -5873,6 +5937,7 @@ def _transcribe_sync_with_meta(
 
     fallback_reason: Optional[str] = None
     if ASR_BACKEND == "external_api" and transcribe_via_asr_api is not None:
+        t_ext = time.perf_counter()
         try:
             logger.info(f"Delegating transcription of '{os.path.basename(path)}' to external asr-api...")
             segs, txt, dur, lang = transcribe_via_asr_api(
@@ -5885,17 +5950,26 @@ def _transcribe_sync_with_meta(
                     _s["text"] = normalize_malay_asr_transcript(_s["text"])
             txt = normalize_malay_asr_transcript(txt)
             _report_raw_asr_pct(99)
+            logger.info(
+                "[timing] external asr-api completed '%s' (audio=%.1fs, segments=%d) in %.2fs.",
+                os.path.basename(path),
+                float(dur or 0.0),
+                len(segs),
+                time.perf_counter() - t_ext,
+            )
             return segs, txt, dur, lang, "asr-tools-gpu", None
         except Exception as ext_exc:
             if cancel_ev is not None and cancel_ev.is_set():
                 raise JobCancelledError("Tugasan dibatalkan semasa transkripsi.")
             fallback_reason = f"{type(ext_exc).__name__}: {ext_exc}"
             logger.warning(
-                f"External asr-api transcription failed ({fallback_reason}); falling back to local faster-whisper."
+                f"External asr-api transcription failed after {time.perf_counter() - t_ext:.2f}s ({fallback_reason}); falling back to local faster-whisper."
             )
 
     global whisper_pipeline
+    t_load = time.perf_counter()
     model = _get_or_init_whisper_pipeline()
+    load_elapsed = time.perf_counter() - t_load
 
     kwargs: Dict[str, Any] = {
         "beam_size": 5,
@@ -5941,19 +6015,40 @@ def _transcribe_sync_with_meta(
         return seg_list, " ".join(text_parts).strip(), safe_dur, detected_lang
 
     engine_label = "local_whisper_fallback" if fallback_reason else "local_whisper"
+    t_tx = time.perf_counter()
     try:
         segments_gen, info = model.transcribe(path, **kwargs)
         seg_list, full_txt, duration, detected_lang = _consume_whisper_segments(segments_gen, info)
+        tx_elapsed = time.perf_counter() - t_tx
+        rtf = (tx_elapsed / duration) if duration > 0 else 0.0
+        logger.info(
+            "[timing] local faster-whisper completed '%s' (audio=%.1fs, segments=%d, lang=%s, load=%.2fs, transcribe=%.2fs, rtf=%.2fx).",
+            os.path.basename(path),
+            duration,
+            len(seg_list),
+            detected_lang,
+            load_elapsed,
+            tx_elapsed,
+            rtf,
+        )
         return seg_list, full_txt, duration, detected_lang, engine_label, fallback_reason
     except JobCancelledError:
         raise
     except Exception as e:
         if cancel_ev is not None and cancel_ev.is_set():
             raise JobCancelledError("Tugasan dibatalkan semasa transkripsi.")
-        logger.warning(f"Whisper transcription failed ({e}), falling back to CPU...")
+        logger.warning(f"Whisper transcription failed ({e}), falling back to CPU (int8)...")
+        t_cpu = time.perf_counter()
         whisper_pipeline = WhisperModel(WHISPER_MODEL_SIZE, device="cpu", compute_type="int8")
         segments_gen, info = whisper_pipeline.transcribe(path, **kwargs)
         seg_list, full_txt, duration, detected_lang = _consume_whisper_segments(segments_gen, info)
+        logger.info(
+            "[timing] local faster-whisper CPU fallback completed '%s' (audio=%.1fs, segments=%d) in %.2fs.",
+            os.path.basename(path),
+            duration,
+            len(seg_list),
+            time.perf_counter() - t_cpu,
+        )
         return seg_list, full_txt, duration, detected_lang, engine_label, fallback_reason
     finally:
         # Strict VRAM handoff: always unload ASR model & clear CUDA cache before LLM summarization
@@ -6745,6 +6840,7 @@ async def transcribe_to_vtt_tool(
     """
     allowed_exts = (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".mp4", ".mkv", ".mov")
     content_type = (request.headers.get("content-type") or "").lower()
+    t_req_start = time.perf_counter()
 
     temp_path: Optional[str] = None
     target_path: Optional[str] = None
@@ -6830,11 +6926,14 @@ async def transcribe_to_vtt_tool(
                     ai_queue_tracker.reserve_file_path(resolved)
             return resolved, method
 
+        t_resolve = time.perf_counter()
         target_path, vtt_res_method = await asyncio.to_thread(_resolve_vtt_target)
+        resolve_elapsed = time.perf_counter() - t_resolve
 
+        size_mb = (os.path.getsize(target_path) / (1024 * 1024)) if (target_path and os.path.isfile(target_path)) else 0.0
         logger.info(
-            "transcribe_to_vtt_tool: received file_name=%r, file_id=%r, file_path=%r, language=%r -> resolved target_path=%r (method=%s)",
-            req_file, req_id, req_path, req_language, target_path, vtt_res_method
+            "transcribe_to_vtt_tool: received file_name=%r, file_id=%r, file_path=%r, language=%r -> resolved target_path=%r (method=%s, size=%.2fMB, resolve=%.3fs)",
+            req_file, req_id, req_path, req_language, target_path, vtt_res_method, size_mb, resolve_elapsed
         )
 
         if not target_path or not os.path.exists(target_path):
@@ -6892,7 +6991,19 @@ async def transcribe_to_vtt_tool(
             log_generated_export("vtt", vtt_output_path)
             cleanup_generated_exports()
 
+            t_nc = time.perf_counter()
             nc_uploaded, nc_path = await asyncio.to_thread(_upload_vtt_to_nextcloud, vtt_filename, vtt_content)
+            nc_elapsed = time.perf_counter() - t_nc
+
+            logger.info(
+                "[timing] transcribe_to_vtt_tool finished '%s' (engine=%s, audio=%.1fs, segments=%d, nextcloud=%.2fs, total=%.2fs).",
+                orig_name,
+                asr_engine,
+                float(audio_duration or 0.0),
+                len(seg_dicts),
+                nc_elapsed,
+                time.perf_counter() - t_req_start,
+            )
 
             vtt_download_url = f"{PUBLIC_BASE_URL}/api/v1/vtt/{vtt_filename}"
             canvas_job = create_vtt_canvas_job(

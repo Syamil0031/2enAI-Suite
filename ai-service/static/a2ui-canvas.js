@@ -9,6 +9,381 @@
 
   const API_BASE = "http://localhost:8000";
   const CANVAS_URL_RE = /\/api\/v1\/canvas\/([a-zA-Z0-9_-]{6,32})\/surface/;
+  const LANG_STORAGE_KEY = "plaud_ui_lang";
+
+  const translations = {
+    en: {
+      langSwitchAria: "Switch interface language",
+      // Canvas Header & Views
+      editorTitle: "Transcript Editor",
+      minutesPreviewTitle: "Meeting Minutes Preview",
+      pdfPreviewTitle: "PDF Preview",
+      segmentsCount: "{count} segments",
+      closePanel: "Close panel",
+      close: "Close",
+      // Audio Player
+      originalRecording: "Original Recording",
+      waveformAria: "Interactive audio waveform",
+      playPause: "Play / Pause",
+      playbackSpeed: "Playback speed",
+      mute: "Mute",
+      unmute: "Unmute",
+      // Speakers & Segments
+      speakersHeading: "Speakers",
+      speakerPlaceholder: "Speaker name...",
+      renameBtn: "Rename",
+      speakerRenamedNotice: "Speaker '{oldName}' renamed to '{newName}'. Click 'Save to Nextcloud' to save changes.",
+      segmentsHeading: "Segments",
+      findReplaceBtn: "Find & Replace",
+      addSegmentBtn: "Add Segment",
+      findPlaceholder: "Find...",
+      findAria: "Find text in segments",
+      replacePlaceholder: "Replace with...",
+      replaceAria: "Replacement text",
+      matchesCount: "{count} matches",
+      matchesReplaced: "{count} matches replaced",
+      replaceAllBtn: "Replace All",
+      segmentSpeakerAria: "Segment speaker name",
+      deleteSegment: "Delete segment",
+      minusHalfSec: "Subtract 0.5 seconds",
+      plusHalfSec: "Add 0.5 seconds",
+      minusHalfSecStartAria: "Subtract 0.5 seconds from start time",
+      plusHalfSecStartAria: "Add 0.5 seconds to start time",
+      minusHalfSecEndAria: "Subtract 0.5 seconds from end time",
+      plusHalfSecEndAria: "Add 0.5 seconds to end time",
+      playFromSegmentStart: "Play from segment start",
+      previewLastSegment: "Preview last 1.5s of segment",
+      timestampOptions: "Timestamp options",
+      startTime: "Start Time",
+      endTime: "End Time",
+      startLabel: "Start:",
+      endLabel: "End:",
+      startTimestampAria: "Start timestamp",
+      endTimestampAria: "End timestamp",
+      saveTimestamp: "Save timestamp",
+      cancel: "Cancel",
+      closeTimestampOptions: "Close timestamp options",
+      segmentTextAria: "Segment text",
+      // Minutes Preview
+      meetingMinutesFallback: "Meeting Minutes",
+      decisionsHeading: "Meeting Decisions",
+      actionItemsHeading: "Follow-up Actions",
+      colAction: "Action",
+      colOwner: "Assignee",
+      colTarget: "Target / Status",
+      // Footer & Actions
+      saveToNextcloud: "Save to Nextcloud",
+      saveToNextcloudTitle: "Save changes to Nextcloud",
+      saving: "Saving...",
+      downloadVtt: "Download VTT",
+      unsavedChanges: "Unsaved changes",
+      downloadPdf: "Download PDF",
+      downloadDocx: "Download DOCX",
+      openNewTab: "Open in New Tab",
+      reviewTranscript: "Review Transcript",
+      // Status & Dialogs
+      confirmSwitchUnsaved: "You have unsaved changes. Switch transcript without saving?",
+      loadingTranscript: "Loading transcript...",
+      failedLoadTranscript: "Failed to load transcript: {error}",
+      generatingMinutes: "Generating Meeting Minutes...",
+      savingToNextcloud: "Saving changes to Nextcloud...",
+      savedToNextcloud: "Changes saved to Nextcloud.",
+      actionSucceeded: "Action completed successfully.",
+      errorPrefix: "Error: {error}",
+      // Chat Cards & Previews
+      transcriptPreview: "Transcript Preview",
+      previewPdfTitle: "Preview PDF",
+      previewBtn: "Preview",
+      downloadBtn: "Download",
+      // AI Queue Workspace
+      aiQueue: "AI Queue",
+      concurrentTasks: "{count} concurrent task(s)",
+      liveBadge: "Live",
+      glossaryTitle: "Company Glossary",
+      glossaryShort: "Glossary",
+      glossarySubtitle: "Staff names, clients, or official acronyms to improve transcript and minutes accuracy.",
+      glossaryPlaceholder: "Add terms (separate with commas for multiple)...",
+      glossaryInputAria: "Add company glossary terms",
+      glossaryTermsCount: "{count} terms",
+      glossaryEmpty: "No terms saved.",
+      glossaryRemove: "Remove term",
+      glossaryLoading: "Loading...",
+      glossaryLoadFailed: "Failed to load glossary.",
+      glossarySaved: "Saved",
+      glossarySaveFailed: "Failed to save terms.",
+      addBtn: "Add",
+      refreshQueueTitle: "Refresh queue status",
+      refreshBtn: "Refresh",
+      refreshingBtn: "Refreshing...",
+      backToChatTitle: "Back to chat",
+      backBtn: "Back",
+      metricProcessing: "Processing",
+      metricQueued: "In Queue",
+      metricRecent: "Recently Completed",
+      waitingCount: "{count} waiting",
+      tasksCount: "{count} tasks",
+      noActiveTask: "No active task",
+      noQueuedTask: "No queued tasks",
+      cancelTask: "Cancel task",
+      cancelQueuedTask: "Cancel queued task",
+      filterRecentAria: "Filter recent records",
+      filterAll: "All ({count})",
+      filterCompleted: "Completed ({count})",
+      filterFailed: "Failed ({count})",
+      noCompletedRecords: "No completed records",
+      noFailedRecords: "No failed records",
+      noRecentRecords: "No recent records",
+      statusCompleted: "Completed",
+      statusCancelled: "Cancelled",
+      statusFailed: "Failed",
+      reviewBtn: "Review",
+      reviewTranscriptTitle: "Review transcript",
+      downloadVttTitle: "Download VTT",
+      previewFileTitle: "Preview {filename}",
+      downloadPdfTitle: "Download PDF",
+      downloadDocxTitle: "Download DOCX",
+      retryTaskTitle: "Retry task",
+      retryBtn: "Retry",
+      deleteRecordTitle: "Delete record",
+      requestFailedHttp: "Request failed (HTTP {status})",
+      queueServerUnreachable: "Failed to reach the AI queue server.",
+      queueRefreshFailedHttp: "Failed to refresh queue status (HTTP {status}).",
+      almostDone: "Almost done...",
+      etaSec: "~{s}s left",
+      etaMinSec: "~{m}m {s}s left",
+      etaHourMin: "~{h}h {m}m left",
+      defaultTaskType: "AI Task",
+      defaultStageTranscribing: "Transcribing",
+      defaultStageWaiting: "Waiting",
+      defaultDocumentName: "document",
+    },
+    bm: {
+      langSwitchAria: "Tukar bahasa antaramuka",
+      // Canvas Header & Views
+      editorTitle: "Editor Transkrip",
+      minutesPreviewTitle: "Pratonton Minit Mesyuarat",
+      pdfPreviewTitle: "Pratonton PDF",
+      segmentsCount: "{count} segmen",
+      closePanel: "Tutup panel",
+      close: "Tutup",
+      // Audio Player
+      originalRecording: "Audio Rakaman Asal",
+      waveformAria: "Gelombang audio interaktif",
+      playPause: "Main / Jeda",
+      playbackSpeed: "Kelajuan main balik",
+      mute: "Senyapkan",
+      unmute: "Nyahsenyap",
+      // Speakers & Segments
+      speakersHeading: "Penutur",
+      speakerPlaceholder: "Nama penutur...",
+      renameBtn: "Tukar",
+      speakerRenamedNotice: "Penutur '{oldName}' ditukar kepada '{newName}'. Klik 'Simpan ke Nextcloud' untuk menyimpan perubahan.",
+      segmentsHeading: "Segmen",
+      findReplaceBtn: "Cari & Ganti",
+      addSegmentBtn: "Tambah Segmen",
+      findPlaceholder: "Cari...",
+      findAria: "Cari teks dalam segmen",
+      replacePlaceholder: "Ganti dengan...",
+      replaceAria: "Teks pengganti",
+      matchesCount: "{count} padanan",
+      matchesReplaced: "{count} padanan diganti",
+      replaceAllBtn: "Ganti Semua",
+      segmentSpeakerAria: "Nama penutur segmen",
+      deleteSegment: "Padam segmen",
+      minusHalfSec: "Tolak 0.5 saat",
+      plusHalfSec: "Tambah 0.5 saat",
+      minusHalfSecStartAria: "Tolak 0.5 saat mula",
+      plusHalfSecStartAria: "Tambah 0.5 saat mula",
+      minusHalfSecEndAria: "Tolak 0.5 saat tamat",
+      plusHalfSecEndAria: "Tambah 0.5 saat tamat",
+      playFromSegmentStart: "Main dari mula segmen",
+      previewLastSegment: "Semak 1.5s terakhir segmen",
+      timestampOptions: "Pilihan cap masa",
+      startTime: "Masa Mula",
+      endTime: "Masa Tamat",
+      startLabel: "Mula:",
+      endLabel: "Tamat:",
+      startTimestampAria: "Cap masa mula",
+      endTimestampAria: "Cap masa tamat",
+      saveTimestamp: "Simpan cap masa",
+      cancel: "Batal",
+      closeTimestampOptions: "Tutup pilihan cap masa",
+      segmentTextAria: "Teks segmen",
+      // Minutes Preview
+      meetingMinutesFallback: "Minit Mesyuarat",
+      decisionsHeading: "Keputusan Mesyuarat",
+      actionItemsHeading: "Tindakan Susulan",
+      colAction: "Tindakan",
+      colOwner: "Pihak",
+      colTarget: "Sasaran",
+      // Footer & Actions
+      saveToNextcloud: "Simpan ke Nextcloud",
+      saveToNextcloudTitle: "Simpan perubahan ke Nextcloud",
+      saving: "Menyimpan...",
+      downloadVtt: "Muat Turun VTT",
+      unsavedChanges: "Belum disimpan",
+      downloadPdf: "Muat Turun PDF",
+      downloadDocx: "Muat Turun DOCX",
+      openNewTab: "Buka Tab Baharu",
+      reviewTranscript: "Semak Transkrip",
+      // Status & Dialogs
+      confirmSwitchUnsaved: "Anda mempunyai perubahan yang belum disimpan. Tukar transkrip tanpa menyimpan?",
+      loadingTranscript: "Memuatkan transkrip...",
+      failedLoadTranscript: "Gagal memuatkan transkrip: {error}",
+      generatingMinutes: "Menjana Minit Mesyuarat...",
+      savingToNextcloud: "Menyimpan perubahan ke Nextcloud...",
+      savedToNextcloud: "Perubahan disimpan ke Nextcloud.",
+      actionSucceeded: "Tindakan berjaya.",
+      errorPrefix: "Ralat: {error}",
+      // Chat Cards & Previews
+      transcriptPreview: "Pratonton Transkrip",
+      previewPdfTitle: "Pratonton PDF",
+      previewBtn: "Pratonton",
+      downloadBtn: "Muat Turun",
+      // AI Queue Workspace
+      aiQueue: "Giliran AI",
+      concurrentTasks: "{count} tugasan serentak",
+      liveBadge: "Langsung",
+      glossaryTitle: "Kamus Istilah Syarikat",
+      glossaryShort: "Kamus Istilah",
+      glossarySubtitle: "Nama staf, klien, atau akronim rasmi untuk meningkatkan ketepatan transkrip dan minit.",
+      glossaryPlaceholder: "Tambah istilah (pisah dengan koma untuk banyak)...",
+      glossaryInputAria: "Tambah istilah kamus syarikat",
+      glossaryTermsCount: "{count} istilah",
+      glossaryEmpty: "Tiada istilah disimpan.",
+      glossaryRemove: "Buang istilah",
+      glossaryLoading: "Memuatkan...",
+      glossaryLoadFailed: "Gagal memuatkan kamus istilah.",
+      glossarySaved: "Disimpan",
+      glossarySaveFailed: "Gagal menyimpan istilah.",
+      addBtn: "Tambah",
+      refreshQueueTitle: "Muat semula status giliran",
+      refreshBtn: "Muat Semula",
+      refreshingBtn: "Memuat semula...",
+      backToChatTitle: "Kembali ke ruang sembang",
+      backBtn: "Kembali",
+      metricProcessing: "Sedang Diproses",
+      metricQueued: "Dalam Giliran",
+      metricRecent: "Baru Selesai",
+      waitingCount: "{count} menunggu",
+      tasksCount: "{count} tugasan",
+      noActiveTask: "Tiada tugasan aktif",
+      noQueuedTask: "Tiada giliran menunggu",
+      cancelTask: "Batalkan tugasan",
+      cancelQueuedTask: "Batalkan tugasan dalam giliran",
+      filterRecentAria: "Tapis rekod terkini",
+      filterAll: "Semua ({count})",
+      filterCompleted: "Selesai ({count})",
+      filterFailed: "Gagal ({count})",
+      noCompletedRecords: "Tiada rekod selesai",
+      noFailedRecords: "Tiada rekod gagal",
+      noRecentRecords: "Tiada rekod terkini",
+      statusCompleted: "Selesai",
+      statusCancelled: "Dibatalkan",
+      statusFailed: "Gagal",
+      reviewBtn: "Semak",
+      reviewTranscriptTitle: "Semak transkrip",
+      downloadVttTitle: "Muat turun VTT",
+      previewFileTitle: "Pratonton {filename}",
+      downloadPdfTitle: "Muat turun PDF",
+      downloadDocxTitle: "Muat turun DOCX",
+      retryTaskTitle: "Cuba semula tugasan",
+      retryBtn: "Cuba Semula",
+      deleteRecordTitle: "Padam rekod",
+      requestFailedHttp: "Permintaan gagal (HTTP {status})",
+      queueServerUnreachable: "Gagal menghubungi pelayan giliran AI.",
+      queueRefreshFailedHttp: "Gagal memuat semula status giliran (HTTP {status}).",
+      almostDone: "Hampir selesai...",
+      etaSec: "~{s}s lagi",
+      etaMinSec: "~{m}m {s}s lagi",
+      etaHourMin: "~{h}j {m}m lagi",
+      defaultTaskType: "Tugasan AI",
+      defaultStageTranscribing: "Mentranskrip",
+      defaultStageWaiting: "Menunggu",
+      defaultDocumentName: "dokumen",
+    },
+  };
+
+  function loadSavedLang() {
+    try {
+      const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved === "en" || saved === "bm") return saved;
+    } catch {}
+    return "en";
+  }
+
+  let currentLang = loadSavedLang();
+
+  function t(key, vars) {
+    const dict = translations[currentLang] || translations.en;
+    let str = Object.prototype.hasOwnProperty.call(dict, key)
+      ? dict[key]
+      : (translations.en[key] ?? key);
+    if (vars && typeof vars === "object") {
+      Object.keys(vars).forEach((k) => {
+        str = str.replace(new RegExp(`\\{${k}\\}`, "g"), String(vars[k] ?? ""));
+      });
+    }
+    return str;
+  }
+
+  function localizeQueueStage(rawStage, fallbackKey) {
+    const s = String(rawStage || "").trim();
+    if (!s) return t(fallbackKey);
+    if (currentLang === "en") {
+      const low = s.toLowerCase();
+      if (low === "mentranskrip") return "Transcribing";
+      if (low === "menunggu") return "Waiting";
+      if (low === "dibatalkan") return "Cancelled";
+      if (low === "selesai") return "Completed";
+      if (low === "gagal") return "Failed";
+    }
+    return s;
+  }
+
+  function createLangToggle() {
+    const group = document.createElement("div");
+    group.className = "plaud-lang-toggle";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", t("langSwitchAria"));
+
+    ["en", "bm"].forEach((code) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `plaud-lang-btn${currentLang === code ? " active" : ""}`;
+      btn.dataset.plaudLangOption = code;
+      btn.setAttribute("aria-pressed", currentLang === code ? "true" : "false");
+      btn.textContent = code.toUpperCase();
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setUiLanguage(code);
+      });
+      group.appendChild(btn);
+    });
+    return group;
+  }
+
+  function syncAllLangToggles() {
+    document.querySelectorAll(".plaud-lang-toggle").forEach((group) => {
+      group.setAttribute("aria-label", t("langSwitchAria"));
+      group.querySelectorAll(".plaud-lang-btn").forEach((btn) => {
+        const isActive = btn.dataset.plaudLangOption === currentLang;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+      });
+    });
+  }
+
+  function setUiLanguage(nextLang) {
+    const normalized = nextLang === "bm" ? "bm" : "en";
+    if (normalized === currentLang) return;
+    currentLang = normalized;
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, currentLang);
+    } catch {}
+    applyLanguageToAllViews();
+  }
 
   function svgIcon(inner, extraClass = "") {
     const clsAttr = extraClass ? ` class="${extraClass}"` : "";
@@ -215,6 +590,43 @@
     .a2ui-header-text {
       min-width: 0;
       flex: 1;
+    }
+    .a2ui-header-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .plaud-lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      background: var(--plaud-bg);
+      border: 1px solid var(--plaud-border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .plaud-lang-btn {
+      background: transparent;
+      color: var(--plaud-text-muted);
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      line-height: 1.2;
+      cursor: pointer;
+      transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+    }
+    .plaud-lang-btn:hover:not(.active) {
+      color: var(--plaud-text);
+      background: var(--plaud-btn-ghost-hover);
+    }
+    .plaud-lang-btn.active {
+      background: var(--plaud-btn-primary-bg);
+      color: var(--plaud-btn-primary-fg) !important;
     }
     .a2ui-header-filename {
       overflow: hidden;
@@ -1556,7 +1968,9 @@
 
   let activePanelView = "vtt";
   let currentPdfInlineUrl = "";
+  let pdfHeaderTitleEl = null;
   let pdfHeaderSubEl = null;
+  let pdfCloseBtnEl = null;
   let pdfIframeEl = null;
   let pdfDownloadLinkEl = null;
   let pdfNewTabLinkEl = null;
@@ -1648,6 +2062,17 @@
     document.body.classList.remove("plaud-a2ui-open");
   }
 
+  function syncPdfPreviewLanguage() {
+    if (pdfHeaderTitleEl) pdfHeaderTitleEl.textContent = t("pdfPreviewTitle");
+    if (pdfCloseBtnEl) {
+      pdfCloseBtnEl.title = t("closePanel");
+      setButtonIconLabel(pdfCloseBtnEl, SVG.x, t("close"));
+    }
+    if (pdfIframeEl) pdfIframeEl.title = t("pdfPreviewTitle");
+    if (pdfDownloadLinkEl) setButtonIconLabel(pdfDownloadLinkEl, SVG.download, t("downloadPdf"));
+    if (pdfNewTabLinkEl) setButtonIconLabel(pdfNewTabLinkEl, SVG.externalLink, t("openNewTab"));
+  }
+
   function ensurePdfPreviewDom() {
     if (pdfIframeEl) return;
     pdfView.textContent = "";
@@ -1657,29 +2082,34 @@
     header.style.flexShrink = "0";
     const headerText = document.createElement("div");
     headerText.className = "a2ui-header-text";
-    const titleEl = document.createElement("h3");
-    titleEl.textContent = "Pratonton PDF";
+    pdfHeaderTitleEl = document.createElement("h3");
+    pdfHeaderTitleEl.textContent = t("pdfPreviewTitle");
     const subEl = document.createElement("small");
     pdfHeaderSubEl = document.createElement("span");
     pdfHeaderSubEl.className = "a2ui-header-filename";
     subEl.appendChild(pdfHeaderSubEl);
-    headerText.append(titleEl, subEl);
+    headerText.append(pdfHeaderTitleEl, subEl);
     header.appendChild(headerText);
 
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "a2ui-close-btn";
-    closeBtn.style.flexShrink = "0";
-    closeBtn.title = "Tutup panel";
-    setButtonIconLabel(closeBtn, SVG.x, "Tutup");
-    closeBtn.onclick = closePanel;
-    header.appendChild(closeBtn);
+    const headerActions = document.createElement("div");
+    headerActions.className = "a2ui-header-actions";
+    headerActions.appendChild(createLangToggle());
+
+    pdfCloseBtnEl = document.createElement("button");
+    pdfCloseBtnEl.type = "button";
+    pdfCloseBtnEl.className = "a2ui-close-btn";
+    pdfCloseBtnEl.style.flexShrink = "0";
+    pdfCloseBtnEl.title = t("closePanel");
+    setButtonIconLabel(pdfCloseBtnEl, SVG.x, t("close"));
+    pdfCloseBtnEl.onclick = closePanel;
+    headerActions.appendChild(pdfCloseBtnEl);
+    header.appendChild(headerActions);
 
     const body = document.createElement("div");
     body.className = "a2ui-pdf-body";
     pdfIframeEl = document.createElement("iframe");
     pdfIframeEl.className = "a2ui-pdf-iframe";
-    pdfIframeEl.title = "Pratonton PDF";
+    pdfIframeEl.title = t("pdfPreviewTitle");
     body.appendChild(pdfIframeEl);
 
     const footer = document.createElement("div");
@@ -1688,13 +2118,13 @@
     pdfDownloadLinkEl = document.createElement("a");
     pdfDownloadLinkEl.className = "a2ui-btn a2ui-btn-secondary";
     pdfDownloadLinkEl.rel = "noopener noreferrer";
-    setButtonIconLabel(pdfDownloadLinkEl, SVG.download, "Muat Turun PDF");
+    setButtonIconLabel(pdfDownloadLinkEl, SVG.download, t("downloadPdf"));
 
     pdfNewTabLinkEl = document.createElement("a");
     pdfNewTabLinkEl.className = "a2ui-btn a2ui-btn-ghost";
     pdfNewTabLinkEl.target = "_blank";
     pdfNewTabLinkEl.rel = "noopener noreferrer";
-    setButtonIconLabel(pdfNewTabLinkEl, SVG.externalLink, "Buka Tab Baharu");
+    setButtonIconLabel(pdfNewTabLinkEl, SVG.externalLink, t("openNewTab"));
 
     footer.append(pdfDownloadLinkEl, pdfNewTabLinkEl);
     pdfView.append(header, body, footer);
@@ -1762,9 +2192,7 @@
       if (opts && opts.auto) {
         return;
       }
-      const confirmSwitch = window.confirm(
-        "Anda mempunyai perubahan yang belum disimpan. Tukar transkrip tanpa menyimpan?"
-      );
+      const confirmSwitch = window.confirm(t("confirmSwitchUnsaved"));
       if (!confirmSwitch) {
         return;
       }
@@ -1786,7 +2214,7 @@
     currentJobId = jobId;
     currentSurface = null;
     isOpen = true;
-    statusMsg = "Memuatkan transkrip...";
+    statusMsg = t("loadingTranscript");
     statusType = "info";
     document.body.classList.add("plaud-a2ui-open");
     renderPanel();
@@ -1799,7 +2227,7 @@
       statusMsg = "";
       renderPanel();
     } catch (err) {
-      statusMsg = `Gagal memuatkan transkrip: ${err.message}`;
+      statusMsg = t("failedLoadTranscript", { error: err.message });
       statusType = "error";
       renderPanel();
     }
@@ -1869,8 +2297,8 @@
     isBusy = true;
     busyAction = actionName;
     statusMsg = actionName === "generate_minutes"
-      ? "Menjana Minit Mesyuarat..."
-      : "Menyimpan perubahan ke Nextcloud...";
+      ? t("generatingMinutes")
+      : t("savingToNextcloud");
     statusType = "info";
     renderPanel();
     try {
@@ -1892,11 +2320,11 @@
         setUnsavedChanges(false);
       }
       statusMsg = actionName === "save_vtt_nextcloud"
-        ? (data.message || "Perubahan disimpan ke Nextcloud.")
-        : (data.message || "Tindakan berjaya.");
+        ? (data.message || t("savedToNextcloud"))
+        : (data.message || t("actionSucceeded"));
       statusType = "success";
     } catch (err) {
-      statusMsg = `Ralat: ${err.message}`;
+      statusMsg = t("errorPrefix", { error: err.message });
       statusType = "error";
     } finally {
       isBusy = false;
@@ -2096,6 +2524,31 @@
     audioEl = null;
   }
 
+  function refreshAudioWaveformLabels() {
+    if (!cachedAudioPinnedEl) return;
+    const lbl = cachedAudioPinnedEl.querySelector(".a2ui-audio-label");
+    if (lbl) lbl.textContent = t("originalRecording");
+    const cv = cachedAudioPinnedEl.querySelector(".plaud-wave-canvas");
+    if (cv) cv.setAttribute("aria-label", t("waveformAria"));
+    const pBtn = cachedAudioPinnedEl.querySelector(".plaud-wave-play-btn");
+    if (pBtn) {
+      pBtn.title = t("playPause");
+      pBtn.setAttribute("aria-label", t("playPause"));
+    }
+    const sBtn = cachedAudioPinnedEl.querySelector(".plaud-wave-speed-btn");
+    if (sBtn) {
+      sBtn.title = t("playbackSpeed");
+      sBtn.setAttribute("aria-label", t("playbackSpeed"));
+    }
+    const mBtn = cachedAudioPinnedEl.querySelector(".plaud-wave-mute-btn");
+    if (mBtn) {
+      const isMuted = Boolean(audioEl && (audioEl.muted || audioEl.volume === 0));
+      const mText = isMuted ? t("unmute") : t("mute");
+      mBtn.title = mText;
+      mBtn.setAttribute("aria-label", mText);
+    }
+  }
+
   function mountOrReuseAudioWaveformSection(rawAudioUrl) {
     let resolvedUrl = String(rawAudioUrl || "").trim();
     try {
@@ -2105,6 +2558,7 @@
     }
 
     if (cachedAudioPinnedEl && cachedAudioPinnedUrl === resolvedUrl && audioEl) {
+      refreshAudioWaveformLabels();
       if (typeof activeWaveRedrawFn === "function") {
         requestAnimationFrame(activeWaveRedrawFn);
       }
@@ -2119,7 +2573,7 @@
 
     const audioLabel = document.createElement("div");
     audioLabel.className = "a2ui-audio-label";
-    audioLabel.textContent = "Audio Asal";
+    audioLabel.textContent = t("originalRecording");
     audioPinned.appendChild(audioLabel);
 
     const audio = document.createElement("audio");
@@ -2160,7 +2614,7 @@
 
     const canvas = document.createElement("canvas");
     canvas.className = "plaud-wave-canvas";
-    canvas.setAttribute("aria-label", "Gelombang audio interaktif");
+    canvas.setAttribute("aria-label", t("waveformAria"));
 
     const controlsRow = document.createElement("div");
     controlsRow.className = "plaud-wave-controls";
@@ -2168,8 +2622,8 @@
     const playBtn = document.createElement("button");
     playBtn.type = "button";
     playBtn.className = "plaud-wave-play-btn";
-    playBtn.title = "Main / Jeda";
-    playBtn.setAttribute("aria-label", "Main / Jeda");
+    playBtn.title = t("playPause");
+    playBtn.setAttribute("aria-label", t("playPause"));
     playBtn.innerHTML = SVG.play;
 
     const timeEl = document.createElement("span");
@@ -2182,15 +2636,15 @@
     const speedBtn = document.createElement("button");
     speedBtn.type = "button";
     speedBtn.className = "plaud-wave-speed-btn";
-    speedBtn.title = "Kelajuan main balik";
-    speedBtn.setAttribute("aria-label", "Kelajuan main balik");
+    speedBtn.title = t("playbackSpeed");
+    speedBtn.setAttribute("aria-label", t("playbackSpeed"));
     speedBtn.textContent = "1x";
 
     const muteBtn = document.createElement("button");
     muteBtn.type = "button";
     muteBtn.className = "a2ui-icon-btn plaud-wave-mute-btn";
-    muteBtn.title = "Senyapkan";
-    muteBtn.setAttribute("aria-label", "Senyapkan");
+    muteBtn.title = t("mute");
+    muteBtn.setAttribute("aria-label", t("mute"));
     muteBtn.innerHTML = SVG.volume2;
 
     rightControls.append(speedBtn, muteBtn);
@@ -2433,7 +2887,7 @@
     const dm = currentSurface?.dataModel || {};
     const allowMinutes = isMinutesEnabled(currentSurface) || (currentSurface?.mode === "minutes" && cuesState.length === 0);
     const mode = allowMinutes && currentSurface?.mode === "minutes" ? "minutes" : "vtt";
-    const headerTitle = mode === "vtt" ? "Editor Transkrip" : "Pratonton Minit Mesyuarat";
+    const headerTitle = mode === "vtt" ? t("editorTitle") : t("minutesPreviewTitle");
     const fullFilename = String(dm.source_filename || dm.vtt_filename || dm.display_filename || currentJobId || "").trim();
     const displayFilename = String(dm.display_filename || stripUuidPrefix(fullFilename) || currentJobId || "").trim();
 
@@ -2461,20 +2915,25 @@
       dotSpan.setAttribute("aria-hidden", "true");
       const segSpan = document.createElement("span");
       segSpan.style.flexShrink = "0";
-      segSpan.textContent = `${cuesState.length} segmen`;
+      segSpan.textContent = t("segmentsCount", { count: cuesState.length });
       subEl.append(fileSpan, dotSpan, segSpan);
       headerText.appendChild(subEl);
     }
     header.appendChild(headerText);
 
+    const headerActions = document.createElement("div");
+    headerActions.className = "a2ui-header-actions";
+    headerActions.appendChild(createLangToggle());
+
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "a2ui-close-btn";
     closeBtn.style.flexShrink = "0";
-    closeBtn.title = "Tutup panel";
-    setButtonIconLabel(closeBtn, SVG.x, "Tutup");
+    closeBtn.title = t("closePanel");
+    setButtonIconLabel(closeBtn, SVG.x, t("close"));
     closeBtn.onclick = closePanel;
-    header.appendChild(closeBtn);
+    headerActions.appendChild(closeBtn);
+    header.appendChild(headerActions);
     vttView.appendChild(header);
 
     if (dm.audio_url) {
@@ -2502,7 +2961,7 @@
         const spkHeading = document.createElement("div");
         spkHeading.className = "a2ui-section-title";
         spkHeading.style.marginBottom = "4px";
-        spkHeading.textContent = "Penutur";
+        spkHeading.textContent = t("speakersHeading");
         spkCard.appendChild(spkHeading);
 
         speakers.forEach((spk) => {
@@ -2516,17 +2975,17 @@
           inp.type = "text";
           inp.className = "a2ui-input";
           inp.style.flex = "1";
-          inp.placeholder = "Nama penutur...";
+          inp.placeholder = t("speakerPlaceholder");
           const applyBtn = document.createElement("button");
           applyBtn.type = "button";
           applyBtn.className = "a2ui-btn a2ui-btn-secondary";
-          applyBtn.textContent = "Tukar";
+          applyBtn.textContent = t("renameBtn");
           applyBtn.onclick = () => {
             const newName = inp.value.trim();
             if (!newName || newName === spk) return;
             cuesState = cuesState.map((c) => (c.speaker === spk ? { ...c, speaker: newName } : c));
             setUnsavedChanges(true);
-            statusMsg = `Penutur '${spk}' ditukar kepada '${newName}'. Klik 'Simpan' untuk menyimpan perubahan.`;
+            statusMsg = t("speakerRenamedNotice", { oldName: spk, newName });
             statusType = "info";
             renderPanel();
           };
@@ -2542,7 +3001,7 @@
       cueHead.className = "a2ui-seg-head";
       const cueTitle = document.createElement("span");
       cueTitle.className = "a2ui-section-title";
-      cueTitle.textContent = "Segmen";
+      cueTitle.textContent = t("segmentsHeading");
 
       const cueHeadActions = document.createElement("div");
       cueHeadActions.className = "a2ui-seg-head-actions";
@@ -2552,13 +3011,13 @@
       findToggleBtn.className = `a2ui-btn a2ui-btn-secondary${isFindReplaceOpen ? " a2ui-btn-toggle-active" : ""}`;
       findToggleBtn.style.padding = "5px 10px";
       findToggleBtn.setAttribute("aria-expanded", isFindReplaceOpen ? "true" : "false");
-      setButtonIconLabel(findToggleBtn, SVG.search, "Cari & Ganti");
+      setButtonIconLabel(findToggleBtn, SVG.search, t("findReplaceBtn"));
 
       const addBtn = document.createElement("button");
       addBtn.type = "button";
       addBtn.className = "a2ui-btn a2ui-btn-secondary";
       addBtn.style.padding = "5px 10px";
-      setButtonIconLabel(addBtn, SVG.plus, "Tambah Segmen");
+      setButtonIconLabel(addBtn, SVG.plus, t("addSegmentBtn"));
       addBtn.onclick = () => {
         const lastEnd = cuesState.length ? Number(cuesState[cuesState.length - 1].end || 0) : 0;
         cuesState.push({
@@ -2576,7 +3035,7 @@
       cueHead.append(cueTitle, cueHeadActions);
       cueCard.appendChild(cueHead);
 
-      // Collapsible Cari & Ganti bar
+      // Collapsible Find & Replace bar
       const findBar = document.createElement("div");
       findBar.className = `a2ui-find-bar${isFindReplaceOpen ? " open" : ""}`;
 
@@ -2586,15 +3045,15 @@
       const findInp = document.createElement("input");
       findInp.type = "text";
       findInp.className = "a2ui-input";
-      findInp.placeholder = "Cari...";
-      findInp.setAttribute("aria-label", "Cari teks dalam segmen");
+      findInp.placeholder = t("findPlaceholder");
+      findInp.setAttribute("aria-label", t("findAria"));
       findInp.value = findQuery;
 
       const replaceInp = document.createElement("input");
       replaceInp.type = "text";
       replaceInp.className = "a2ui-input";
-      replaceInp.placeholder = "Ganti dengan...";
-      replaceInp.setAttribute("aria-label", "Teks pengganti");
+      replaceInp.placeholder = t("replacePlaceholder");
+      replaceInp.setAttribute("aria-label", t("replaceAria"));
       replaceInp.value = replaceQuery;
 
       findInputs.append(findInp, replaceInp);
@@ -2618,13 +3077,13 @@
       replaceAllBtn.type = "button";
       replaceAllBtn.className = "a2ui-btn a2ui-btn-secondary";
       replaceAllBtn.style.padding = "5px 10px";
-      replaceAllBtn.textContent = "Ganti Semua";
+      replaceAllBtn.textContent = t("replaceAllBtn");
 
       const cueTextareaEls = [];
 
       const refreshFindCounter = () => {
         const count = countFindMatches(findQuery);
-        matchBadge.textContent = `${count} padanan`;
+        matchBadge.textContent = t("matchesCount", { count });
         replaceAllBtn.disabled = isBusy || !findQuery.length || count === 0;
       };
       refreshFindCounter();
@@ -2657,7 +3116,7 @@
           }
         });
         setUnsavedChanges(true);
-        findStatusMsg = `${total} padanan diganti`;
+        findStatusMsg = t("matchesReplaced", { count: total });
         findStatusEl.textContent = findStatusMsg;
         refreshFindCounter();
       });
@@ -2691,7 +3150,7 @@
         spkInp.className = "a2ui-input";
         spkInp.style.width = "148px";
         spkInp.value = cue.speaker || "Speaker_1";
-        spkInp.setAttribute("aria-label", "Nama penutur segmen");
+        spkInp.setAttribute("aria-label", t("segmentSpeakerAria"));
         spkInp.oninput = (e) => {
           if (cuesState[idx].speaker !== e.target.value) {
             cuesState[idx].speaker = e.target.value;
@@ -2709,8 +3168,8 @@
         delBtn.type = "button";
         delBtn.className = "a2ui-btn-danger";
         delBtn.style.marginLeft = "auto";
-        delBtn.title = "Padam segmen";
-        delBtn.setAttribute("aria-label", "Padam segmen");
+        delBtn.title = t("deleteSegment");
+        delBtn.setAttribute("aria-label", t("deleteSegment"));
         delBtn.innerHTML = SVG.trash;
         delBtn.onclick = () => {
           cuesState.splice(idx, 1);
@@ -2730,14 +3189,14 @@
         const startMinus = document.createElement("button");
         startMinus.type = "button";
         startMinus.className = "a2ui-ts-step";
-        startMinus.title = "Tolak 0.5 saat";
-        startMinus.setAttribute("aria-label", "Tolak 0.5 saat mula");
+        startMinus.title = t("minusHalfSec");
+        startMinus.setAttribute("aria-label", t("minusHalfSecStartAria"));
         startMinus.innerHTML = SVG.minus;
 
         const startBtn = document.createElement("button");
         startBtn.type = "button";
         startBtn.className = "a2ui-ts-btn";
-        startBtn.title = "Main dari mula segmen";
+        startBtn.title = t("playFromSegmentStart");
         const startLabel = document.createElement("span");
         startLabel.textContent = fmtSec(cue.start);
         startBtn.innerHTML = SVG.play;
@@ -2747,8 +3206,8 @@
         const startPlus = document.createElement("button");
         startPlus.type = "button";
         startPlus.className = "a2ui-ts-step";
-        startPlus.title = "Tambah 0.5 saat";
-        startPlus.setAttribute("aria-label", "Tambah 0.5 saat mula");
+        startPlus.title = t("plusHalfSec");
+        startPlus.setAttribute("aria-label", t("plusHalfSecStartAria"));
         startPlus.innerHTML = SVG.plus;
 
         const nudgeStart = (delta) => {
@@ -2774,14 +3233,14 @@
         const endMinus = document.createElement("button");
         endMinus.type = "button";
         endMinus.className = "a2ui-ts-step";
-        endMinus.title = "Tolak 0.5 saat";
-        endMinus.setAttribute("aria-label", "Tolak 0.5 saat tamat");
+        endMinus.title = t("minusHalfSec");
+        endMinus.setAttribute("aria-label", t("minusHalfSecEndAria"));
         endMinus.innerHTML = SVG.minus;
 
         const endBtn = document.createElement("button");
         endBtn.type = "button";
         endBtn.className = "a2ui-ts-btn a2ui-ts-btn-end";
-        endBtn.title = "Semak 1.5s terakhir segmen";
+        endBtn.title = t("previewLastSegment");
         const endLabel = document.createElement("span");
         endLabel.textContent = fmtSec(cue.end);
         endBtn.appendChild(endLabel);
@@ -2794,8 +3253,8 @@
         const endPlus = document.createElement("button");
         endPlus.type = "button";
         endPlus.className = "a2ui-ts-step";
-        endPlus.title = "Tambah 0.5 saat";
-        endPlus.setAttribute("aria-label", "Tambah 0.5 saat tamat");
+        endPlus.title = t("plusHalfSec");
+        endPlus.setAttribute("aria-label", t("plusHalfSecEndAria"));
         endPlus.innerHTML = SVG.plus;
 
         const nudgeEnd = (delta) => {
@@ -2820,8 +3279,8 @@
         const tsMenuBtn = document.createElement("button");
         tsMenuBtn.type = "button";
         tsMenuBtn.className = "a2ui-ts-menu-btn";
-        tsMenuBtn.title = "Pilihan cap masa";
-        tsMenuBtn.setAttribute("aria-label", "Pilihan cap masa");
+        tsMenuBtn.title = t("timestampOptions");
+        tsMenuBtn.setAttribute("aria-label", t("timestampOptions"));
         tsMenuBtn.innerHTML = SVG.moreVertical;
 
         tsRow.append(startGroup, endGroup, tsMenuBtn);
@@ -2840,26 +3299,26 @@
 
           const lbl = document.createElement("span");
           lbl.style.color = "var(--plaud-text-muted)";
-          lbl.textContent = field === "start" ? "Mula:" : "Tamat:";
+          lbl.textContent = field === "start" ? t("startLabel") : t("endLabel");
 
           const inp = document.createElement("input");
           inp.type = "text";
           inp.className = "a2ui-input a2ui-ts-inline-input";
           inp.value = fmtSec(field === "start" ? cue.start : cue.end);
-          inp.setAttribute("aria-label", field === "start" ? "Cap masa mula" : "Cap masa tamat");
+          inp.setAttribute("aria-label", field === "start" ? t("startTimestampAria") : t("endTimestampAria"));
 
           const saveInlineBtn = document.createElement("button");
           saveInlineBtn.type = "button";
           saveInlineBtn.className = "a2ui-ts-inline-btn a2ui-ts-inline-save";
-          saveInlineBtn.title = "Simpan cap masa";
-          saveInlineBtn.setAttribute("aria-label", "Simpan cap masa");
+          saveInlineBtn.title = t("saveTimestamp");
+          saveInlineBtn.setAttribute("aria-label", t("saveTimestamp"));
           saveInlineBtn.innerHTML = SVG.check;
 
           const cancelBtn = document.createElement("button");
           cancelBtn.type = "button";
           cancelBtn.className = "a2ui-ts-inline-btn a2ui-ts-inline-close";
-          cancelBtn.title = "Batal";
-          cancelBtn.setAttribute("aria-label", "Batal");
+          cancelBtn.title = t("cancel");
+          cancelBtn.setAttribute("aria-label", t("cancel"));
           cancelBtn.innerHTML = SVG.x;
 
           const commitEdit = () => {
@@ -2919,20 +3378,20 @@
           const editStartBtn = document.createElement("button");
           editStartBtn.type = "button";
           editStartBtn.className = "a2ui-ts-inline-btn";
-          setButtonIconLabel(editStartBtn, SVG.edit, "Masa Mula");
+          setButtonIconLabel(editStartBtn, SVG.edit, t("startTime"));
           editStartBtn.onclick = () => showInlineEditor("start");
 
           const editEndBtn = document.createElement("button");
           editEndBtn.type = "button";
           editEndBtn.className = "a2ui-ts-inline-btn";
-          setButtonIconLabel(editEndBtn, SVG.edit, "Masa Tamat");
+          setButtonIconLabel(editEndBtn, SVG.edit, t("endTime"));
           editEndBtn.onclick = () => showInlineEditor("end");
 
           const pickerCloseBtn = document.createElement("button");
           pickerCloseBtn.type = "button";
           pickerCloseBtn.className = "a2ui-ts-inline-btn a2ui-ts-inline-close";
-          pickerCloseBtn.title = "Tutup";
-          pickerCloseBtn.setAttribute("aria-label", "Tutup pilihan cap masa");
+          pickerCloseBtn.title = t("close");
+          pickerCloseBtn.setAttribute("aria-label", t("closeTimestampOptions"));
           pickerCloseBtn.innerHTML = SVG.x;
           pickerCloseBtn.onclick = closeInlineBar;
 
@@ -2950,7 +3409,7 @@
         const txt = document.createElement("textarea");
         txt.className = "a2ui-textarea";
         txt.value = cue.text || "";
-        txt.setAttribute("aria-label", "Teks segmen");
+        txt.setAttribute("aria-label", t("segmentTextAria"));
         txt.oninput = (e) => {
           cuesState[idx].text = e.target.value;
           setUnsavedChanges(true);
@@ -2971,7 +3430,7 @@
 
       const mTitle = document.createElement("h4");
       mTitle.style.cssText = "margin:0 0 8px 0;font-size:15px;color:var(--plaud-text);";
-      mTitle.textContent = String(m.title || "Minit Mesyuarat");
+      mTitle.textContent = String(m.title || t("meetingMinutesFallback"));
       minCard.appendChild(mTitle);
 
       if (m.executive_summary) {
@@ -2986,7 +3445,7 @@
         const dHead = document.createElement("div");
         dHead.className = "a2ui-section-title";
         dHead.style.marginTop = "8px";
-        dHead.textContent = "Keputusan Mesyuarat";
+        dHead.textContent = t("decisionsHeading");
         const ul = document.createElement("ul");
         ul.style.cssText = "margin:4px 0 10px 18px;font-size:12.5px;line-height:1.5;";
         decisionList.forEach((d) => {
@@ -3002,13 +3461,13 @@
         const aHead = document.createElement("div");
         aHead.className = "a2ui-section-title";
         aHead.style.marginTop = "8px";
-        aHead.textContent = "Tindakan Susulan";
+        aHead.textContent = t("actionItemsHeading");
 
         const tbl = document.createElement("table");
         tbl.className = "a2ui-table";
         const thead = document.createElement("thead");
         const headRow = document.createElement("tr");
-        ["#", "Tindakan", "Pihak", "Sasaran"].forEach((col) => {
+        ["#", t("colAction"), t("colOwner"), t("colTarget")].forEach((col) => {
           const th = document.createElement("th");
           th.textContent = col;
           headRow.appendChild(th);
@@ -3046,16 +3505,16 @@
       const saveBtn = document.createElement("button");
       saveBtn.type = "button";
       saveBtn.className = "a2ui-btn a2ui-btn-primary";
-      saveBtn.title = "Simpan perubahan ke Nextcloud";
+      saveBtn.title = t("saveToNextcloudTitle");
       saveBtn.disabled = isBusy;
-      setButtonIconLabel(saveBtn, SVG.save, isSaving ? "Menyimpan..." : "Simpan");
+      setButtonIconLabel(saveBtn, SVG.save, isSaving ? t("saving") : t("saveToNextcloud"));
       saveBtn.onclick = () => runAction("save_vtt_nextcloud");
 
       const dlVttBtn = document.createElement("button");
       dlVttBtn.type = "button";
       dlVttBtn.className = "a2ui-btn a2ui-btn-secondary";
       dlVttBtn.disabled = isBusy;
-      setButtonIconLabel(dlVttBtn, SVG.download, "Muat Turun .vtt");
+      setButtonIconLabel(dlVttBtn, SVG.download, t("downloadVtt"));
       dlVttBtn.onclick = downloadEditedVtt;
 
       unsavedIndicatorEl = document.createElement("span");
@@ -3065,7 +3524,7 @@
       unsavedDot.className = "a2ui-unsaved-dot";
       unsavedDot.setAttribute("aria-hidden", "true");
       const unsavedTxt = document.createElement("span");
-      unsavedTxt.textContent = "Belum disimpan";
+      unsavedTxt.textContent = t("unsavedChanges");
       unsavedIndicatorEl.append(unsavedDot, unsavedTxt);
 
       footer.append(saveBtn, dlVttBtn, unsavedIndicatorEl);
@@ -3076,7 +3535,7 @@
         pdfLink.href = dm.pdf_download_url;
         pdfLink.target = "_blank";
         pdfLink.rel = "noopener noreferrer";
-        setButtonIconLabel(pdfLink, SVG.download, "Muat Turun PDF");
+        setButtonIconLabel(pdfLink, SVG.download, t("downloadPdf"));
         footer.appendChild(pdfLink);
       }
       if (dm.docx_download_url) {
@@ -3085,14 +3544,14 @@
         docxLink.href = dm.docx_download_url;
         docxLink.target = "_blank";
         docxLink.rel = "noopener noreferrer";
-        setButtonIconLabel(docxLink, SVG.download, "Muat Turun DOCX");
+        setButtonIconLabel(docxLink, SVG.download, t("downloadDocx"));
         footer.appendChild(docxLink);
       }
       if (cuesState.length > 0) {
         const backBtn = document.createElement("button");
         backBtn.type = "button";
         backBtn.className = "a2ui-btn a2ui-btn-secondary";
-        setButtonIconLabel(backBtn, SVG.arrowLeft, "Semak Transkrip");
+        setButtonIconLabel(backBtn, SVG.arrowLeft, t("reviewTranscript"));
         backBtn.onclick = () => runAction("switch_mode", { mode: "vtt" });
         footer.appendChild(backBtn);
       }
@@ -3138,7 +3597,8 @@
       leftSpan.className = "a2ui-preview-header-left";
       leftSpan.innerHTML = SVG.fileText;
       const lblSpan = document.createElement("span");
-      lblSpan.textContent = "Pratonton Transkrip";
+      lblSpan.dataset.plaudI18n = "transcriptPreview";
+      lblSpan.textContent = t("transcriptPreview");
       leftSpan.appendChild(lblSpan);
 
       btn.appendChild(leftSpan);
@@ -3188,7 +3648,7 @@
     btn.className = "plaud-vtt-open-canvas";
     btn.dataset.plaudOpenCanvasBtn = "true";
     btn.dataset.jobId = jobId;
-    setButtonIconLabel(btn, SVG.panelRight, "Semak Transkrip");
+    setButtonIconLabel(btn, SVG.panelRight, t("reviewTranscript"));
     btn.addEventListener("click", (e) => {
       e.preventDefault();
       openCanvas(jobId);
@@ -3266,10 +3726,11 @@
 
       const dlBtn = document.createElement("a");
       dlBtn.className = "plaud-vtt-file-dl";
+      dlBtn.dataset.plaudVttDlBtn = "true";
       dlBtn.href = href;
       dlBtn.setAttribute("download", filename);
       dlBtn.rel = "noopener noreferrer";
-      setButtonIconLabel(dlBtn, SVG.download, "Muat Turun .vtt");
+      setButtonIconLabel(dlBtn, SVG.download, t("downloadVtt"));
 
       actions.appendChild(dlBtn);
       card.append(left, actions);
@@ -3365,8 +3826,9 @@
         const previewBtn = document.createElement("button");
         previewBtn.type = "button";
         previewBtn.className = "a2ui-btn a2ui-btn-secondary";
-        previewBtn.title = "Pratonton PDF";
-        setButtonIconLabel(previewBtn, SVG.eye, "Pratonton");
+        previewBtn.dataset.plaudDocPreviewBtn = "true";
+        previewBtn.title = t("previewPdfTitle");
+        setButtonIconLabel(previewBtn, SVG.eye, t("previewBtn"));
         previewBtn.addEventListener("click", (e) => {
           e.preventDefault();
           openPdfPreview(item.rawHref, item.filename);
@@ -3376,10 +3838,11 @@
 
       const dlBtn = document.createElement("a");
       dlBtn.className = "plaud-vtt-file-dl";
+      dlBtn.dataset.plaudDocDlBtn = "true";
       dlBtn.href = item.rawHref;
       dlBtn.setAttribute("download", item.filename);
       dlBtn.rel = "noopener noreferrer";
-      setButtonIconLabel(dlBtn, SVG.download, "Muat Turun");
+      setButtonIconLabel(dlBtn, SVG.download, t("downloadBtn"));
       actions.appendChild(dlBtn);
 
       card.append(left, actions);
@@ -3477,7 +3940,7 @@
 
   const queuePanel = document.createElement("aside");
   queuePanel.id = "plaud-queue-panel";
-  queuePanel.setAttribute("aria-label", "Giliran AI");
+  queuePanel.setAttribute("aria-label", t("aiQueue"));
   document.body.appendChild(queuePanel);
 
   function toFiniteQueueNumber(val) {
@@ -3510,22 +3973,26 @@
       return "";
     }
     if (elapsedSec >= expectedTotalSec) {
-      return "Hampir selesai...";
+      return typeof t === "function" ? t("almostDone") : "Hampir selesai...";
     }
     const remainingSec = Math.max(0, Math.round(expectedTotalSec - elapsedSec));
     if (!Number.isFinite(remainingSec) || remainingSec > 86400) {
       return "";
     }
     if (remainingSec <= 0) {
-      return "Hampir selesai...";
+      return typeof t === "function" ? t("almostDone") : "Hampir selesai...";
     }
     if (remainingSec < 60) {
-      return `~${remainingSec}s lagi`;
+      return typeof t === "function" ? t("etaSec", { s: remainingSec }) : `~${remainingSec}s lagi`;
     }
     if (remainingSec < 3600) {
-      return `~${Math.floor(remainingSec / 60)}m ${remainingSec % 60}s lagi`;
+      const mins = Math.floor(remainingSec / 60);
+      const secs = remainingSec % 60;
+      return typeof t === "function" ? t("etaMinSec", { m: mins, s: secs }) : `~${mins}m ${secs}s lagi`;
     }
-    return `~${Math.floor(remainingSec / 3600)}j ${Math.floor((remainingSec % 3600) / 60)}m lagi`;
+    const hrs = Math.floor(remainingSec / 3600);
+    const mins = Math.floor((remainingSec % 3600) / 60);
+    return typeof t === "function" ? t("etaHourMin", { h: hrs, m: mins }) : `~${hrs}j ${mins}m lagi`;
   }
 
   function getLiveQueueOffsetSeconds() {
@@ -3672,8 +4139,8 @@
     const btn = document.createElement("button");
     btn.type = "button";
     btn.dataset.plaudQueueBtn = "true";
-    btn.title = "Giliran AI";
-    btn.setAttribute("aria-label", "Giliran AI");
+    btn.title = t("aiQueue");
+    btn.setAttribute("aria-label", t("aiQueue"));
     btn.innerHTML = SVG.layers;
 
     const badge = document.createElement("span");
@@ -3946,12 +4413,12 @@
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        showQueueNotice(data.detail || `Permintaan gagal (HTTP ${resp.status})`, "error");
+        showQueueNotice(data.detail || t("requestFailedHttp", { status: resp.status }), "error");
       } else if (data.message) {
         showQueueNotice(data.message, "info");
       }
     } catch {
-      showQueueNotice("Gagal menghubungi pelayan giliran AI.", "error");
+      showQueueNotice(t("queueServerUnreachable"), "error");
     } finally {
       pendingQueueJobIds.delete(safeId);
       await fetchQueueStatus();
@@ -3963,12 +4430,17 @@
 
   // Persistent Queue Shell & Custom Glossary Card (isolated from 3s polling)
   let queueShellBuilt = false;
+  let queueTitleEl = null;
   let queueSubtitleEl = null;
+  let queueLiveTxtEl = null;
   let queueGlossaryToggleBtn = null;
   let queueRefreshBtn = null;
+  let queueBackBtn = null;
   let isQueueManualRefreshing = false;
   let queueFetchController = null;
   let glossaryCardEl = null;
+  let glossaryTitleTxtEl = null;
+  let glossarySubEl = null;
   let glossaryCountEl = null;
   let glossaryStatusEl = null;
   let glossaryStatusTimer = null;
@@ -4004,13 +4476,13 @@
   function renderGlossaryTags() {
     if (!glossaryTagsEl) return;
     if (glossaryCountEl) {
-      glossaryCountEl.textContent = `${glossaryTerms.length} istilah`;
+      glossaryCountEl.textContent = t("glossaryTermsCount", { count: glossaryTerms.length });
     }
     glossaryTagsEl.textContent = "";
     if (!Array.isArray(glossaryTerms) || glossaryTerms.length === 0) {
       const empty = document.createElement("div");
       empty.className = "plaud-glossary-empty";
-      empty.textContent = "Tiada istilah disimpan.";
+      empty.textContent = t("glossaryEmpty");
       glossaryTagsEl.appendChild(empty);
       return;
     }
@@ -4027,8 +4499,8 @@
       const rmBtn = document.createElement("button");
       rmBtn.type = "button";
       rmBtn.className = "plaud-glossary-remove";
-      rmBtn.title = "Buang istilah";
-      rmBtn.setAttribute("aria-label", "Buang istilah");
+      rmBtn.title = t("glossaryRemove");
+      rmBtn.setAttribute("aria-label", t("glossaryRemove"));
       rmBtn.disabled = isGlossarySaving;
       rmBtn.innerHTML = SVG.x;
       rmBtn.addEventListener("click", () => {
@@ -4057,7 +4529,7 @@
     if (isGlossaryLoading || isGlossarySaving) return;
     isGlossaryLoading = true;
     syncGlossaryDisabledState();
-    setGlossaryStatus("Memuatkan...", "muted");
+    setGlossaryStatus(t("glossaryLoading"), "muted");
     try {
       const resp = await fetch(`${API_BASE}/api/v1/glossary`, { cache: "no-store" });
       const data = await resp.json().catch(() => ({}));
@@ -4068,7 +4540,7 @@
       setGlossaryStatus("", "muted");
       renderGlossaryTags();
     } catch {
-      setGlossaryStatus("Gagal memuatkan kamus istilah.", "err");
+      setGlossaryStatus(t("glossaryLoadFailed"), "err");
       renderGlossaryTags();
     } finally {
       isGlossaryLoading = false;
@@ -4080,7 +4552,7 @@
     if (isGlossarySaving) return;
     isGlossarySaving = true;
     syncGlossaryDisabledState();
-    setGlossaryStatus("Menyimpan...", "muted");
+    setGlossaryStatus(t("saving"), "muted");
     try {
       const resp = await fetch(`${API_BASE}/api/v1/glossary`, {
         method: "PUT",
@@ -4095,9 +4567,9 @@
       if (clearInputOnSuccess && glossaryInputEl) {
         glossaryInputEl.value = "";
       }
-      setGlossaryStatus("Disimpan", "ok", 2500);
+      setGlossaryStatus(t("glossarySaved"), "ok", 2500);
     } catch (err) {
-      setGlossaryStatus(err?.message ? `Ralat: ${err.message}` : "Gagal menyimpan istilah.", "err");
+      setGlossaryStatus(err?.message ? t("errorPrefix", { error: err.message }) : t("glossarySaveFailed"), "err");
     } finally {
       isGlossarySaving = false;
       renderGlossaryTags();
@@ -4119,6 +4591,33 @@
     saveGlossaryTerms([...glossaryTerms, ...parts], true);
   }
 
+  function syncQueueShellLanguage() {
+    queuePanel.setAttribute("aria-label", t("aiQueue"));
+    if (queueTitleEl) queueTitleEl.textContent = t("aiQueue");
+    if (queueLiveTxtEl) queueLiveTxtEl.textContent = t("liveBadge");
+    if (queueGlossaryToggleBtn) {
+      queueGlossaryToggleBtn.title = t("glossaryTitle");
+      setButtonIconLabel(queueGlossaryToggleBtn, SVG.book, t("glossaryShort"));
+    }
+    if (queueRefreshBtn) {
+      queueRefreshBtn.title = t("refreshQueueTitle");
+      queueRefreshBtn.setAttribute("aria-label", t("refreshQueueTitle"));
+      setButtonIconLabel(queueRefreshBtn, SVG.refresh, isQueueManualRefreshing ? t("refreshingBtn") : t("refreshBtn"));
+    }
+    if (queueBackBtn) {
+      queueBackBtn.title = t("backToChatTitle");
+      setButtonIconLabel(queueBackBtn, SVG.arrowLeft, t("backBtn"));
+    }
+    if (glossaryTitleTxtEl) glossaryTitleTxtEl.textContent = t("glossaryTitle");
+    if (glossarySubEl) glossarySubEl.textContent = t("glossarySubtitle");
+    if (glossaryInputEl) {
+      glossaryInputEl.placeholder = t("glossaryPlaceholder");
+      glossaryInputEl.setAttribute("aria-label", t("glossaryInputAria"));
+    }
+    if (glossaryAddBtn) setButtonIconLabel(glossaryAddBtn, SVG.plus, t("addBtn"));
+    renderGlossaryTags();
+  }
+
   function ensureQueuePanelShell() {
     if (queueShellBuilt && queuePolledRootEl) return;
     queuePanel.textContent = "";
@@ -4131,13 +4630,13 @@
     topbar.className = "plaud-q-topbar";
 
     const titleGroup = document.createElement("div");
-    const title = document.createElement("h2");
-    title.className = "plaud-q-title";
-    title.textContent = "Giliran AI";
+    queueTitleEl = document.createElement("h2");
+    queueTitleEl.className = "plaud-q-title";
+    queueTitleEl.textContent = t("aiQueue");
     queueSubtitleEl = document.createElement("div");
     queueSubtitleEl.className = "plaud-q-subtitle";
-    queueSubtitleEl.textContent = "1 tugasan serentak";
-    titleGroup.append(title, queueSubtitleEl);
+    queueSubtitleEl.textContent = t("concurrentTasks", { count: 1 });
+    titleGroup.append(queueTitleEl, queueSubtitleEl);
 
     const actions = document.createElement("div");
     actions.className = "plaud-q-actions";
@@ -4147,16 +4646,16 @@
     const liveDot = document.createElement("span");
     liveDot.className = "plaud-q-live-dot";
     liveDot.setAttribute("aria-hidden", "true");
-    const liveTxt = document.createElement("span");
-    liveTxt.textContent = "Langsung";
-    livePill.append(liveDot, liveTxt);
+    queueLiveTxtEl = document.createElement("span");
+    queueLiveTxtEl.textContent = t("liveBadge");
+    livePill.append(liveDot, queueLiveTxtEl);
 
     queueGlossaryToggleBtn = document.createElement("button");
     queueGlossaryToggleBtn.type = "button";
     queueGlossaryToggleBtn.className = "plaud-q-btn";
-    queueGlossaryToggleBtn.title = "Kamus Istilah Syarikat";
+    queueGlossaryToggleBtn.title = t("glossaryTitle");
     queueGlossaryToggleBtn.setAttribute("aria-expanded", "false");
-    setButtonIconLabel(queueGlossaryToggleBtn, SVG.book, "Kamus Istilah");
+    setButtonIconLabel(queueGlossaryToggleBtn, SVG.book, t("glossaryShort"));
     queueGlossaryToggleBtn.addEventListener("click", () => {
       isGlossaryOpen = !isGlossaryOpen;
       if (glossaryCardEl) {
@@ -4175,29 +4674,29 @@
     const refreshBtn = document.createElement("button");
     refreshBtn.type = "button";
     refreshBtn.className = "plaud-q-btn";
-    refreshBtn.title = "Muat semula status giliran";
-    refreshBtn.setAttribute("aria-label", "Muat semula status giliran");
-    setButtonIconLabel(refreshBtn, SVG.refresh, "Muat Semula");
+    refreshBtn.title = t("refreshQueueTitle");
+    refreshBtn.setAttribute("aria-label", t("refreshQueueTitle"));
+    setButtonIconLabel(refreshBtn, SVG.refresh, t("refreshBtn"));
     refreshBtn.addEventListener("click", (e) => {
       e.preventDefault();
       fetchQueueStatus({ manual: true });
     });
     queueRefreshBtn = refreshBtn;
 
-    const backBtn = document.createElement("button");
-    backBtn.type = "button";
-    backBtn.className = "plaud-q-btn plaud-q-btn-primary";
-    backBtn.title = "Kembali ke ruang sembang";
-    setButtonIconLabel(backBtn, SVG.arrowLeft, "Kembali");
-    backBtn.addEventListener("click", () => {
+    queueBackBtn = document.createElement("button");
+    queueBackBtn.type = "button";
+    queueBackBtn.className = "plaud-q-btn plaud-q-btn-primary";
+    queueBackBtn.title = t("backToChatTitle");
+    setButtonIconLabel(queueBackBtn, SVG.arrowLeft, t("backBtn"));
+    queueBackBtn.addEventListener("click", () => {
       closeQueuePanel();
     });
 
-    actions.append(livePill, queueGlossaryToggleBtn, refreshBtn, backBtn);
+    actions.append(livePill, createLangToggle(), queueGlossaryToggleBtn, refreshBtn, queueBackBtn);
     topbar.append(titleGroup, actions);
     container.appendChild(topbar);
 
-    // Persistent Collapsible Kamus Istilah Card (OUTSIDE polled root)
+    // Persistent Collapsible Glossary Card (OUTSIDE polled root)
     glossaryCardEl = document.createElement("div");
     glossaryCardEl.id = "plaud-glossary-card";
     glossaryCardEl.classList.toggle("open", isGlossaryOpen);
@@ -4210,12 +4709,12 @@
     const gIconWrap = document.createElement("span");
     gIconWrap.style.display = "inline-flex";
     gIconWrap.innerHTML = SVG.tag;
-    const gTitleTxt = document.createElement("span");
-    gTitleTxt.textContent = "Kamus Istilah Syarikat";
+    glossaryTitleTxtEl = document.createElement("span");
+    glossaryTitleTxtEl.textContent = t("glossaryTitle");
     glossaryCountEl = document.createElement("span");
     glossaryCountEl.className = "plaud-q-count";
-    glossaryCountEl.textContent = "0 istilah";
-    gTitle.append(gIconWrap, gTitleTxt, glossaryCountEl);
+    glossaryCountEl.textContent = t("glossaryTermsCount", { count: 0 });
+    gTitle.append(gIconWrap, glossaryTitleTxtEl, glossaryCountEl);
 
     glossaryStatusEl = document.createElement("span");
     glossaryStatusEl.className = "plaud-glossary-status";
@@ -4223,9 +4722,9 @@
 
     gHead.append(gTitle, glossaryStatusEl);
 
-    const gSub = document.createElement("div");
-    gSub.className = "plaud-glossary-sub";
-    gSub.textContent = "Nama staf, klien, atau akronim rasmi untuk meningkatkan ketepatan transkrip dan minit.";
+    glossarySubEl = document.createElement("div");
+    glossarySubEl.className = "plaud-glossary-sub";
+    glossarySubEl.textContent = t("glossarySubtitle");
 
     const gForm = document.createElement("div");
     gForm.className = "plaud-glossary-form";
@@ -4233,8 +4732,8 @@
     glossaryInputEl = document.createElement("input");
     glossaryInputEl.type = "text";
     glossaryInputEl.className = "a2ui-input plaud-glossary-input";
-    glossaryInputEl.placeholder = "Tambah istilah (pisah dengan koma untuk banyak)...";
-    glossaryInputEl.setAttribute("aria-label", "Tambah istilah kamus syarikat");
+    glossaryInputEl.placeholder = t("glossaryPlaceholder");
+    glossaryInputEl.setAttribute("aria-label", t("glossaryInputAria"));
     glossaryInputEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.isComposing) {
         e.preventDefault();
@@ -4245,7 +4744,7 @@
     glossaryAddBtn = document.createElement("button");
     glossaryAddBtn.type = "button";
     glossaryAddBtn.className = "plaud-q-btn";
-    setButtonIconLabel(glossaryAddBtn, SVG.plus, "Tambah");
+    setButtonIconLabel(glossaryAddBtn, SVG.plus, t("addBtn"));
     glossaryAddBtn.addEventListener("click", () => {
       submitGlossaryInput();
     });
@@ -4255,7 +4754,7 @@
     glossaryTagsEl = document.createElement("div");
     glossaryTagsEl.className = "plaud-glossary-tags";
 
-    glossaryCardEl.append(gHead, gSub, gForm, glossaryTagsEl);
+    glossaryCardEl.append(gHead, glossarySubEl, gForm, glossaryTagsEl);
     renderGlossaryTags();
     container.appendChild(glossaryCardEl);
 
@@ -4293,7 +4792,7 @@
       : [];
 
     if (queueSubtitleEl) {
-      queueSubtitleEl.textContent = `${maxConc} tugasan serentak`;
+      queueSubtitleEl.textContent = t("concurrentTasks", { count: maxConc });
     }
     if (queueGlossaryToggleBtn) {
       queueGlossaryToggleBtn.classList.toggle("a2ui-btn-toggle-active", isGlossaryOpen);
@@ -4321,9 +4820,9 @@
     const metrics = document.createElement("div");
     metrics.className = "plaud-q-metrics";
     [
-      { label: "Sedang Diproses", value: `${active ? 1 : 0}/${maxConc}` },
-      { label: "Dalam Giliran", value: `${queued.length} menunggu` },
-      { label: "Baru Selesai", value: `${recent.length} tugasan` },
+      { label: t("metricProcessing"), value: `${active ? 1 : 0}/${maxConc}` },
+      { label: t("metricQueued"), value: t("waitingCount", { count: queued.length }) },
+      { label: t("metricRecent"), value: t("tasksCount", { count: recent.length }) },
     ].forEach((m) => {
       const card = document.createElement("div");
       card.className = "plaud-q-metric-card";
@@ -4338,13 +4837,13 @@
     });
     container.appendChild(metrics);
 
-    // Section 1: Sedang Diproses
+    // Section 1: Processing
     const secActive = document.createElement("div");
     secActive.className = "plaud-q-section";
     const activeHead = document.createElement("div");
     activeHead.className = "plaud-q-sec-head";
     const activeLbl = document.createElement("span");
-    activeLbl.textContent = "Sedang Diproses";
+    activeLbl.textContent = t("metricProcessing");
     const activeCnt = document.createElement("span");
     activeCnt.className = "plaud-q-count";
     activeCnt.textContent = `${active ? 1 : 0}/${maxConc}`;
@@ -4355,7 +4854,8 @@
       const activeId = String(active.id || "");
       const rawPct = toFiniteQueueNumber(active.progress);
       const pct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, Math.round(rawPct))) : 0;
-      const stageStr = String(active.stage || "Mentranskrip");
+      const stageRaw = String(active.stage || "");
+      const stageStr = localizeQueueStage(stageRaw, "defaultStageTranscribing");
       const liveOffsetSec = getLiveQueueOffsetSeconds();
       const baseElapsed = toFiniteQueueNumber(active.elapsed_seconds);
       const liveElapsedSec =
@@ -4373,13 +4873,13 @@
       top.className = "plaud-q-row-top";
       const fileEl = document.createElement("span");
       fileEl.className = "plaud-q-file";
-      const fname = String(active.filename || "dokumen");
+      const fname = String(active.filename || t("defaultDocumentName"));
       const activeCleanName = stripUuidPrefix(fname) || fname;
       fileEl.title = activeCleanName;
       fileEl.textContent = activeCleanName;
       const taskPill = document.createElement("span");
       taskPill.className = "plaud-q-task-pill";
-      taskPill.textContent = String(active.task_type || "Tugasan AI");
+      taskPill.textContent = String(active.task_type || t("defaultTaskType"));
       top.append(fileEl, taskPill);
 
       const progTrack = document.createElement("div");
@@ -4430,10 +4930,10 @@
       const cancelBtn = document.createElement("button");
       cancelBtn.type = "button";
       cancelBtn.className = "plaud-q-btn-cancel";
-      cancelBtn.title = "Batalkan tugasan";
-      cancelBtn.setAttribute("aria-label", "Batalkan tugasan");
-      cancelBtn.disabled = pendingQueueJobIds.has(activeId) || stageStr === "Dibatalkan";
-      setButtonIconLabel(cancelBtn, SVG.x, "Batal");
+      cancelBtn.title = t("cancelTask");
+      cancelBtn.setAttribute("aria-label", t("cancelTask"));
+      cancelBtn.disabled = pendingQueueJobIds.has(activeId) || stageRaw === "Dibatalkan" || stageRaw.toLowerCase() === "cancelled";
+      setButtonIconLabel(cancelBtn, SVG.x, t("cancel"));
       cancelBtn.addEventListener("click", () => {
         executeQueueControl(activeId, "/cancel", "POST", cancelBtn);
       });
@@ -4444,28 +4944,28 @@
     } else {
       const empty = document.createElement("div");
       empty.className = "plaud-q-empty";
-      empty.textContent = "Tiada tugasan aktif";
+      empty.textContent = t("noActiveTask");
       secActive.appendChild(empty);
     }
     container.appendChild(secActive);
 
-    // Section 2: Dalam Giliran
+    // Section 2: In Queue
     const secQueued = document.createElement("div");
     secQueued.className = "plaud-q-section";
     const queuedHead = document.createElement("div");
     queuedHead.className = "plaud-q-sec-head";
     const queuedLbl = document.createElement("span");
-    queuedLbl.textContent = "Dalam Giliran";
+    queuedLbl.textContent = t("metricQueued");
     const queuedCnt = document.createElement("span");
     queuedCnt.className = "plaud-q-count";
-    queuedCnt.textContent = `${queued.length} menunggu`;
+    queuedCnt.textContent = t("waitingCount", { count: queued.length });
     queuedHead.append(queuedLbl, queuedCnt);
     secQueued.appendChild(queuedHead);
 
     if (queued.length === 0) {
       const empty = document.createElement("div");
       empty.className = "plaud-q-empty";
-      empty.textContent = "Tiada giliran menunggu";
+      empty.textContent = t("noQueuedTask");
       secQueued.appendChild(empty);
     } else {
       queued.forEach((item, idx) => {
@@ -4487,19 +4987,19 @@
         pos.textContent = `#${displayPos}`;
         const fileEl = document.createElement("span");
         fileEl.className = "plaud-q-file";
-        const fname = String(item.filename || "dokumen");
+        const fname = String(item.filename || t("defaultDocumentName"));
         const queuedCleanName = stripUuidPrefix(fname) || fname;
         fileEl.title = queuedCleanName;
         fileEl.textContent = queuedCleanName;
         const taskPill = document.createElement("span");
         taskPill.className = "plaud-q-task-pill";
-        taskPill.textContent = String(item.task_type || "Tugasan AI");
+        taskPill.textContent = String(item.task_type || t("defaultTaskType"));
         top.append(pos, fileEl, taskPill);
 
         const submeta = document.createElement("div");
         submeta.className = "plaud-q-submeta";
         const stageEl = document.createElement("span");
-        stageEl.textContent = String(item.stage || "Menunggu");
+        stageEl.textContent = localizeQueueStage(item.stage, "defaultStageWaiting");
         const dot = document.createElement("span");
         dot.className = "a2ui-meta-dot";
         dot.setAttribute("aria-hidden", "true");
@@ -4517,10 +5017,10 @@
         const cancelBtn = document.createElement("button");
         cancelBtn.type = "button";
         cancelBtn.className = "plaud-q-btn-cancel";
-        cancelBtn.title = "Batalkan tugasan dalam giliran";
-        cancelBtn.setAttribute("aria-label", "Batalkan tugasan dalam giliran");
+        cancelBtn.title = t("cancelQueuedTask");
+        cancelBtn.setAttribute("aria-label", t("cancelQueuedTask"));
         cancelBtn.disabled = pendingQueueJobIds.has(qId);
-        setButtonIconLabel(cancelBtn, SVG.x, "Batal");
+        setButtonIconLabel(cancelBtn, SVG.x, t("cancel"));
         cancelBtn.addEventListener("click", () => {
           executeQueueControl(qId, "/cancel", "POST", cancelBtn);
         });
@@ -4532,13 +5032,13 @@
     }
     container.appendChild(secQueued);
 
-    // Section 3: Baru Selesai (with persistent status filter pills & direct completed actions)
+    // Section 3: Recently Completed (with persistent status filter pills & direct completed actions)
     const secRecent = document.createElement("div");
     secRecent.className = "plaud-q-section";
     const recentHead = document.createElement("div");
     recentHead.className = "plaud-q-sec-head";
     const recentLbl = document.createElement("span");
-    recentLbl.textContent = "Baru Selesai";
+    recentLbl.textContent = t("metricRecent");
 
     const completedCount = recent.filter((r) => r?.status === "completed").length;
     const failedCount = recent.filter((r) => r?.status === "failed" || r?.status === "cancelled").length;
@@ -4546,11 +5046,11 @@
     const filterGroup = document.createElement("div");
     filterGroup.className = "plaud-q-filter-group";
     filterGroup.setAttribute("role", "tablist");
-    filterGroup.setAttribute("aria-label", "Tapis rekod terkini");
+    filterGroup.setAttribute("aria-label", t("filterRecentAria"));
     [
-      { key: "all", label: `Semua (${recent.length})` },
-      { key: "completed", label: `Selesai (${completedCount})` },
-      { key: "failed", label: `Gagal (${failedCount})` },
+      { key: "all", label: t("filterAll", { count: recent.length }) },
+      { key: "completed", label: t("filterCompleted", { count: completedCount }) },
+      { key: "failed", label: t("filterFailed", { count: failedCount }) },
     ].forEach((f) => {
       const fBtn = document.createElement("button");
       fBtn.type = "button";
@@ -4581,8 +5081,8 @@
       empty.className = "plaud-q-empty";
       empty.textContent =
         queueRecentFilter === "completed"
-          ? "Tiada rekod selesai"
-          : (queueRecentFilter === "failed" ? "Tiada rekod gagal" : "Tiada rekod terkini");
+          ? t("noCompletedRecords")
+          : (queueRecentFilter === "failed" ? t("noFailedRecords") : t("noRecentRecords"));
       secRecent.appendChild(empty);
     } else {
       const recentListEl = document.createElement("div");
@@ -4616,13 +5116,13 @@
             primaryOutName = extractFilenameFromResolvedUrl(resolvedDocxUrl, "");
           }
         }
-        const fname = String(primaryOutName || item.filename || "dokumen");
+        const fname = String(primaryOutName || item.filename || t("defaultDocumentName"));
         const cleanDisplayName = stripUuidPrefix(fname) || fname;
         fileEl.title = cleanDisplayName;
         fileEl.textContent = cleanDisplayName;
         const taskPill = document.createElement("span");
         taskPill.className = "plaud-q-task-pill";
-        taskPill.textContent = String(item.task_type || "Tugasan AI");
+        taskPill.textContent = String(item.task_type || t("defaultTaskType"));
         top.append(fileEl, taskPill);
 
         const submeta = document.createElement("div");
@@ -4631,13 +5131,13 @@
         const pill = document.createElement("span");
         if (statusVal === "completed") {
           pill.className = "plaud-q-pill plaud-q-pill-ok";
-          pill.textContent = "Selesai";
+          pill.textContent = t("statusCompleted");
         } else if (statusVal === "cancelled") {
           pill.className = "plaud-q-pill plaud-q-pill-cancelled";
-          pill.textContent = "Dibatalkan";
+          pill.textContent = t("statusCancelled");
         } else {
           pill.className = "plaud-q-pill plaud-q-pill-err";
-          pill.textContent = "Gagal";
+          pill.textContent = t("statusFailed");
         }
 
         const durEl = document.createElement("span");
@@ -4656,14 +5156,12 @@
             const reviewBtn = document.createElement("button");
             reviewBtn.type = "button";
             reviewBtn.className = "plaud-q-btn";
-            reviewBtn.title = "Semak transkrip";
-            reviewBtn.setAttribute("aria-label", "Semak transkrip");
-            setButtonIconLabel(reviewBtn, SVG.panelRight, "Semak");
+            reviewBtn.title = t("reviewTranscriptTitle");
+            reviewBtn.setAttribute("aria-label", t("reviewTranscriptTitle"));
+            setButtonIconLabel(reviewBtn, SVG.panelRight, t("reviewBtn"));
             reviewBtn.addEventListener("click", () => {
               if (currentJobId && currentJobId !== canvasId && hasUnsavedChanges) {
-                const confirmDiscard = window.confirm(
-                  "Anda mempunyai perubahan yang belum disimpan. Tukar transkrip tanpa menyimpan?"
-                );
+                const confirmDiscard = window.confirm(t("confirmSwitchUnsaved"));
                 if (!confirmDiscard) return;
                 setUnsavedChanges(false);
               }
@@ -4680,8 +5178,8 @@
             vttDlLink.href = resolvedVttUrl;
             vttDlLink.setAttribute("download", vttDlName);
             vttDlLink.rel = "noopener noreferrer";
-            vttDlLink.title = "Muat turun VTT";
-            vttDlLink.setAttribute("aria-label", "Muat turun VTT");
+            vttDlLink.title = t("downloadVttTitle");
+            vttDlLink.setAttribute("aria-label", t("downloadVttTitle"));
             vttDlLink.innerHTML = SVG.download;
             rowActions.appendChild(vttDlLink);
           }
@@ -4691,9 +5189,9 @@
             const previewPdfBtn = document.createElement("button");
             previewPdfBtn.type = "button";
             previewPdfBtn.className = "plaud-q-btn";
-            previewPdfBtn.title = `Pratonton ${pdfDlName}`;
-            previewPdfBtn.setAttribute("aria-label", "Pratonton PDF");
-            setButtonIconLabel(previewPdfBtn, SVG.eye, "Pratonton");
+            previewPdfBtn.title = t("previewFileTitle", { filename: pdfDlName });
+            previewPdfBtn.setAttribute("aria-label", t("previewPdfTitle"));
+            setButtonIconLabel(previewPdfBtn, SVG.eye, t("previewBtn"));
             previewPdfBtn.addEventListener("click", () => {
               closeQueuePanel();
               openPdfPreview(resolvedPdfUrl, pdfDlName);
@@ -4705,8 +5203,8 @@
             pdfDlLink.href = resolvedPdfUrl;
             pdfDlLink.setAttribute("download", pdfDlName);
             pdfDlLink.rel = "noopener noreferrer";
-            pdfDlLink.title = "Muat turun PDF";
-            pdfDlLink.setAttribute("aria-label", "Muat turun PDF");
+            pdfDlLink.title = t("downloadPdfTitle");
+            pdfDlLink.setAttribute("aria-label", t("downloadPdfTitle"));
             pdfDlLink.innerHTML = SVG.download;
             rowActions.appendChild(pdfDlLink);
           }
@@ -4718,8 +5216,8 @@
             docxDlLink.href = resolvedDocxUrl;
             docxDlLink.setAttribute("download", docxDlName);
             docxDlLink.rel = "noopener noreferrer";
-            docxDlLink.title = "Muat turun DOCX";
-            docxDlLink.setAttribute("aria-label", "Muat turun DOCX");
+            docxDlLink.title = t("downloadDocxTitle");
+            docxDlLink.setAttribute("aria-label", t("downloadDocxTitle"));
             docxDlLink.innerHTML = SVG.fileText;
             rowActions.appendChild(docxDlLink);
           }
@@ -4729,10 +5227,10 @@
           const retryBtn = document.createElement("button");
           retryBtn.type = "button";
           retryBtn.className = "plaud-q-btn";
-          retryBtn.title = "Cuba semula tugasan";
-          retryBtn.setAttribute("aria-label", "Cuba semula tugasan");
+          retryBtn.title = t("retryTaskTitle");
+          retryBtn.setAttribute("aria-label", t("retryTaskTitle"));
           retryBtn.disabled = isPending;
-          setButtonIconLabel(retryBtn, SVG.refresh, "Cuba Semula");
+          setButtonIconLabel(retryBtn, SVG.refresh, t("retryBtn"));
           retryBtn.addEventListener("click", () => {
             executeQueueControl(rId, "/retry", "POST", retryBtn);
           });
@@ -4742,8 +5240,8 @@
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "a2ui-btn-danger";
-        delBtn.title = "Padam rekod";
-        delBtn.setAttribute("aria-label", "Padam rekod");
+        delBtn.title = t("deleteRecordTitle");
+        delBtn.setAttribute("aria-label", t("deleteRecordTitle"));
         delBtn.disabled = isPending;
         delBtn.innerHTML = SVG.trash;
         delBtn.addEventListener("click", () => {
@@ -4800,7 +5298,7 @@
       if (queueRefreshBtn) {
         queueRefreshBtn.disabled = true;
         queueRefreshBtn.classList.add("plaud-q-btn-refreshing");
-        setButtonIconLabel(queueRefreshBtn, SVG.refresh, "Memuat semula...");
+        setButtonIconLabel(queueRefreshBtn, SVG.refresh, t("refreshingBtn"));
       }
     }
 
@@ -4831,7 +5329,7 @@
       const resp = await fetch(url, fetchOpts);
       if (!resp.ok) {
         if (manual) {
-          showQueueNotice(`Gagal memuat semula status giliran (HTTP ${resp.status}).`, "error");
+          showQueueNotice(t("queueRefreshFailedHttp", { status: resp.status }), "error");
         }
         return;
       }
@@ -4853,7 +5351,7 @@
       }
     } catch (err) {
       if (manual && err?.name !== "AbortError") {
-        showQueueNotice("Gagal menghubungi pelayan giliran AI.", "error");
+        showQueueNotice(t("queueServerUnreachable"), "error");
       }
     } finally {
       if (timeoutId !== null) {
@@ -4868,7 +5366,7 @@
         if (queueRefreshBtn) {
           queueRefreshBtn.disabled = false;
           queueRefreshBtn.classList.remove("plaud-q-btn-refreshing");
-          setButtonIconLabel(queueRefreshBtn, SVG.refresh, "Muat Semula");
+          setButtonIconLabel(queueRefreshBtn, SVG.refresh, t("refreshBtn"));
         }
         if (isQueueOpen) {
           scheduleQueuePoll();
@@ -4912,6 +5410,46 @@
       syncQueueCountdownTicker();
     }
   });
+
+  function applyLanguageToAllViews() {
+    syncAllLangToggles();
+    refreshAudioWaveformLabels();
+    syncPdfPreviewLanguage();
+
+    const railBtn = document.querySelector('[data-plaud-queue-btn="true"]');
+    if (railBtn) {
+      railBtn.title = t("aiQueue");
+      railBtn.setAttribute("aria-label", t("aiQueue"));
+    }
+
+    if (queueShellBuilt) {
+      syncQueueShellLanguage();
+    }
+    if (isQueueOpen) {
+      renderQueuePanel();
+    }
+    if (isOpen && activePanelView === "vtt" && currentSurface) {
+      renderPanel();
+    }
+
+    // Update chat-embedded VTT preview headers & download cards in-place
+    document.querySelectorAll('[data-plaud-i18n="transcriptPreview"]').forEach((el) => {
+      el.textContent = t("transcriptPreview");
+    });
+    document.querySelectorAll('[data-plaud-open-canvas-btn="true"]').forEach((btn) => {
+      setButtonIconLabel(btn, SVG.panelRight, t("reviewTranscript"));
+    });
+    document.querySelectorAll('[data-plaud-vtt-dl-btn="true"]').forEach((btn) => {
+      setButtonIconLabel(btn, SVG.download, t("downloadVtt"));
+    });
+    document.querySelectorAll('[data-plaud-doc-preview-btn="true"]').forEach((btn) => {
+      btn.title = t("previewPdfTitle");
+      setButtonIconLabel(btn, SVG.eye, t("previewBtn"));
+    });
+    document.querySelectorAll('[data-plaud-doc-dl-btn="true"]').forEach((btn) => {
+      setButtonIconLabel(btn, SVG.download, t("downloadBtn"));
+    });
+  }
 
   function scanForCanvasLinks() {
     ensureQueueSidebarButton();
