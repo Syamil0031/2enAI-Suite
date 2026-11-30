@@ -169,6 +169,7 @@ from grounding import (
     has_decision_stem,
     index_transcript_lines,
     is_no_action_meeting,
+    normalize_malay_asr_transcript,
     strip_trailing_dangling_prepositions,
     validate_ollama_host,
 )
@@ -208,6 +209,11 @@ def get_effective_ollama_timeout_seconds() -> float:
 WHISPER_MODEL_SIZE = os.getenv("WHISPER_MODEL_SIZE", "base")
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")
 WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
+DEFAULT_MALAY_WHISPER_PROMPT = (
+    "Mesyuarat rasmi Bahasa Melayu Malaysia. Istilah biasa: mesyuarat, pengerusi, keputusan, "
+    "tindakan susulan, RM, peratus, FPX, e-dompet, kad kredit, gerbang pembayaran, staging, "
+    "produksi, SFTP, API, Isnin, Selasa, Rabu, Khamis, Jumaat, Sabtu, Ahad, esok, minggu depan."
+)
 ASR_BACKEND = os.getenv("ASR_BACKEND", "local_whisper").strip().lower()
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
@@ -5874,6 +5880,10 @@ def _transcribe_sync_with_meta(
                 progress_callback=_report_raw_asr_pct,
                 cancel_event=cancel_ev,
             )
+            for _s in segs:
+                if isinstance(_s, dict) and "text" in _s:
+                    _s["text"] = normalize_malay_asr_transcript(_s["text"])
+            txt = normalize_malay_asr_transcript(txt)
             _report_raw_asr_pct(99)
             return segs, txt, dur, lang, "asr-tools-gpu", None
         except Exception as ext_exc:
@@ -5894,7 +5904,7 @@ def _transcribe_sync_with_meta(
         "condition_on_previous_text": False,
         "hallucination_silence_threshold": 2.0,
         "no_speech_threshold": 0.6,
-        "initial_prompt": "Perbincangan mesyuarat rasmi dalam Bahasa Melayu dan Bahasa Inggeris."
+        "initial_prompt": (os.getenv("WHISPER_INITIAL_PROMPT") or "").strip() or DEFAULT_MALAY_WHISPER_PROMPT,
     }
     glossary_terms = load_glossary_terms()
     if glossary_terms:
@@ -5918,7 +5928,7 @@ def _transcribe_sync_with_meta(
             if cancel_ev is not None and cancel_ev.is_set():
                 raise JobCancelledError("Tugasan dibatalkan semasa transkripsi.")
             seg_idx += 1
-            t = s.text.strip()
+            t = normalize_malay_asr_transcript(s.text.strip())
             seg_end = float(getattr(s, "end", 0.0) or 0.0)
             seg_list.append({"start": round(s.start, 2), "end": round(seg_end, 2), "text": t})
             text_parts.append(t)

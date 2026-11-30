@@ -3705,6 +3705,31 @@ console.log('JS_ETA_OK');
             ["Mesyuarat mengambil maklum pembentangan laporan dan status semasa tanpa ketetapan baharu."],
         )
 
+    def test_malay_asr_post_normalizer_and_prompt(self):
+        """
+        Verify lightweight deterministic Malay ASR post-normalizer fixes high-precision Whisper
+        mishearings without mutating clean text, and DEFAULT_MALAY_WHISPER_PROMPT includes key terms.
+        """
+        raw_asr = (
+            "Laporan gerban pembayaran dan idompet mencatatkan ralat kosong pepuluhan 14 peratus. "
+            "Ujian staging esoc akan disahkan pada hari kamis."
+        )
+        normalized = main.normalize_malay_asr_transcript(raw_asr)
+        self.assertIn("gerbang pembayaran", normalized)
+        self.assertIn("e-dompet", normalized)
+        self.assertIn("0.14 peratus", normalized)
+        self.assertIn("staging esok", normalized)
+        self.assertIn("hari Khamis", normalized)
+
+        # Clean .vtt text must remain untouched
+        clean_text = "Mesyuarat meluluskan pelanjutan tempoh pemantauan kepada 72 jam pada hari Jumaat."
+        self.assertEqual(main.normalize_malay_asr_transcript(clean_text), clean_text)
+
+        # Default Malay Whisper prompt contains key terms
+        self.assertIn("FPX", main.DEFAULT_MALAY_WHISPER_PROMPT)
+        self.assertIn("e-dompet", main.DEFAULT_MALAY_WHISPER_PROMPT)
+        self.assertIn("Khamis", main.DEFAULT_MALAY_WHISPER_PROMPT)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -108,6 +108,28 @@ def strip_trailing_dangling_prepositions(text: str) -> str:
     return s
 
 
+_MALAY_ASR_NORMALIZATIONS: List[Tuple[re.Pattern, str]] = [
+    (re.compile(r'\bhari\s+kamis\b', re.IGNORECASE), 'hari Khamis'),
+    (re.compile(r'\bkosong\s+p[eo]puluhan\s+(\d+)\b', re.IGNORECASE), r'0.\1'),
+    (re.compile(r'\bstaging\s+esoc\b', re.IGNORECASE), 'staging esok'),
+    (re.compile(r'\bgerban\s+pembayaran\b', re.IGNORECASE), 'gerbang pembayaran'),
+    (re.compile(r'\bidompet\b', re.IGNORECASE), 'e-dompet'),
+]
+
+
+def normalize_malay_asr_transcript(text: str) -> str:
+    """
+    Lightweight deterministic ASR post-normalizer for raw Whisper audio transcripts ONLY.
+    Fixes high-precision Bahasa Melayu Malaysia Whisper mishearings without mutating clean .vtt inputs.
+    """
+    if not text:
+        return ""
+    out = str(text)
+    for pat, repl in _MALAY_ASR_NORMALIZATIONS:
+        out = pat.sub(repl, out)
+    return out
+
+
 def validate_ollama_host(url: str, allow_non_loopback: Optional[bool] = None) -> str:
     """
     Enforce loopback-only validation (127.0.0.1, localhost, ::1) on OLLAMA_HOST / OLLAMA_BASE_URL
