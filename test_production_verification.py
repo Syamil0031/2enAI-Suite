@@ -3662,6 +3662,41 @@ console.log('JS_ETA_OK');
             "Menghantar laporan audit kepada lembaga pengarah",
         )
 
+    def test_sec3_post_normalization_rejects_status_and_metrics_with_clean_fallback(self):
+        """
+        Regression test (meeting_27 - meeting_30):
+        Even after full normalize_sv_minutes_pipeline, pure status/opening lines
+        ('Pasukan pula telah menyusun laporan suhu lori...') and pure metrics
+        ('mencatatkan kadar penyiapan 81 peratus...') must NOT appear in final Section 3;
+        when no real decision exists, Section 3 falls back cleanly to the canonical no-decision notice.
+        """
+        vtt_no_dec = (
+            "WEBVTT\n\n"
+            "00:00:05.000 --> 00:00:15.000\n"
+            "<v Puan Nora (Pengurus Logistik)>Selamat pagi semua. Hari ini kita semak laporan operasi mingguan.\n\n"
+            "00:00:20.000 --> 00:00:32.000\n"
+            "<v Encik Hakim (Penyelia Rantaian Sejuk)>Pasukan pula telah menyusun laporan suhu lori bagi semua penghantaran minggu lepas.\n\n"
+            "00:00:40.000 --> 00:00:52.000\n"
+            "<v Puan Salma (Pegawai Kualiti)>Bahagian latihan mencatatkan kadar penyiapan 81 peratus setakat bulan ini.\n"
+        )
+        tr_no_dec, _ = main.parse_vtt(vtt_no_dec)
+        raw_leak = {
+            "title": "SEMAKAN LAPORAN OPERASI MINGGUAN",
+            "keputusan_mesyuarat": [
+                "Pasukan pula telah menyusun laporan suhu lori bagi semua penghantaran minggu lepas.",
+                "Bahagian latihan mencatatkan kadar penyiapan 81 peratus setakat bulan ini.",
+            ],
+            "tindakan_susulan": [],
+        }
+        res = main.normalize_sv_minutes_pipeline(raw_leak, tr_no_dec)
+        sec3_joined = " ".join(res.keputusan_mesyuarat).lower()
+        self.assertNotIn("menyusun laporan suhu lori", sec3_joined)
+        self.assertNotIn("81 peratus", sec3_joined)
+        self.assertEqual(
+            res.keputusan_mesyuarat,
+            ["Mesyuarat mengambil maklum pembentangan laporan dan status semasa tanpa ketetapan baharu."],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

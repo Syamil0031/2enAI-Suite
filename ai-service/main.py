@@ -4485,27 +4485,7 @@ def normalize_sv_minutes_pipeline(
         if is_explicit_no_action_meeting:
             clean_dec = ["Mesyuarat mengambil maklum pembentangan laporan prestasi dan pencapaian semasa tanpa ketetapan baharu."]
         else:
-            # Never copy pure past-tense status reports or progress percentages into Section 3; only synthesize if a genuine commitment/plan exists
-            if turns:
-                for spk_fb2, utt_fb2 in turns[1:closing_recap_start_idx]:
-                    for s_fb2 in _split_sentences_safe(utt_fb2):
-                        if _is_question_or_transition_sentence(s_fb2) or len(s_fb2.split()) < 6:
-                            continue
-                        if re.search(
-                            r'\b(?:(?:sudah|telah|dah)\s+(?:membawa|menjalankan|menyemak|meneliti|menyediakan|mengumpulkan|menamatkan|siap)|'
-                            r'\d+(?:[.,]\d+)?\s*(?:%|percent|peratus)\s+siap|hanyalah\s+perkongsian|tiada\s+tugasan\s+baharu)\b',
-                            s_fb2,
-                            re.IGNORECASE,
-                        ):
-                            continue
-                        c2 = _resolve_pronouns_and_entities_for_minutes(clean_speaker_prefix(s_fb2), spk_label=spk_fb2).rstrip('.,; ')
-                        if c2 and not is_placeholder_or_template(c2):
-                            clean_dec.append(f"Mesyuarat mengambil maklum dan menyelaraskan perkara berikut: {c2[0].lower() + c2[1:]}.")
-                            break
-                    if clean_dec:
-                        break
-            if not clean_dec:
-                clean_dec = ["Tiada ketetapan rasmi baharu yang direkodkan selain perkara yang dibincangkan."]
+            clean_dec = ["Mesyuarat mengambil maklum pembentangan laporan dan status semasa tanpa ketetapan baharu."]
 
     # 6. Section 4: Tindakan Susulan (Fixes 1, 2 & 3: Placeholder Guardrail, Named-Assignee Override & Scoped Turn-Cluster Deadlines)
     raw_tindakan = raw_json.get("tindakan_susulan") or raw_json.get("action_items") or []
@@ -5264,6 +5244,23 @@ def normalize_sv_minutes_pipeline(
         for tp in cleaned_perkara
     ]
     clean_dec = [sanitize_minutes_text_artifacts(d, has_syarikat_in_transcript) for d in clean_dec if d]
+    # Final post-normalization Section 3 gate (right before PDF/DOCX rendering):
+    # Reject pure opening status lines or metric/statistic findings unless an explicit decision stem is present.
+    _final_sec3_status_noise_pat = re.compile(
+        r'\b(?:(?:telah|sudah|pula\s+telah)\s+(?:menyusun|membawa|menyediakan|mencatatkan)|'
+        r'membawa\s+laporan|menyediakan\s+analisis|mencatatkan\s+kadar|dikekalkan\s+pada\s+\d)\b',
+        re.IGNORECASE,
+    )
+    clean_dec = [
+        d for d in clean_dec
+        if not _final_sec3_status_noise_pat.search(d) or has_decision_stem(d)
+    ]
+    if not clean_dec:
+        clean_dec = [
+            "Mesyuarat mengambil maklum pembentangan laporan prestasi dan pencapaian semasa tanpa ketetapan baharu."
+            if is_explicit_no_action_meeting
+            else "Mesyuarat mengambil maklum pembentangan laporan dan status semasa tanpa ketetapan baharu."
+        ]
     for a in cleaned_actions:
         a.tindakan = strip_trailing_dangling_prepositions(
             sanitize_minutes_text_artifacts(a.tindakan, has_syarikat_in_transcript).rstrip('.')
