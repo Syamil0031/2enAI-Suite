@@ -380,20 +380,28 @@ class TestApiContractsAndToolEndpoints(unittest.TestCase):
             pengesahan_sebelum_edaran="Semakan sebelum edaran rasmi."
         )
 
-        with patch("main.generate_meeting_minutes_via_ollama", new_callable=AsyncMock) as mock_gen:
-            mock_gen.return_value = mock_minutes
-            resp = self.client.post("/api/v1/tools/process-meeting", json={
-                "file_name": "",
-                "meeting_title": "MESYUARAT MIGRASI SISTEM",
-                "raw_content": raw_vtt
-            })
-            self.assertEqual(resp.status_code, 200)
-            data = resp.json()
-            self.assertIn("pdf_download_url", data)
-            self.assertIn("docx_download_url", data)
-            self.assertEqual(data.get("title"), "MESYUARAT MIGRASI SISTEM")
-            self.assertTrue(data.get("success"))
-            self.assertIn("markdown_minutes", data)
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp_hist_dir:
+            isolated_tracker = main.AIQueueTracker(
+                max_concurrency=1,
+                history_path=os.path.join(tmp_hist_dir, "test_raw_queue_history.json"),
+            )
+            with patch("main.generate_meeting_minutes_via_ollama", new_callable=AsyncMock) as mock_gen, \
+                 patch("main.get_most_recent_file", return_value=None), \
+                 patch.object(main, "ai_queue_tracker", isolated_tracker):
+                mock_gen.return_value = mock_minutes
+                resp = self.client.post("/api/v1/tools/process-meeting", json={
+                    "file_name": "",
+                    "meeting_title": "MESYUARAT MIGRASI SISTEM",
+                    "raw_content": raw_vtt
+                })
+                self.assertEqual(resp.status_code, 200)
+                data = resp.json()
+                self.assertIn("pdf_download_url", data)
+                self.assertIn("docx_download_url", data)
+                self.assertEqual(data.get("title"), "MESYUARAT MIGRASI SISTEM")
+                self.assertTrue(data.get("success"))
+                self.assertIn("markdown_minutes", data)
 
     def test_status_phrase_not_extracted_as_action_deadline(self):
         """Verifies that status phrases like 'Setakat hari ini' are not falsely extracted as action deadlines."""
@@ -1811,6 +1819,1649 @@ class TestApiContractsAndToolEndpoints(unittest.TestCase):
             "Tidak dinyatakan",
             f"Deadline bled from unrelated earlier turn: {by_pic['Cik Wong (Kewangan)']}",
         )
+
+    def test_mobile_release_early_status_updates_compound_actions_and_morphology(self):
+        """
+        Verifies the 3 remaining content-extraction issues:
+        1. Early .vtt status updates starting with 'Selamat pagi...' / 'Hai semua...' (iOS TestFlight,
+           Android AAB/Android 15, QA 140 regression tests) are preserved in Section 2 with greetings stripped.
+        2. Compound action items in the same sentence (App Store Connect privacy + bilingual release notes;
+           verification tests at 4 PM + updating test case statuses before leaving) are preserved completely without truncation.
+        3. Section 2 items are grouped under the correct subtopic (Android 10% rollout under release submission,
+           not iOS performance) and formal Malaysian Malay morphology ('Pengemaskinian', 'dilaksanakan') is enforced.
+        """
+        vtt = (
+            "WEBVTT\n\n"
+            "00:00:02.000 --> 00:00:11.295\n"
+            "<v Taufik (Mobile Engineering Lead)>Selamat pagi semua. Terima kasih kerana menyertai sesi semakan kesiapsiagaan rilis aplikasi mudah alih versi 3.2 bagi platform iOS dan Android.\n\n"
+            "00:01:39.988 --> 00:01:48.373\n"
+            "<v Hannah (iOS Developer)>Selamat pagi Taufik. Binaan akhir untuk iOS sudah dimuat naik ke TestFlight dan telah melalui ujian dalaman tanpa ralat kritikal.\n\n"
+            "00:03:21.723 --> 00:03:30.693\n"
+            "<v Zul (Android Developer)>Selamat pagi semua. Untuk Android pula, pakej AAB sudah dijana dan ujian pada peranti berskrin lipat serta versi Android 15 telah selesai.\n\n"
+            "00:05:12.026 --> 00:05:21.321\n"
+            "<v Mira (Mobile QA Lead)>Hai semua, pasukan QA telah melengkapkan 140 kes ujian regresi bagi aliran log masuk biometrik, notifikasi push, dan pembayaran dalam aplikasi.\n\n"
+            "00:07:09.290 --> 00:07:16.310\n"
+            "<v Taufik (Mobile Engineering Lead)>Bagus. Mira, adakah sebarang isu berstatus tinggi yang masih terbuka daripada kitaran ujian regresi semalam?\n\n"
+            "00:08:39.246 --> 00:08:49.906\n"
+            "<v Mira (Mobile QA Lead)>Ada satu isu berstatus sederhana pada Android apabila pengguna menukar sambungan daripada Wi-Fi kepada data selular semasa memuat naik lampiran resit bersaiz besar.\n\n"
+            "00:10:37.580 --> 00:10:48.175\n"
+            "<v Zul (Android Developer)>Saya sudah mengenal pasti puncanya. Klien rangkaian semasa tidak mengaktifkan semula permintaan tertunda secara automatik selepas pertukaran antara muka rangkaian.\n\n"
+            "00:12:43.947 --> 00:12:54.152\n"
+            "<v Zul (Android Developer)>Saya sedang mengemas kini modul muat naik supaya menyokong penyambungan semula secara automatik dan mengehadkan saiz imej kepada 4 megabait sebelum dihantar.\n\n"
+            "00:14:38.533 --> 00:14:47.633\n"
+            "<v Taufik (Mobile Engineering Lead)>Bagaimana pula dengan prestasi aplikasi di iOS? Hannah, adakah sebarang amaran daripada semakan Apple App Store atau metrik Xcode Organizer?\n\n"
+            "00:16:29.907 --> 00:16:41.802\n"
+            "<v Hannah (iOS Developer)>Tiada penolakan daripada semakan awal, cuma kita perlu kemas kini maklumat pendedahan privasi dalam App Store Connect kerana SDK analitik baharu mengumpul pengecam peranti tanpa nama.\n\n"
+            "00:18:36.274 --> 00:18:47.194\n"
+            "<v Hannah (iOS Developer)>Saya juga telah mengurangkan masa permulaan sejuk atau cold start aplikasi sebanyak 18 peratus dengan menangguhkan inisialisasi modul peta sehingga skrin lokasi dibuka.\n\n"
+            "00:20:35.144 --> 00:20:43.659\n"
+            "<v Mira (Mobile QA Lead)>Kadar ranap atau crash-free sessions dalam ujian beta setakat ini mencapai 99.82 peratus untuk iOS dan 99.74 peratus untuk Android.\n\n"
+            "00:22:33.479 --> 00:22:41.214\n"
+            "<v Taufik (Mobile Engineering Lead)>Angka yang sangat kukuh. Bilakah kita merancang untuk menghantar binaan akhir ke Apple App Store dan Google Play Store?\n\n"
+            "00:24:29.671 --> 00:24:40.461\n"
+            "<v Zul (Android Developer)>Sebaik sahaja tampalan muat naik rangkaian disahkan oleh Mira pada petang ini, binaan Android boleh dimuat naik ke trek pengeluaran berperingkat 10 peratus esok pagi.\n\n"
+            "00:26:28.006 --> 00:26:37.496\n"
+            "<v Hannah (iOS Developer)>Untuk iOS pula, saya akan mengemas kini borang privasi App Store Connect hari ini dan menghantar binaan akhir untuk semakan rasmi Apple esok pagi.\n\n"
+            "00:28:10.277 --> 00:28:18.662\n"
+            "<v Taufik (Mobile Engineering Lead)>Mari kita rumuskan tindakan susulan utama. Zul akan menyiapkan pembetulan muat naik rangkaian Android menjelang jam 3 petang ini.\n\n"
+            "00:29:43.446 --> 00:29:51.896\n"
+            "<v Mira (Mobile QA Lead)>Saya akan menjalankan ujian pengesahan bagi tampalan tersebut pada jam 4 petang dan mengemas kini status kes ujian sebelum pulang.\n\n"
+            "00:31:36.426 --> 00:31:44.746\n"
+            "<v Hannah (iOS Developer)>Saya akan melengkapkan kemas kini pendedahan privasi App Store Connect dan menyediakan nota rilis dwibahasa menjelang esok pagi.\n\n"
+            "00:33:19.768 --> 00:33:26.593\n"
+            "<v Taufik (Mobile Engineering Lead)>Terima kasih semua atas persediaan rapi menjelang pelancaran versi 3.2. Selamat pagi dan selamat bekerja."
+        )
+        transcript, _ = main.parse_vtt(vtt)
+        raw_json = {
+            "title": "MESYUARAT KESIAPSIAGAAN RILIS APLIKASI MUDAH ALIH VERSI 3.2 (IOS & ANDROID)",
+            "keputusan_mesyuarat": [
+                "Pengemas kini maklumat pendedahan privasi dalam App Store Connect diluluskan.",
+                "Pembetulan modul muat naik untuk Android dilaksana menjelang jam 3 petang hari ini.",
+            ],
+            "tindakan_susulan": [
+                {
+                    "tindakan": "Menyiapkan pembetulan muat naik rangkaian Android",
+                    "pihak_berkaitan": "Zul (Android Developer)",
+                    "sasaran_status": "Jam 3 petang ini",
+                },
+                {
+                    "tindakan": "Menjalankan ujian pengesahan bagi tampalan tersebut",
+                    "pihak_berkaitan": "Mira (Mobile QA Lead)",
+                    "sasaran_status": "Jam 4 petang",
+                },
+                {
+                    "tindakan": "Melengkapkan kemas kini pendedahan privasi App Store Connect",
+                    "pihak_berkaitan": "Hannah (iOS Developer)",
+                    "sasaran_status": "Esok pagi",
+                },
+            ],
+        }
+        res = main.normalize_sv_minutes_pipeline(raw_json, transcript)
+
+        # 1. Early status updates must be preserved in Section 2 Topic 1 (without greeting prefixes)
+        self.assertGreaterEqual(len(res.perkara_dibincangkan), 4)
+        sec2_all = " ".join(sp for tp in res.perkara_dibincangkan for sp in tp.subpoints)
+        self.assertIn("TestFlight", sec2_all)
+        self.assertIn("pakej AAB", sec2_all)
+        self.assertIn("Android 15", sec2_all)
+        self.assertIn("140 kes ujian regresi", sec2_all)
+        for tp in res.perkara_dibincangkan:
+            for sp in tp.subpoints:
+                self.assertFalse(sp.lower().startswith(("selamat pagi", "hai semua", "taufik.")), f"Greeting prefix leaked: {sp}")
+
+        # 2. Android 10% phased rollout must NOT be placed under 'Prestasi Aplikasi di iOS'
+        ios_topics = [tp for tp in res.perkara_dibincangkan if "prestasi aplikasi di ios" in tp.tajuk.lower()]
+        self.assertEqual(len(ios_topics), 1)
+        ios_subs = " ".join(ios_topics[0].subpoints)
+        self.assertNotIn("10 peratus", ios_subs, f"Android 10% rollout bled into iOS topic: {ios_subs}")
+
+        # 3. Formal Malay morphology in Section 3 ('Pengemaskinian', 'dilaksanakan')
+        sec3_joined = " ".join(res.keputusan_mesyuarat)
+        self.assertIn("Pengemaskinian", sec3_joined)
+        self.assertNotIn("Pengemas kini ", sec3_joined)
+        self.assertIn("dilaksanakan", sec3_joined)
+        self.assertNotIn("dilaksana ", sec3_joined)
+
+        # 4. Compound action items in Section 4 must preserve secondary clauses completely
+        by_pic = {a.pihak_berkaitan: a.tindakan for a in res.tindakan_susulan}
+        self.assertIn("mengemas kini status kes ujian", by_pic["Mira (Mobile QA Lead)"].lower())
+        self.assertIn("menyediakan nota rilis dwibahasa", by_pic["Hannah (iOS Developer)"].lower())
+
+    def test_anti_hallucination_post_processing_subset_dedup_and_grounding_safeguard(self):
+        """
+        Verifies the anti-hallucination & Section 4 post-processing improvements:
+        1. Doubled verbs ('Mengongsikan menyediakan...') and trailing dangling relative/conjunction words ('... terbesar yang') are cleaned.
+        2. Redundant subset action rows for the same owner (e.g. 'Memulakan permohonan akaun pedagang serantau dan persediaan infrastruktur AWS Jakarta'
+           + 'Memulai persediaan infrastruktur AWS Jakarta' with 'Tidak dinyatakan') are deduplicated into 1 complete row.
+        3. Headless 'Saya boleh bantu menyelaraskan...' preserves grammatical subject ('Pasukan menawarkan untuk membantu menyelaraskan...').
+        4. Ungrounded 'oleh pihak pembekal dan unit pengurusan kenderaan' and verbatim Section 2 status duplicates are stripped from Section 3.
+        5. Programmatic grounding safeguard detects ungrounded currencies, percentages, numbers, and actors.
+        """
+        from doc_text_utils import clean_doc_action_task
+        from minutes_core import find_ungrounded_quantitative_or_entity_tokens
+
+        # 1. Double verb + trailing 'yang' cleanup
+        cleaned_task = clean_doc_action_task(
+            "Mengongsikan menyediakan pelan penutupan terperinci berserta tarikh tandatangan sasaran untuk lima kontrak perusahaan terbesar yang"
+        )
+        self.assertEqual(
+            cleaned_task,
+            "Menyediakan pelan penutupan terperinci berserta tarikh tandatangan sasaran untuk lima kontrak perusahaan terbesar",
+        )
+
+        # 2. Headless 'Saya boleh bantu menyelaraskan...' subject preservation
+        bantu_line = main.clean_third_person_pronouns(
+            "Saya boleh bantu menyelaraskan data perjalanan rasmi bersama bahagian kewangan."
+        )
+        self.assertFalse(bantu_line.lower().startswith("bantu "), f"Headless clause remained: {bantu_line}")
+        self.assertTrue(bantu_line.startswith("Pasukan menawarkan untuk membantu menyelaraskan"), f"Got: {bantu_line}")
+
+        # 3. Same-owner subset action deduplication & Section 3 ungrounded actor stripping
+        transcript = (
+            "<v Dr. Hakimah (Sustainability & ESG Lead)>Selamat petang semua. Terima kasih kerana menyertai mesyuarat kemajuan inisiatif kelestarian.\n"
+            "<vDr. Hakimah>Mari kita mulakan dengan metrik penggunaan tenaga dan penjimatan elektrik di bangunan pejabat kita.\n"
+            "<v Faizal (Facilities & Operations Manager)>Selepas menukar 85 peratus pencahayaan kepada lampu LED pintar, bil elektrik bulanan menurun sebanyak 14 peratus.\n"
+            "<v Aidil (Procurement & Fleet Coordinator)>Untuk kenderaan syarikat, kami sedang menilai dua kenderaan hibrid bagi menggantikan van lama yang sudah melebihi lapan tahun.\n"
+            "<v Dr. Hakimah (Sustainability & ESG Lead)>Mari kita rumuskan langkah seterusnya minggu ini. Faizal akan memulakan permohonan akaun pedagang serantau dan persediaan infrastruktur AWS Jakarta.\n"
+            "<v Faizal (Facilities & Operations Manager)>Difahami. Permohonan pendaftaran akan dihantar selewat-lewatnya hari Jumaat ini.\n"
+            "<v Aidil (Procurement & Fleet Coordinator)>Saya pula akan mengmuktamadkan kertas perbandingan kos kenderaan hibrid menjelang hujung bulan ini.\n"
+            "<v Dr. Hakimah (Sustainability & ESG Lead)>Terima kasih semua. Mesyuarat ditangguhkan."
+        )
+        raw_json = {
+            "title": "MESYUARAT KEMAJUAN INISIATIF KELESTARIAN",
+            "perkara_dibincangkan": [
+                {
+                    "tajuk": "Metrik Penggunaan Tenaga",
+                    "subpoints": [
+                        "Selepas menukar 85 peratus pencahayaan kepada lampu LED pintar, bil elektrik bulanan menurun sebanyak 14 peratus.",
+                        "Untuk kenderaan syarikat, pihak syarikat sedang menilai dua kenderaan hibrid bagi menggantikan van lama yang sudah melebihi lapan tahun.",
+                    ],
+                }
+            ],
+            "keputusan_mesyuarat": [
+                # Pure Section 2 status copy (not a decision) -> should be filtered out
+                "Bil elektrik bulanan menurun sebanyak 14 peratus selepas menukar 85 peratus pencahayaan kepada lampu LED pintar.",
+                # Hallucinated 'oleh pihak pembekal dan unit pengurusan kenderaan' + literal 'untuk menyebabkan'
+                "Ketetapan pelaksanaan: Penilaian dua kenderaan hibrid untuk menyebabkan penjimatan karbon sedang dilaksanakan oleh pihak pembekal dan unit pengurusan kenderaan.",
+            ],
+            "tindakan_susulan": [
+                {
+                    "tindakan": "Memulakan permohonan akaun pedagang serantau dan persediaan infrastruktur AWS Jakarta",
+                    "pihak_berkaitan": "Faizal (Facilities & Operations Manager)",
+                    "sasaran_status": "Hari Jumaat ini",
+                },
+                {
+                    "tindakan": "Memulai persediaan infrastruktur AWS Jakarta",
+                    "pihak_berkaitan": "Faizal (Facilities & Operations Manager)",
+                    "sasaran_status": "Tidak dinyatakan",
+                },
+                {
+                    "tindakan": "Mengmuktamadkan kertas perbandingan kos kenderaan hibrid yang",
+                    "pihak_berkaitan": "Aidil (Procurement & Fleet Coordinator)",
+                    "sasaran_status": "Hujung bulan ini",
+                },
+            ],
+        }
+        res = main.normalize_sv_minutes_pipeline(raw_json, transcript)
+
+        # Verify Section 4 subset row for Faizal is dropped and morphology/dangling 'yang' for Aidil is fixed
+        faizal_rows = [a for a in res.tindakan_susulan if "Faizal" in a.pihak_berkaitan]
+        self.assertEqual(len(faizal_rows), 1, f"Redundant subset row for Faizal was not dropped: {faizal_rows}")
+        self.assertIn("permohonan akaun pedagang serantau", faizal_rows[0].tindakan.lower())
+        self.assertIn("Hari Jumaat", faizal_rows[0].sasaran_status)
+
+        aidil_rows = [a for a in res.tindakan_susulan if "Aidil" in a.pihak_berkaitan]
+        self.assertEqual(len(aidil_rows), 1)
+        self.assertTrue(aidil_rows[0].tindakan.startswith("Memuktamadkan"), f"Got: {aidil_rows[0].tindakan}")
+        self.assertFalse(aidil_rows[0].tindakan.lower().endswith(" yang"), f"Dangling 'yang' remained: {aidil_rows[0].tindakan}")
+
+        # Verify Section 3 filters out pure Section 2 status copy, strips 'oleh pihak pembekal dan unit pengurusan kenderaan', and fixes 'untuk menyebabkan' -> 'supaya'
+        sec3_joined = " ".join(res.keputusan_mesyuarat)
+        self.assertNotIn("pihak pembekal", sec3_joined.lower())
+        self.assertNotIn("unit pengurusan kenderaan", sec3_joined.lower())
+        self.assertNotIn("untuk menyebabkan", sec3_joined.lower())
+        self.assertIn("supaya", sec3_joined.lower())
+
+        # 4. Verify grounding safeguard helper directly
+        warnings = find_ungrounded_quantitative_or_entity_tokens(
+            "Kos projek ialah RM99,000 dengan penjimatan 75 peratus bagi 450 unit oleh pihak pembekal.",
+            transcript,
+            ["Dr. Hakimah", "Faizal", "Aidil"],
+        )
+        self.assertTrue(any("ungrounded_currency:RM99,000" in w for w in warnings))
+        self.assertTrue(any("ungrounded_percentage:75 peratus" in w for w in warnings))
+        self.assertTrue(any("ungrounded_number:450" in w for w in warnings))
+        self.assertTrue(any("ungrounded_actor:pihak pembekal" in w for w in warnings))
+
+
+class TestOutputFilenamesAndPersistentQueueHistory(unittest.TestCase):
+    """Smoke & regression tests for `build_output_filename` and permanent `AIQueueTracker` JSON history."""
+
+    def test_build_output_filename_stem_prefixes_sanitization_and_caps(self):
+        # 1. Exact required contract
+        self.assertEqual(
+            main.build_output_filename("test988.wav", "vtt", "53d9d2d9"),
+            "test988_53d9d2d9.vtt",
+        )
+        # 2. Leading upload UUID prefixes stripped cleanly
+        self.assertEqual(
+            main.build_output_filename(
+                "ba891e7b-612c-416c-83f4-1a5e6d18d372__test988.wav",
+                "vtt",
+                "53d9d2d9",
+            ),
+            "test988_53d9d2d9.vtt",
+        )
+        self.assertEqual(
+            main.build_output_filename(
+                "ba891e7b-612c-416c-83f4-1a5e6d18d372_test988.wav",
+                "pdf",
+                "AB12CD34",
+            ),
+            "test988_ab12cd34.pdf",
+        )
+        self.assertEqual(
+            main.build_output_filename(
+                "0123456789abcdef0123456789abcdef_test988.mp4",
+                ".docx",
+                "53d9d2d9",
+            ),
+            "test988_53d9d2d9.docx",
+        )
+        # 3. Spaces, special chars, consecutive underscores, and dots
+        self.assertEqual(
+            main.build_output_filename("  Mesyuarat   Khas @ HQ!! (Siri #2).mp3 ", "vtt", "11223344"),
+            "Mesyuarat_Khas_HQ_Siri_2_11223344.vtt",
+        )
+        # 4. Path traversal & Windows/POSIX directory prefixes stripped safely
+        self.assertEqual(
+            main.build_output_filename("..\\..\\secret\\dir\\laporan..sulit..final.wav", "vtt", "cafebabe"),
+            "laporan_sulit_final_cafebabe.vtt",
+        )
+        self.assertEqual(
+            main.build_output_filename("../../../", "vtt", "deadbeef"),
+            "recording_deadbeef.vtt",
+        )
+        self.assertEqual(
+            main.build_output_filename("___...___", "pdf", "deadbeef"),
+            "meeting_deadbeef.pdf",
+        )
+        # 5. Long stem capped at 60 chars before `_<unique_id>.<ext>`
+        long_name = ("A" * 95) + ".wav"
+        built_long = main.build_output_filename(long_name, "vtt", "87654321")
+        self.assertEqual(built_long, ("A" * 60) + "_87654321.vtt")
+
+        # 6. Pair helper `build_export_filenames` shares 8-hex suffix across PDF & DOCX
+        pdf_name, docx_name = main.build_export_filenames("test988.wav", unique_id="53d9d2d9")
+        self.assertEqual(pdf_name, "test988_53d9d2d9.pdf")
+        self.assertEqual(docx_name, "test988_53d9d2d9.docx")
+
+    def test_persistent_queue_history_survives_restart_never_evicts_and_deletes_cleanly(self):
+        import asyncio
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            history_file = os.path.join(tmpdir, "queue_history.json")
+            retry_audio = os.path.join(tmpdir, "retry_sample.wav")
+            with open(retry_audio, "wb") as af:
+                af.write(b"RIFF0000WAVEfmt ")
+
+            tracker1 = main.AIQueueTracker(max_concurrency=1, history_path=history_file)
+
+            async def _populate_jobs():
+                ids = []
+                # Run 15 completed jobs (> old maxlen=10) to verify ZERO auto-eviction
+                for idx in range(15):
+                    async with tracker1.track(
+                        "Audio to VTT",
+                        f"rakaman_{idx:02d}.wav",
+                        media_type="audio",
+                        task_kwargs={"language": "ms", "non_json_obj": object()},
+                    ) as jid:
+                        tracker1.set_outputs(
+                            jid,
+                            {
+                                "canvas_job_id": f"canvas_{idx:04d}",
+                                "vtt_url": f"/api/v1/vtt/rakaman_{idx:02d}_53d9d2d9.vtt",
+                                "evil_url": "javascript:alert(1)",
+                            },
+                        )
+                        ids.append(jid)
+
+                # Also record 1 failed job with an existing source file on disk
+                failed_id = None
+                try:
+                    async with tracker1.track(
+                        "Audio to VTT",
+                        "gagal_ujian.wav",
+                        file_path=retry_audio,
+                        media_type="audio",
+                        retry_kind="transcribe_vtt",
+                        task_kwargs={"language": "ms"},
+                    ) as fid:
+                        failed_id = fid
+                        raise RuntimeError("Simulated GPU OOM")
+                except RuntimeError:
+                    pass
+                return ids, failed_id
+
+            completed_ids, failed_id = asyncio.run(_populate_jobs())
+            self.assertEqual(len(tracker1.recent), 16, "Permanent history must retain all 16 jobs without eviction")
+            self.assertTrue(os.path.isfile(history_file), "queue_history.json must be written atomically to disk")
+
+            # Verify JSON on disk is valid UTF-8 and contains no non-primitive objects
+            with open(history_file, "r", encoding="utf-8") as hf:
+                disk_records = json.load(hf)
+            self.assertEqual(len(disk_records), 16)
+            self.assertNotIn("evil_url", disk_records[1]["outputs"])
+            self.assertNotIn("non_json_obj", disk_records[1]["_task_kwargs"])
+
+            # Inject stale thumbnail_url into disk JSON to test startup fail-open re-validation
+            disk_records[1]["thumbnail_url"] = "http://localhost:8000/api/v1/queue/thumbnail/nonexistent_job"
+            disk_records[1]["_thumb_path"] = os.path.join(tmpdir, "missing_thumb.jpg")
+            with open(history_file, "w", encoding="utf-8") as hf:
+                json.dump(disk_records, hf)
+
+            # Simulate server restart with a brand-new AIQueueTracker instance
+            tracker2 = main.AIQueueTracker(max_concurrency=1, history_path=history_file)
+            status2 = tracker2.get_status()
+            self.assertIn("active", status2)
+            self.assertIn("queued", status2)
+            self.assertIn("recent", status2)
+            self.assertEqual(len(status2["recent"]), 16)
+
+            # Most recent failed job has retry_audio on disk -> can_retry True
+            self.assertEqual(status2["recent"][0]["id"], failed_id)
+            self.assertTrue(status2["recent"][0]["can_retry"])
+
+            # Stale thumbnail must be cleared on reload
+            self.assertIsNone(status2["recent"][1]["thumbnail_url"])
+            self.assertEqual(
+                status2["recent"][1]["outputs"].get("vtt_url"),
+                "/api/v1/vtt/rakaman_14_53d9d2d9.vtt",
+            )
+
+            # Updating outputs on an already-finished job persists immediately
+            target_completed_id = completed_ids[-1]
+            tracker2.set_outputs(
+                target_completed_id,
+                {"vtt_url": "/api/v1/vtt/rakaman_14_updated1.vtt"},
+            )
+            tracker3 = main.AIQueueTracker(max_concurrency=1, history_path=history_file)
+            reloaded_rec = next(r for r in tracker3.get_status()["recent"] if r["id"] == target_completed_id)
+            self.assertEqual(reloaded_rec["outputs"]["vtt_url"], "/api/v1/vtt/rakaman_14_updated1.vtt")
+
+            # Removing source file on disk recomputes can_retry=False on reload
+            os.unlink(retry_audio)
+            tracker4 = main.AIQueueTracker(max_concurrency=1, history_path=history_file)
+            self.assertFalse(tracker4.get_status()["recent"][0]["can_retry"])
+
+            # Explicit DELETE via API endpoint removes record permanently across restarts
+            with patch.object(main, "ai_queue_tracker", tracker4):
+                client = TestClient(app)
+                del_resp = client.delete(f"/api/v1/queue/{failed_id}")
+                self.assertEqual(del_resp.status_code, 200)
+                self.assertEqual(del_resp.json().get("deleted_id"), failed_id)
+
+            tracker5 = main.AIQueueTracker(max_concurrency=1, history_path=history_file)
+            remaining_ids = [r["id"] for r in tracker5.get_status()["recent"]]
+            self.assertEqual(len(remaining_ids), 15)
+            self.assertNotIn(failed_id, remaining_ids)
+
+            # Corrupt JSON fail-open check
+            corrupt_path = os.path.join(tmpdir, "corrupt_history.json")
+            with open(corrupt_path, "w", encoding="utf-8") as cf:
+                cf.write("{not valid json!!!")
+            tracker_corrupt = main.AIQueueTracker(max_concurrency=1, history_path=corrupt_path)
+            self.assertEqual(tracker_corrupt.get_status()["recent"], [])
+
+    def test_concurrent_meeting_16_and_17_file_resolution_and_queue_no_cache_headers(self):
+        """
+        Proves:
+        1. Two concurrent `process_meeting_file_tool` requests for `meeting_16...` and `meeting_17...`
+           (including partial/truncated names or concurrent 'recent' fallbacks) each lock in and process
+           strictly their own target file before waiting on AI_QUEUE_SEMAPHORE.
+        2. GET /api/v1/queue/status returns strict Cache-Control: no-store, no-cache, must-revalidate headers.
+        """
+        import asyncio
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp_uploads:
+            user_dir = os.path.join(tmp_uploads, "user_concurrent")
+            os.makedirs(user_dir, exist_ok=True)
+            history_file = os.path.join(tmp_uploads, "concurrent_queue_history.json")
+            isolated_tracker = main.AIQueueTracker(max_concurrency=1, history_path=history_file)
+
+            f16 = os.path.join(user_dir, "8e094bc4-8397-48f9-ac7a-6172607f8c4b__meeting_16_ai_hallucination_eval_36min.vtt")
+            f17 = os.path.join(user_dir, "30371848-8986-4790-9aa6-06990efc751a__meeting_17_cs_curriculum_advisory_40min.vtt")
+
+            vtt_16 = (
+                "WEBVTT\n\n"
+                "00:00:01.000 --> 00:00:10.000\n"
+                "<v Dr. Faiz>Selamat pagi semua. Hari ini kita menyemak penilaian kadar halusinasi model penjanaan minit mesyuarat automatik bagi mesyuarat enam belas.\n\n"
+                "00:00:11.000 --> 00:00:22.000\n"
+                "<v Aqilah>Saya akan memuktamadkan laporan metrik halusinasi menjelang hari Khamis ini.\n"
+            )
+            vtt_17 = (
+                "WEBVTT\n\n"
+                "00:00:01.000 --> 00:00:10.000\n"
+                "<v Prof. Nizam>Selamat pagi ahli jawatankuasa. Agenda mesyuarat tujuh belas hari ini ialah semakan kurikulum sains komputer bersama panel penasihat industri.\n\n"
+                "00:00:11.000 --> 00:00:22.000\n"
+                "<v Dr. Liyana>Saya akan mengemas kini silibus kejuruteraan perisian sebelum hari Jumaat ini.\n"
+            )
+
+            now = time.time()
+            with open(f16, "w", encoding="utf-8") as f:
+                f.write(vtt_16)
+            os.utime(f16, (now - 30, now - 30))
+
+            with open(f17, "w", encoding="utf-8") as f:
+                f.write(vtt_17)
+            os.utime(f17, (now - 10, now - 10))
+
+            def _make_stub_minutes(title_str: str) -> main.SVMeetingMinutes:
+                return main.SVMeetingMinutes(
+                    title=title_str,
+                    executive_summary="Ringkasan eksekutif mesyuarat.",
+                    key_discussion_points=["Agenda Utama: Perbincangan berjalan lancar."],
+                    decisions_made=["Keputusan dipersetujui."],
+                    action_items=[main.ActionItem(task="Menyiapkan laporan", assignee="Ahli", deadline="Jumaat", status="Pending")],
+                    metadata=main.MeetingMetadata(),
+                    asas_penyediaan="Ringkasan berstruktur.",
+                    ucapan_pengerusi=["Pengerusi membuka mesyuarat."],
+                    perkara_dibincangkan=[main.TopicDiscussion(tajuk="Agenda Utama", subpoints=["Perbincangan berjalan lancar."])],
+                    keputusan_mesyuarat=["Keputusan dipersetujui."],
+                    tindakan_susulan=[main.ActionRow(bil="01", tindakan="Menyiapkan laporan", pihak_berkaitan="Ahli", sasaran_status="Jumaat")],
+                    penutup="Mesyuarat ditangguhkan.",
+                    pengesahan_sebelum_edaran="Disemak oleh urus setia.",
+                )
+
+            seen_transcripts = []
+
+            async def _fake_ollama(transcript: str, custom_title=None):
+                seen_transcripts.append(transcript)
+                await asyncio.sleep(0.05)
+                if "kurikulum sains komputer" in transcript.lower():
+                    return _make_stub_minutes("MESYUARAT KURIKULUM SAINS KOMPUTER 17")
+                return _make_stub_minutes("MESYUARAT PENILAIAN HALUSINASI AI 16")
+
+            with patch.object(main, "LIBRECHAT_UPLOADS_DIR", tmp_uploads), \
+                 patch.object(main, "BASE_DIR", tmp_uploads), \
+                 patch.object(main, "ai_queue_tracker", isolated_tracker), \
+                 patch.object(main, "get_latest_librechat_attached_file", return_value=None), \
+                 patch("main.generate_meeting_minutes_via_ollama", side_effect=_fake_ollama):
+
+                # 1. Verify truncated/partial filename matching ('meeting_17_cs_curriculum...' & 'meeting_17_cs_curriculum.vtt')
+                self.assertEqual(os.path.abspath(main.find_target_file("meeting_17_cs_curriculum...")), os.path.abspath(f17))
+                self.assertEqual(os.path.abspath(main.find_target_file("meeting_17_cs_curriculum.vtt")), os.path.abspath(f17))
+                self.assertEqual(os.path.abspath(main.find_target_file("30371848-8986-4790-9aa6-06990efc751a")), os.path.abspath(f17))
+
+                # 2. Run two concurrent requests (one for meeting_16, one for meeting_17_cs_curriculum...)
+                async def _run_explicit_concurrent():
+                    req16 = main.ProcessMeetingToolRequest(file_name="meeting_16_ai_hallucination_eval_36min.vtt")
+                    req17 = main.ProcessMeetingToolRequest(file_name="meeting_17_cs_curriculum...")
+                    r16, r17 = await asyncio.gather(
+                        main.process_meeting_file_tool(req16),
+                        main.process_meeting_file_tool(req17),
+                    )
+                    if main.BACKGROUND_TASKS:
+                        await asyncio.gather(*list(main.BACKGROUND_TASKS))
+                    return r16, r17
+
+                res16, res17 = asyncio.run(_run_explicit_concurrent())
+                self.assertTrue(res16.success and res17.success)
+                # Both distinct transcripts must have been processed (one sync, one fast-ack background)
+                self.assertEqual(len(seen_transcripts), 2)
+                self.assertTrue(any("halusinasi" in t.lower() for t in seen_transcripts))
+                self.assertTrue(any("kurikulum sains komputer" in t.lower() for t in seen_transcripts))
+                seen_transcripts.clear()
+
+                # 3. Run two concurrent generic 'recent' requests and verify in-flight de-confliction
+                #    processes both distinct files (meeting_17 and meeting_16) instead of running meeting_17 twice
+                async def _run_recent_concurrent():
+                    r_a = main.ProcessMeetingToolRequest(file_name="recent")
+                    r_b = main.ProcessMeetingToolRequest(file_name="recent")
+                    ra, rb = await asyncio.gather(
+                        main.process_meeting_file_tool(r_a),
+                        main.process_meeting_file_tool(r_b),
+                    )
+                    if main.BACKGROUND_TASKS:
+                        await asyncio.gather(*list(main.BACKGROUND_TASKS))
+                    return ra, rb
+
+                res_a, res_b = asyncio.run(_run_recent_concurrent())
+                self.assertTrue(res_a.success and res_b.success)
+                self.assertEqual(len(seen_transcripts), 2)
+                self.assertTrue(any("halusinasi" in t.lower() for t in seen_transcripts))
+                self.assertTrue(any("kurikulum sains komputer" in t.lower() for t in seen_transcripts))
+
+                # 4. Verify GET /api/v1/queue/status returns non-cached headers
+                client = TestClient(app)
+                q_resp = client.get("/api/v1/queue/status")
+                self.assertEqual(q_resp.status_code, 200)
+                cc_header = q_resp.headers.get("cache-control", "").lower()
+                self.assertIn("no-store", cc_header)
+                self.assertIn("no-cache", cc_header)
+                self.assertIn("must-revalidate", cc_header)
+
+    def test_fast_ack_background_queue_mode_when_semaphore_busy(self):
+        """
+        Verifies fast-ack background queue mode:
+        1. When AI_QUEUE_SEMAPHORE is held by Job 1, Job 2 returns immediately (queued=True, position=#1)
+           without blocking on Job 1.
+        2. Once Job 1 releases the semaphore, Job 2 completes automatically in the background and
+           updates AIQueueTracker with status='completed' and valid PDF/DOCX outputs.
+        3. If a background-queued job raises an error, AIQueueTracker records status='failed' cleanly.
+        """
+        import asyncio
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp_uploads, tempfile.TemporaryDirectory() as tmp_hist:
+            user_dir = os.path.join(tmp_uploads, "user_fastack")
+            os.makedirs(user_dir, exist_ok=True)
+            history_file = os.path.join(tmp_hist, "fastack_queue_history.json")
+            isolated_tracker = main.AIQueueTracker(max_concurrency=1, history_path=history_file)
+
+            f16 = os.path.join(user_dir, "8e094bc4-8397-48f9-ac7a-6172607f8c4b__meeting_16_ai_hallucination_eval_36min.vtt")
+            f17 = os.path.join(user_dir, "30371848-8986-4790-9aa6-06990efc751a__meeting_17_cs_curriculum_advisory_40min.vtt")
+
+            with open(f16, "w", encoding="utf-8") as f:
+                f.write(
+                    "WEBVTT\n\n00:00:01.000 --> 00:00:10.000\n"
+                    "<v Dr. Faiz>Selamat pagi semua. Kita menyemak penilaian halusinasi model mesyuarat enam belas.\n\n"
+                    "00:00:11.000 --> 00:00:20.000\n"
+                    "<v Aqilah>Saya akan menyiapkan laporan metrik pada hari Khamis.\n"
+                )
+            with open(f17, "w", encoding="utf-8") as f:
+                f.write(
+                    "WEBVTT\n\n00:00:01.000 --> 00:00:10.000\n"
+                    "<v Prof. Nizam>Selamat pagi. Mesyuarat tujuh belas menyemak kurikulum sains komputer bersama industri.\n\n"
+                    "00:00:11.000 --> 00:00:20.000\n"
+                    "<v Dr. Liyana>Saya akan mengemas kini silibus sebelum hari Jumaat.\n"
+                )
+
+            def _make_stub_minutes(title_str: str) -> main.SVMeetingMinutes:
+                return main.SVMeetingMinutes(
+                    title=title_str,
+                    executive_summary="Ringkasan eksekutif mesyuarat.",
+                    key_discussion_points=["Agenda Utama: Perbincangan berjalan lancar."],
+                    decisions_made=["Keputusan dipersetujui."],
+                    action_items=[main.ActionItem(task="Menyiapkan laporan", assignee="Ahli", deadline="Jumaat", status="Pending")],
+                    metadata=main.MeetingMetadata(),
+                    asas_penyediaan="Ringkasan berstruktur.",
+                    ucapan_pengerusi=["Pengerusi membuka mesyuarat."],
+                    perkara_dibincangkan=[main.TopicDiscussion(tajuk="Agenda Utama", subpoints=["Perbincangan berjalan lancar."])],
+                    keputusan_mesyuarat=["Keputusan dipersetujui."],
+                    tindakan_susulan=[main.ActionRow(bil="01", tindakan="Menyiapkan laporan", pihak_berkaitan="Ahli", sasaran_status="Jumaat")],
+                    penutup="Mesyuarat ditangguhkan.",
+                    pengesahan_sebelum_edaran="Disemak oleh urus setia.",
+                )
+
+            async def _scenario():
+                job1_started = asyncio.Event()
+                release_job1 = asyncio.Event()
+                should_fail_bg = {"flag": False}
+
+                async def _gated_ollama(transcript: str, custom_title=None):
+                    if "halusinasi" in transcript.lower():
+                        job1_started.set()
+                        await release_job1.wait()
+                        return _make_stub_minutes("MESYUARAT HALUSINASI 16")
+                    if should_fail_bg["flag"]:
+                        raise RuntimeError("Simulated Ollama timeout in background")
+                    return _make_stub_minutes("MESYUARAT KURIKULUM 17")
+
+                with patch.object(main, "LIBRECHAT_UPLOADS_DIR", tmp_uploads), \
+                     patch.object(main, "BASE_DIR", tmp_uploads), \
+                     patch.object(main, "ai_queue_tracker", isolated_tracker), \
+                     patch.object(main, "get_latest_librechat_attached_file", return_value=None), \
+                     patch("main.generate_meeting_minutes_via_ollama", side_effect=_gated_ollama):
+
+                    # Start Job 1 (acquires semaphore and blocks on release_job1)
+                    task1 = asyncio.create_task(
+                        main.process_meeting_file_tool(
+                            main.ProcessMeetingToolRequest(file_name="meeting_16_ai_hallucination_eval_36min.vtt")
+                        )
+                    )
+                    await asyncio.wait_for(job1_started.wait(), timeout=2.0)
+
+                    # Fire Job 2 while Job 1 holds AI_QUEUE_SEMAPHORE -> MUST return immediately (fast-ack)
+                    t0 = time.monotonic()
+                    res2 = await main.process_meeting_file_tool(
+                        main.ProcessMeetingToolRequest(file_name="meeting_17_cs_curriculum_advisory_40min.vtt")
+                    )
+                    fast_ack_elapsed = time.monotonic() - t0
+                    self.assertLess(fast_ack_elapsed, 0.5, "Job 2 must fast-ack immediately instead of blocking on Job 1")
+                    self.assertTrue(res2.success)
+                    self.assertTrue(res2.queued)
+                    self.assertEqual(res2.queue_position, 1)
+                    self.assertIn("Giliran AI", res2.markdown_minutes)
+                    self.assertIn("meeting_17_cs_curriculum_advisory_40min.vtt", res2.markdown_minutes)
+                    self.assertIsNotNone(res2.job_id)
+
+                    # Verify Job 2 is immediately visible in AIQueueTracker queued list
+                    mid_status = isolated_tracker.get_status()
+                    self.assertIsNotNone(mid_status["active"])
+                    self.assertEqual(len(mid_status["queued"]), 1)
+                    self.assertEqual(mid_status["queued"][0]["id"], res2.job_id)
+
+                    # Release Job 1 and wait for Job 1 + background Job 2 to finish
+                    release_job1.set()
+                    res1 = await task1
+                    self.assertFalse(res1.queued)
+                    self.assertEqual(res1.title, "MESYUARAT HALUSINASI 16")
+                    if main.BACKGROUND_TASKS:
+                        await asyncio.gather(*list(main.BACKGROUND_TASKS))
+
+                    final_status = isolated_tracker.get_status()
+                    self.assertIsNone(final_status["active"])
+                    self.assertEqual(len(final_status["queued"]), 0)
+                    rec2 = next((r for r in final_status["recent"] if r["id"] == res2.job_id), None)
+                    self.assertIsNotNone(rec2)
+                    self.assertEqual(rec2["status"], "completed")
+                    self.assertTrue(rec2["outputs"].get("pdf_url", "").startswith("/api/v1/pdf/"))
+                    self.assertTrue(rec2["outputs"].get("docx_url", "").startswith("/api/v1/docx/"))
+
+                    # Also verify a failing background job records status='failed' cleanly without hanging
+                    job1_started.clear()
+                    release_job1.clear()
+                    should_fail_bg["flag"] = True
+                    task_hold = asyncio.create_task(
+                        main.process_meeting_file_tool(
+                            main.ProcessMeetingToolRequest(file_name="meeting_16_ai_hallucination_eval_36min.vtt")
+                        )
+                    )
+                    await asyncio.wait_for(job1_started.wait(), timeout=2.0)
+                    res_fail_ack = await main.process_meeting_file_tool(
+                        main.ProcessMeetingToolRequest(file_name="meeting_17_cs_curriculum_advisory_40min.vtt")
+                    )
+                    self.assertTrue(res_fail_ack.queued)
+                    release_job1.set()
+                    await task_hold
+                    if main.BACKGROUND_TASKS:
+                        await asyncio.gather(*list(main.BACKGROUND_TASKS))
+                    post_fail_status = isolated_tracker.get_status()
+                    self.assertIsNone(post_fail_status["active"])
+                    self.assertEqual(len(post_fail_status["queued"]), 0)
+                    rec_fail = next((r for r in post_fail_status["recent"] if r["id"] == res_fail_ack.job_id), None)
+                    self.assertIsNotNone(rec_fail)
+                    self.assertEqual(rec_fail["status"], "failed")
+
+            asyncio.run(_scenario())
+
+
+class TestQueueEtaAndWaitingListContract(unittest.TestCase):
+    """Verifies history-based median ETA countdown, outlier/overrun guards, and queued status schema."""
+
+    def test_expected_duration_median_outlier_filtering_and_empty_fallback(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            empty_hist = os.path.join(tmpdir, "empty_queue_history.json")
+            tracker = main.AIQueueTracker(max_concurrency=1, history_path=empty_hist)
+
+            # 1. Empty history falls back cleanly to task-specific defaults
+            self.assertEqual(tracker.get_expected_duration_sec("Minit Mesyuarat"), 180)
+            self.assertEqual(tracker.get_expected_duration_sec("Audio to VTT"), 90)
+            self.assertEqual(tracker.get_expected_duration_sec("Tugasan Lain"), 180)
+
+            # 2. Instant (0s / <5s), failed/cancelled, and corrupt durations are ignored -> fallback 180s
+            invalid_records = [
+                {"id": "job0000001", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": 0},
+                {"id": "job0000002", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": 4},
+                {"id": "job0000003", "task_type": "Minit Mesyuarat", "status": "failed", "duration_seconds": 360},
+                {"id": "job0000004", "task_type": "Minit Mesyuarat", "status": "cancelled", "duration_seconds": 420},
+                {"id": "job0000005", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": None},
+                {"id": "job0000006", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": "invalid"},
+                {"id": "job0000007", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": True},
+                {"id": "job0000008", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": float("nan")},
+            ]
+            self.assertEqual(
+                main.AIQueueTracker._compute_expected_duration_from_records(invalid_records, "Minit Mesyuarat"),
+                180,
+            )
+
+            # 3. Median resists extreme outliers and ignores 0s test entries, failed jobs, and other task types
+            mixed_records = [
+                {"id": "m_zero_01", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": 0},
+                {"id": "m_fail_01", "task_type": "Minit Mesyuarat", "status": "failed", "duration_seconds": 500},
+                {"id": "vtt_ok_01", "task_type": "Audio to VTT", "status": "completed", "duration_seconds": 40},
+                {"id": "m_valid_1", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": 160},
+                {"id": "m_valid_2", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": 175},
+                {"id": "m_valid_3", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": 185},
+                {"id": "m_valid_4", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": 200},
+                {"id": "m_outlier", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": 950},
+            ]
+            self.assertEqual(
+                main.AIQueueTracker._compute_expected_duration_from_records(mixed_records, "Minit Mesyuarat"),
+                185,
+            )
+            self.assertEqual(
+                main.AIQueueTracker._compute_expected_duration_from_records(mixed_records, "Audio to VTT"),
+                40,
+            )
+
+            # 4. Window size bounds calculation to most recent valid completed jobs
+            window_records = [
+                {"id": f"recent_{i:02d}", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": 120}
+                for i in range(15)
+            ] + [
+                {"id": f"ancient_{i:02d}", "task_type": "Minit Mesyuarat", "status": "completed", "duration_seconds": 600}
+                for i in range(10)
+            ]
+            self.assertEqual(
+                main.AIQueueTracker._compute_expected_duration_from_records(window_records, "Minit Mesyuarat"),
+                120,
+            )
+
+    def test_active_eta_counts_down_at_50_percent_handles_overrun_and_js_guards(self):
+        import asyncio
+        import re
+        import subprocess
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hist_path = os.path.join(tmpdir, "eta_history.json")
+            seed_history = [
+                {
+                    "id": f"histjob{idx:03d}",
+                    "job_id": f"histjob{idx:03d}",
+                    "task_type": "Minit Mesyuarat",
+                    "filename": f"meeting_{idx}.vtt",
+                    "status": "completed",
+                    "stage": "Selesai",
+                    "progress": 100,
+                    "media_type": "text",
+                    "duration_seconds": dur,
+                    "elapsed_seconds": dur,
+                    "outputs": {},
+                }
+                for idx, dur in enumerate([0, 170, 195, 205, 230])  # 0s ignored -> median of [170,195,205,230] = 200
+            ]
+            with open(hist_path, "w", encoding="utf-8") as hf:
+                json.dump(seed_history, hf)
+
+            tracker = main.AIQueueTracker(max_concurrency=1, history_path=hist_path)
+            self.assertEqual(tracker.get_expected_duration_sec("Minit Mesyuarat"), 200)
+
+            async def _check_countdown():
+                async with tracker.track("Minit Mesyuarat", "mesyuarat_aktif.vtt", initial_stage="Meringkas") as jid:
+                    tracker.update_progress(jid, 50, "Meringkas")
+                    now_ts = time.time()
+
+                    # At 60s elapsed (50% progress): ETA must be ~140s (NOT 60s!)
+                    with tracker._lock:
+                        tracker.active["started_at"] = now_ts - 60
+                    with patch.object(main, "ai_queue_tracker", tracker):
+                        client = TestClient(app)
+                        s1 = client.get("/api/v1/queue/status").json()["active"]
+                    for required_key in (
+                        "id",
+                        "task_type",
+                        "filename",
+                        "media_type",
+                        "progress",
+                        "stage",
+                        "thumbnail_url",
+                        "elapsed_seconds",
+                        "expected_duration_sec",
+                        "eta_seconds",
+                    ):
+                        self.assertIn(required_key, s1)
+                    self.assertEqual(s1["progress"], 50)
+                    self.assertEqual(s1["expected_duration_sec"], 200)
+                    self.assertIn(s1["elapsed_seconds"], (60, 61))
+                    eta_at_60 = s1["eta_seconds"]
+                    self.assertIn(eta_at_60, (139, 140))
+
+                    # At 135s elapsed (STILL 50% progress): ETA must count DOWN to ~65s!
+                    with tracker._lock:
+                        tracker.active["started_at"] = now_ts - 135
+                    s2 = tracker.get_status()["active"]
+                    self.assertEqual(s2["progress"], 50)
+                    self.assertIn(s2["eta_seconds"], (64, 65))
+                    self.assertLess(s2["eta_seconds"], eta_at_60)
+
+                    # Overrun (elapsed 245s > expected 200s): eta_seconds clamps cleanly to 0 (never negative)
+                    with tracker._lock:
+                        tracker.active["started_at"] = now_ts - 245
+                    s3 = tracker.get_status()["active"]
+                    self.assertEqual(s3["eta_seconds"], 0)
+                    self.assertEqual(s3["expected_duration_sec"], 200)
+
+            asyncio.run(_check_countdown())
+
+        # Verify frontend a2ui-canvas.js countdown & Null/NaN/Overrun guards
+        js_path = os.path.join(AI_SERVICE_DIR, "static", "a2ui-canvas.js")
+        with open(js_path, "r", encoding="utf-8") as jf:
+            js_src = jf.read()
+
+        self.assertIn("Hampir selesai...", js_src)
+        self.assertIn("expected_duration_sec", js_src)
+        self.assertIn("Number.isFinite", js_src)
+
+        m_fn = re.search(
+            r"(function toFiniteQueueNumber\([\s\S]*?function computeActiveEtaLabel\([\s\S]*?\n  \})",
+            js_src,
+        )
+        self.assertIsNotNone(m_fn, "Could not locate computeActiveEtaLabel in a2ui-canvas.js")
+        js_snippet = (
+            m_fn.group(1)
+            + """
+const assert = require('assert');
+// Smooth countdown at fixed 50% progress
+assert.strictEqual(computeActiveEtaLabel(50, 75, 180), '~1m 45s lagi');
+assert.strictEqual(computeActiveEtaLabel(50, 145, 180), '~35s lagi');
+// Overrun and boundary guards -> 'Hampir selesai...' (never '~0s lagi' or counting up)
+assert.strictEqual(computeActiveEtaLabel(50, 180, 180), 'Hampir selesai...');
+assert.strictEqual(computeActiveEtaLabel(50, 179.7, 180), 'Hampir selesai...');
+assert.strictEqual(computeActiveEtaLabel(50, 260, 180), 'Hampir selesai...');
+// Null / NaN / undefined / negative / completed guards -> ''
+assert.strictEqual(computeActiveEtaLabel(100, 90, 180), '');
+assert.strictEqual(computeActiveEtaLabel(50, null, 180), '');
+assert.strictEqual(computeActiveEtaLabel(50, 60, null), '');
+assert.strictEqual(computeActiveEtaLabel(50, undefined, 180), '');
+assert.strictEqual(computeActiveEtaLabel(50, 60, undefined), '');
+assert.strictEqual(computeActiveEtaLabel(50, NaN, 180), '');
+assert.strictEqual(computeActiveEtaLabel(50, 60, 'bukan_nombor'), '');
+assert.strictEqual(computeActiveEtaLabel(50, -5, 180), '');
+console.log('JS_ETA_OK');
+"""
+        )
+        try:
+            proc = subprocess.run(
+                ["docker", "exec", "-i", "LibreChat", "node", "-"],
+                input=js_snippet,
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+            if proc.returncode == 0:
+                self.assertIn("JS_ETA_OK", proc.stdout)
+            else:
+                # Only fail if LibreChat container was actually running and JS assertions failed
+                if "No such container" not in (proc.stderr or "") and "cannot connect" not in (proc.stderr or "").lower():
+                    self.fail(f"Node JS ETA verification failed: {proc.stderr}")
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            pass
+
+    def test_queue_status_returns_exact_queued_list_and_fields_for_canvas(self):
+        """
+        Verifies GET /api/v1/queue/status returns the exact `queued` list and fields expected by
+        `a2ui-canvas.js` while a 2nd and 3rd job wait behind an active job.
+        """
+        import asyncio
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp_uploads, tempfile.TemporaryDirectory() as tmp_hist:
+            user_dir = os.path.join(tmp_uploads, "user_qstatus")
+            os.makedirs(user_dir, exist_ok=True)
+            hist_file = os.path.join(tmp_hist, "qstatus_history.json")
+            isolated_tracker = main.AIQueueTracker(max_concurrency=1, history_path=hist_file)
+
+            files = {}
+            for num, spk, topic in (
+                (16, "Dr. Faiz", "penilaian metrik model mesyuarat enam belas"),
+                (17, "Prof. Nizam", "semakan kurikulum sains komputer mesyuarat tujuh belas"),
+                (18, "Dr. Halim", "pelaksanaan sistem giliran klinik mesyuarat lapan belas"),
+            ):
+                fp = os.path.join(user_dir, f"meeting_{num}_sample.vtt")
+                with open(fp, "w", encoding="utf-8") as f:
+                    f.write(
+                        f"WEBVTT\n\n00:00:01.000 --> 00:00:10.000\n"
+                        f"<v {spk}>Selamat pagi semua. Hari ini kita membincangkan {topic}.\n\n"
+                        f"00:00:11.000 --> 00:00:20.000\n"
+                        f"<v {spk}>Saya akan menyiapkan laporan rasmi sebelum hari Jumaat.\n"
+                    )
+                files[num] = fp
+
+            def _stub_minutes(title_str: str) -> main.SVMeetingMinutes:
+                return main.SVMeetingMinutes(
+                    title=title_str,
+                    executive_summary="Ringkasan eksekutif.",
+                    key_discussion_points=["Agenda: Perbincangan berjalan lancar."],
+                    decisions_made=["Keputusan dipersetujui."],
+                    action_items=[main.ActionItem(task="Siapkan laporan", assignee="Ahli", deadline="Jumaat", status="Pending")],
+                    metadata=main.MeetingMetadata(),
+                    asas_penyediaan="Ringkasan berstruktur.",
+                    ucapan_pengerusi=["Pengerusi membuka mesyuarat."],
+                    perkara_dibincangkan=[main.TopicDiscussion(tajuk="Agenda", subpoints=["Perbincangan berjalan lancar."])],
+                    keputusan_mesyuarat=["Keputusan dipersetujui."],
+                    tindakan_susulan=[main.ActionRow(bil="01", tindakan="Siapkan laporan", pihak_berkaitan="Ahli", sasaran_status="Jumaat")],
+                    penutup="Mesyuarat ditangguhkan.",
+                    pengesahan_sebelum_edaran="Disemak oleh urus setia.",
+                )
+
+            async def _run_queue_contract_test():
+                job1_active_ev = asyncio.Event()
+                release_job1_ev = asyncio.Event()
+                job2_active_ev = asyncio.Event()
+                release_job2_ev = asyncio.Event()
+
+                async def _controlled_ollama(transcript: str, custom_title=None):
+                    tl = transcript.lower()
+                    if "enam belas" in tl:
+                        job1_active_ev.set()
+                        await release_job1_ev.wait()
+                        return _stub_minutes("MESYUARAT 16")
+                    if "tujuh belas" in tl:
+                        job2_active_ev.set()
+                        await release_job2_ev.wait()
+                        return _stub_minutes("MESYUARAT 17")
+                    return _stub_minutes("MESYUARAT 18")
+
+                with patch.object(main, "LIBRECHAT_UPLOADS_DIR", tmp_uploads), \
+                     patch.object(main, "BASE_DIR", tmp_uploads), \
+                     patch.object(main, "ai_queue_tracker", isolated_tracker), \
+                     patch.object(main, "get_latest_librechat_attached_file", return_value=None), \
+                     patch("main.generate_meeting_minutes_via_ollama", side_effect=_controlled_ollama):
+
+                    t1 = asyncio.create_task(
+                        main.process_meeting_file_tool(main.ProcessMeetingToolRequest(file_name="meeting_16_sample.vtt"))
+                    )
+                    await asyncio.wait_for(job1_active_ev.wait(), timeout=2.0)
+
+                    ack2 = await main.process_meeting_file_tool(main.ProcessMeetingToolRequest(file_name="meeting_17_sample.vtt"))
+                    ack3 = await main.process_meeting_file_tool(main.ProcessMeetingToolRequest(file_name="meeting_18_sample.vtt"))
+                    self.assertTrue(ack2.queued and ack3.queued)
+                    self.assertEqual(ack2.queue_position, 1)
+                    self.assertEqual(ack3.queue_position, 2)
+
+                    client = TestClient(app)
+                    resp = client.get("/api/v1/queue/status")
+                    self.assertEqual(resp.status_code, 200)
+                    payload = resp.json()
+
+                    self.assertEqual(payload["max_concurrency"], 1)
+                    self.assertEqual(payload["total_waiting"], 2)
+                    self.assertIsNotNone(payload["active"])
+                    self.assertEqual(payload["active"]["filename"], "meeting_16_sample.vtt")
+                    self.assertEqual(payload["active"]["expected_duration_sec"], 180)
+
+                    self.assertIsInstance(payload["queued"], list)
+                    self.assertEqual(len(payload["queued"]), 2)
+
+                    expected_queued_keys = {
+                        "position",
+                        "id",
+                        "task_type",
+                        "filename",
+                        "media_type",
+                        "progress",
+                        "stage",
+                        "thumbnail_url",
+                        "wait_seconds",
+                    }
+                    q1, q2 = payload["queued"][0], payload["queued"][1]
+                    self.assertTrue(expected_queued_keys.issubset(set(q1.keys())))
+                    self.assertTrue(expected_queued_keys.issubset(set(q2.keys())))
+                    self.assertEqual(q1["position"], 1)
+                    self.assertEqual(q1["id"], ack2.job_id)
+                    self.assertEqual(q1["task_type"], "Minit Mesyuarat")
+                    self.assertEqual(q1["filename"], "meeting_17_sample.vtt")
+                    self.assertEqual(q1["stage"], "Menunggu")
+                    self.assertGreaterEqual(q1["wait_seconds"], 0)
+
+                    self.assertEqual(q2["position"], 2)
+                    self.assertEqual(q2["id"], ack3.job_id)
+                    self.assertEqual(q2["filename"], "meeting_18_sample.vtt")
+
+                    # Release Job 1 -> Job 2 atomically becomes active and Job 3 shifts to position #1
+                    release_job1_ev.set()
+                    await t1
+                    await asyncio.wait_for(job2_active_ev.wait(), timeout=2.0)
+
+                    mid_payload = client.get("/api/v1/queue/status").json()
+                    self.assertIsNotNone(mid_payload["active"])
+                    self.assertEqual(mid_payload["active"]["id"], ack2.job_id)
+                    self.assertEqual(mid_payload["total_waiting"], 1)
+                    self.assertEqual(len(mid_payload["queued"]), 1)
+                    self.assertEqual(mid_payload["queued"][0]["id"], ack3.job_id)
+                    self.assertEqual(mid_payload["queued"][0]["position"], 1)
+
+                    release_job2_ev.set()
+                    if main.BACKGROUND_TASKS:
+                        await asyncio.gather(*list(main.BACKGROUND_TASKS))
+
+                    end_payload = client.get("/api/v1/queue/status").json()
+                    self.assertIsNone(end_payload["active"])
+                    self.assertEqual(end_payload["queued"], [])
+                    self.assertEqual(end_payload["total_waiting"], 0)
+                    self.assertEqual(len(end_payload["recent"]), 3)
+
+            asyncio.run(_run_queue_contract_test())
+
+    def test_strict_filename_resolution_never_swaps_to_newer_unrelated_file(self):
+        """
+        BUG 1 Fix Verification:
+        1. When `filename` / `file_name` is provided, strictly matches that requested filename
+           even when another file (`meeting_17`) is newer on disk AND has '16' embedded in its UUID prefix.
+        2. When an explicit `filename` is not found, returns a structured 404 error listing available
+           recent files instead of silently falling back to the globally newest file.
+        """
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp_uploads, tempfile.TemporaryDirectory() as tmp_hist:
+            user_dir = os.path.join(tmp_uploads, "user_strict")
+            os.makedirs(user_dir, exist_ok=True)
+            isolated_tracker = main.AIQueueTracker(
+                max_concurrency=1,
+                history_path=os.path.join(tmp_hist, "strict_history.json"),
+            )
+
+            # Older file: meeting_16
+            f16 = os.path.join(
+                user_dir,
+                "8e094bc4-8397-48f9-ac7a-6172607f8c4b__meeting_16_ai_hallucination_eval_36min.vtt",
+            )
+            # Newer file: meeting_17 whose UUID intentionally contains '16' ('16161616-1616-...')
+            f17 = os.path.join(
+                user_dir,
+                "16161616-1616-4896-9aa6-06990efc751a__meeting_17_cs_curriculum_advisory_40min.vtt",
+            )
+            now = time.time()
+            with open(f16, "w", encoding="utf-8") as f:
+                f.write("WEBVTT\n\n00:00:01.000 --> 00:00:08.000\n<v Dr. Faiz>Selamat pagi mesyuarat enam belas.\n")
+            os.utime(f16, (now - 120, now - 120))
+
+            with open(f17, "w", encoding="utf-8") as f:
+                f.write("WEBVTT\n\n00:00:01.000 --> 00:00:08.000\n<v Prof. Nizam>Selamat pagi mesyuarat tujuh belas.\n")
+            os.utime(f17, (now, now))
+
+            with patch.object(main, "LIBRECHAT_UPLOADS_DIR", tmp_uploads), \
+                 patch.object(main, "BASE_DIR", tmp_uploads), \
+                 patch.object(main, "DOWNLOADS_DIR", tmp_uploads), \
+                 patch.object(main, "ai_queue_tracker", isolated_tracker), \
+                 patch.object(main, "get_latest_librechat_attached_file", return_value=None):
+
+                # 1. Exact and partial queries for meeting 16 MUST resolve to f16 (never f17 even though f17 is newer & has '16' in UUID)
+                self.assertEqual(
+                    os.path.abspath(main.find_target_file("meeting_16_ai_hallucination_eval_36min.vtt")),
+                    os.path.abspath(f16),
+                )
+                self.assertEqual(
+                    os.path.abspath(main.find_target_file("meeting 16")),
+                    os.path.abspath(f16),
+                )
+                self.assertEqual(
+                    os.path.abspath(main.find_target_file("meeting_17_cs_curriculum_advisory_40min.vtt")),
+                    os.path.abspath(f17),
+                )
+
+                # 2. Requesting a non-existent specific filename via `filename` or `file_name` must return 404 listing available files
+                client = TestClient(app)
+                resp_missing = client.post(
+                    "/api/v1/tools/process-meeting",
+                    json={"filename": "meeting_99_does_not_exist.vtt"},
+                )
+                self.assertEqual(resp_missing.status_code, 404)
+                detail_str = str(resp_missing.json().get("detail") or "")
+                self.assertIn("meeting_99_does_not_exist.vtt", detail_str)
+                self.assertIn("meeting_17_cs_curriculum_advisory_40min.vtt", detail_str)
+                self.assertIn("meeting_16_ai_hallucination_eval_36min.vtt", detail_str)
+
+    def test_fallback_mode_skips_running_and_queued_files_by_path_and_filename(self):
+        """
+        BUG 1 Fix Verification:
+        Fallback mode (`filename` omitted or 'recent') skips any file whose path OR clean filename
+        is already in running (`active`) or `queued` state under concurrent requests.
+        """
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp_uploads, tempfile.TemporaryDirectory() as tmp_hist:
+            user_dir = os.path.join(tmp_uploads, "user_fallback")
+            os.makedirs(user_dir, exist_ok=True)
+            isolated_tracker = main.AIQueueTracker(
+                max_concurrency=1,
+                history_path=os.path.join(tmp_hist, "fallback_history.json"),
+            )
+
+            f16 = os.path.join(user_dir, "aaaa1111-1111-1111-1111-111111111111__meeting_16_eval.vtt")
+            f17_a = os.path.join(user_dir, "bbbb2222-2222-2222-2222-222222222222__meeting_17_curriculum.vtt")
+            f17_dup = os.path.join(user_dir, "cccc3333-3333-3333-3333-333333333333__meeting_17_curriculum.vtt")
+
+            now = time.time()
+            for fp, ts in ((f16, now - 60), (f17_a, now - 20), (f17_dup, now)):
+                with open(fp, "w", encoding="utf-8") as f:
+                    f.write("WEBVTT\n\n00:00:01.000 --> 00:00:05.000\n<v A>Ujian transkrip.\n")
+                os.utime(fp, (ts, ts))
+
+            with patch.object(main, "LIBRECHAT_UPLOADS_DIR", tmp_uploads), \
+                 patch.object(main, "BASE_DIR", tmp_uploads), \
+                 patch.object(main, "ai_queue_tracker", isolated_tracker), \
+                 patch.object(main, "get_latest_librechat_attached_file", return_value=None):
+
+                # Enqueue meeting_17_curriculum.vtt (f17_a) into running/queued state
+                isolated_tracker.enqueue_entry(
+                    "Minit Mesyuarat",
+                    os.path.basename(f17_a),
+                    file_path=f17_a,
+                    media_type="text",
+                )
+                # Even though f17_dup is newer and has a different disk path, its clean filename
+                # ('meeting_17_curriculum.vtt') is already in-flight -> fallback MUST pick f16!
+                picked = main.get_most_recent_file()
+                self.assertEqual(os.path.abspath(picked), os.path.abspath(f16))
+
+                # Once f16 is also queued, all candidates are in-flight -> returns None instead of duplicating
+                isolated_tracker.enqueue_entry(
+                    "Minit Mesyuarat",
+                    os.path.basename(f16),
+                    file_path=f16,
+                    media_type="text",
+                )
+                self.assertIsNone(main.get_most_recent_file())
+
+    def test_vtt_processing_does_not_initialize_faster_whisper(self):
+        """
+        BUG 2 Fix Verification:
+        1. FastAPI startup and `.vtt` processing in `/api/v1/tools/process-meeting` never initialize or load `WhisperModel`.
+        2. Audio processing lazy-loads `WhisperModel` only when needed and unloads it (`whisper_pipeline = None`) before calling Ollama.
+        """
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp_uploads, tempfile.TemporaryDirectory() as tmp_hist:
+            isolated_tracker = main.AIQueueTracker(
+                max_concurrency=1,
+                history_path=os.path.join(tmp_hist, "vtt_nowhisper_history.json"),
+            )
+            vtt_file = os.path.join(tmp_uploads, "meeting_vtt_only.vtt")
+            with open(vtt_file, "w", encoding="utf-8") as vf:
+                vf.write(
+                    "WEBVTT\n\n00:00:01.000 --> 00:00:06.000\n"
+                    "<v Pengerusi>Selamat pagi semua. Hari ini kita menyemak laporan operasi suku tahunan.\n\n"
+                    "00:00:07.000 --> 00:00:12.000\n"
+                    "<v Setiausaha>Saya akan mengedarkan minit mesyuarat sebelum hari Jumaat.\n"
+                )
+
+            stub_minutes = main.SVMeetingMinutes(
+                title="MESYUARAT OPERASI SUKU TAHUNAN",
+                executive_summary="Semakan laporan operasi.",
+                key_discussion_points=["Operasi: Semakan laporan."],
+                decisions_made=["Persetujuan laporan."],
+                action_items=[main.ActionItem(task="Edarkan minit", assignee="Setiausaha", deadline="Jumaat", status="Pending")],
+                metadata=main.MeetingMetadata(),
+                asas_penyediaan="Ringkasan berstruktur.",
+                ucapan_pengerusi=["Pengerusi membuka mesyuarat."],
+                perkara_dibincangkan=[main.TopicDiscussion(tajuk="Operasi", subpoints=["Semakan laporan."])],
+                keputusan_mesyuarat=["Persetujuan laporan."],
+                tindakan_susulan=[main.ActionRow(bil="01", tindakan="Edarkan minit", pihak_berkaitan="Setiausaha", sasaran_status="Jumaat")],
+                penutup="Mesyuarat ditangguhkan.",
+                pengesahan_sebelum_edaran="Disemak oleh urus setia.",
+            )
+
+            with patch.object(main, "whisper_pipeline", None), \
+                 patch.object(main, "WhisperModel", side_effect=AssertionError("WhisperModel must not load for .vtt!")) as mock_wm, \
+                 patch.object(main, "LIBRECHAT_UPLOADS_DIR", tmp_uploads), \
+                 patch.object(main, "BASE_DIR", tmp_uploads), \
+                 patch.object(main, "ai_queue_tracker", isolated_tracker), \
+                 patch("main.generate_meeting_minutes_via_ollama", new_callable=AsyncMock, return_value=stub_minutes):
+
+                with TestClient(app) as client:
+                    self.assertFalse(mock_wm.called, "FastAPI lifespan startup must not initialize WhisperModel")
+                    self.assertIsNone(main.whisper_pipeline)
+
+                    resp = client.post(
+                        "/api/v1/tools/process-meeting",
+                        json={"filename": "meeting_vtt_only.vtt"},
+                    )
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertTrue(resp.json().get("success"))
+                    self.assertFalse(mock_wm.called, "Processing a .vtt file must never initialize WhisperModel")
+                    self.assertIsNone(main.whisper_pipeline)
+
+    def test_num_ctx_and_timeout_honor_env_vars_4gb_safe_defaults_and_turn_chunking(self):
+        """
+        BUG 2 Fix Verification:
+        1. Default `num_ctx` is 4096 (4GB-safe) and default timeout is 900.0s.
+        2. Custom `OLLAMA_NUM_CTX` and `OLLAMA_TIMEOUT_SECONDS` env vars are honored, while unsafe 16384 is capped.
+        3. Long transcripts exceeding single-pass budget at `num_ctx=4096` are batched by speaker turns without truncating early turns.
+        """
+        import asyncio
+
+        # 1. Defaults & 4GB-VRAM safe upper guard
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OLLAMA_NUM_CTX", None)
+            os.environ.pop("OLLAMA_TIMEOUT_SECONDS", None)
+            os.environ.pop("OLLAMA_MAX_SAFE_NUM_CTX", None)
+            self.assertEqual(main.resolve_ollama_num_ctx(), 4096)
+            self.assertEqual(main.resolve_ollama_timeout_seconds(), 900.0)
+
+        self.assertEqual(main.resolve_ollama_num_ctx("6144"), 6144)
+        self.assertEqual(main.resolve_ollama_num_ctx("16384"), 8192)
+        with patch.dict(os.environ, {"OLLAMA_MAX_SAFE_NUM_CTX": "4096"}):
+            self.assertEqual(main.resolve_ollama_num_ctx("16384"), 4096)
+        self.assertEqual(main.resolve_ollama_timeout_seconds("720"), 720.0)
+
+        # 2. Verify generate_meeting_minutes_via_ollama passes configured num_ctx, num_gpu=99, and timeout,
+        #    and batches long transcripts cleanly across speaker turns
+        long_turns = [
+            (
+                f"<v Penutur {i % 3 + 1}>Perbincangan infrastruktur pelayan awan bahagian {i:02d} mengenai migrasi pangkalan data utama."
+                if i <= 48
+                else f"<v Penutur {i % 3 + 1}>Mari kita beralih kepada latihan keselamatan kakitangan bahagian {i:02d} bagi jadual suku kedua."
+            )
+            for i in range(1, 95)
+        ]
+        long_transcript = "\n".join(long_turns)
+        self.assertGreater(len(long_transcript), 7500)
+
+        captured_timeouts: List[Any] = []
+        captured_payloads: List[Dict[str, Any]] = []
+
+        class FakeResponse:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                idx = len(captured_payloads)
+                if idx == 1:
+                    topic_obj = {
+                        "tajuk": "Migrasi Pangkalan Data Utama",
+                        "subpoints": ["Perbincangan infrastruktur pelayan awan mengenai migrasi pangkalan data utama."],
+                    }
+                else:
+                    topic_obj = {
+                        "tajuk": "Latihan Keselamatan Kakitangan Suku Kedua",
+                        "subpoints": ["Pelaksanaan latihan keselamatan kakitangan bagi jadual suku kedua."],
+                    }
+                return {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "title": "MESYUARAT PENYELARASAN OPERASI SISTEM",
+                                "metadata": {
+                                    "tarikh_masa": "Tidak dinyatakan",
+                                    "tempat_platform": "Tidak dinyatakan",
+                                    "pengerusi_kehadiran": "Penutur 1, Penutur 2, Penutur 3",
+                                    "fokus_mesyuarat": "Migrasi pangkalan data dan latihan kakitangan",
+                                },
+                                "ucapan_pengerusi": ["Pengerusi membuka mesyuarat."],
+                                "perkara_dibincangkan": [topic_obj],
+                                "keputusan_mesyuarat": ["Pelaksanaan migrasi pangkalan data utama dipersetujui."],
+                                "tindakan_susulan": [],
+                                "penutup": "Mesyuarat ditangguhkan.",
+                            }
+                        )
+                    }
+                }
+
+        class FakeAsyncClient:
+            def __init__(self, *args, **kwargs):
+                captured_timeouts.append(kwargs.get("timeout"))
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def post(self, url, json=None, **kwargs):
+                captured_payloads.append(json)
+                return FakeResponse()
+
+        with patch.dict(os.environ, {"OLLAMA_NUM_CTX": "4096", "OLLAMA_TIMEOUT_SECONDS": "840"}), \
+             patch.object(main, "OLLAMA_NUM_CTX", 4096), \
+             patch.object(main, "OLLAMA_TIMEOUT_SECONDS", 840.0), \
+             patch("main.httpx.AsyncClient", FakeAsyncClient):
+
+            res_minutes = asyncio.run(main.generate_meeting_minutes_via_ollama(long_transcript))
+            self.assertEqual(captured_timeouts[0], 840.0)
+            self.assertGreaterEqual(len(captured_payloads), 2, "Long transcript must be split into multiple speaker-turn batches at num_ctx=4096")
+            for pl in captured_payloads:
+                self.assertEqual(pl["options"]["num_ctx"], 4096)
+                self.assertEqual(pl["options"]["num_gpu"], 99)
+            # First turn and last turn must both have been sent to Ollama without truncation
+            first_user_msg = captured_payloads[0]["messages"][1]["content"]
+            last_user_msg = captured_payloads[-1]["messages"][1]["content"]
+            self.assertIn("bahagian 01", first_user_msg)
+            self.assertIn("bahagian 94", last_user_msg)
+            self.assertGreaterEqual(len(res_minutes.perkara_dibincangkan), 2)
+
+    def test_stress_m24_zero_action_meeting_never_fabricates_actions(self):
+        """
+        Issue 1 Regression: When the chair explicitly states 'Tiada tugasan baharu akan diagihkan...'
+        or 'Sesi hari ini hanyalah perkongsian...', Section 4 must produce 0 fabricated action items
+        even if the LLM hallucinates fake 'Menghantar laporan...' rows from Section 2.
+        """
+        vtt_m24 = (
+            "WEBVTT\n\n"
+            "00:00:02.000 --> 00:00:15.600\n"
+            "<v Dato' Azman (Ketua Pegawai Eksekutif)>Selamat pagi semua warga kerja. Terima kasih kerana hadir ke sesi Taklimat Suku Ketiga Syarikat pada hari ini, 15 Oktober 2026, bertempat di Auditorium Menara Integra, Kuala Lumpur.\n\n"
+            "00:03:45.200 --> 00:03:58.900\n"
+            "<v Dato' Azman (Ketua Pegawai Eksekutif)>Sesi hari ini hanyalah perkongsian prestasi kewangan suku ketiga serta penghargaan kepada pasukan yang cemerlang. Tiada tugasan baharu akan diagihkan dalam sesi taklimat ini.\n\n"
+            "00:07:30.000 --> 00:07:44.500\n"
+            "<v Puan Melissa Tan (Ketua Pegawai Kewangan)>Selamat pagi semua. Saya gembira berkongsi bahawa hasil syarikat bagi suku ketiga meningkat 14.5 peratus tahun ke tahun, mencapai RM32.4 juta berbanding RM28.3 juta tahun lepas.\n\n"
+            "00:15:05.700 --> 00:15:19.200\n"
+            "<v Encik Khairul (Ketua Sumber Manusia)>Terima kasih Puan Melissa. Dari pihak sumber manusia, saya ingin memaklumkan bahawa indeks kepuasan pekerja dalam tinjauan Ogos lalu meningkat daripada 74 peratus kepada 83 peratus.\n\n"
+            "00:27:10.000 --> 00:27:20.000\n"
+            "<v Dato' Azman (Ketua Pegawai Eksekutif)>Sekian sahaja taklimat kita pada pagi ini. Terima kasih dan selamat maju jaya kepada seluruh warga syarikat.\n"
+        )
+        transcript, _ = main.parse_vtt(vtt_m24)
+        mock_raw = {
+            "title": "TAKLIMAT SUKU KETIGA SYARIKAT - 15 OKTOBER",
+            "metadata": {
+                "tarikh_masa": "15 Oktober 2026",
+                "tempat_platform": "Auditorium Menara Integra, Kuala Lumpur",
+                "fokus_mesyuarat": "Perkongsian prestasi kewangan suku ketiga serta penghargaan kepada pasukan yang cemerlang",
+            },
+            "perkara_dibincangkan": [
+                {
+                    "tajuk": "Prestasi Kewangan Suku Ketiga",
+                    "subpoints": [
+                        "Hasil syarikat bagi suku ketiga meningkat 14.5 peratus tahun ke tahun, mencapai RM32.4 juta berbanding RM28.3 juta tahun lepas."
+                    ],
+                }
+            ],
+            "keputusan_mesyuarat": [
+                "Sesi hari ini hanyalah perkongsian prestasi kewangan suku ketiga serta penghargaan kepada pasukan yang cemerlang."
+            ],
+            "tindakan_susulan": [
+                {
+                    "tindakan": "Menghantar laporan hasil kewangan suku ketiga yang mencapai RM32.4 juta kepada semua warga syarikat",
+                    "pihak_berkaitan": "Puan Melissa Tan (Ketua Pegawai Kewangan)",
+                    "sasaran_status": "Tidak dinyatakan",
+                },
+                {
+                    "tindakan": "Menghantar laporan tinjauan kepuasan pekerja Ogos lalu",
+                    "pihak_berkaitan": "Encik Khairul (Ketua Sumber Manusia)",
+                    "sasaran_status": "Tidak dinyatakan",
+                },
+            ],
+        }
+        res = main.normalize_sv_minutes_pipeline(mock_raw, transcript)
+        self.assertEqual(len(res.tindakan_susulan), 0, f"Expected 0 actions in zero-action townhall, got: {res.tindakan_susulan}")
+        self.assertNotIn("bahawa warga kerja", res.ucapan_pengerusi[0].lower())
+        self.assertIn("Dato' Azman", res.ucapan_pengerusi[0])
+
+    def test_stress_m25_deadline_column_never_overflows_and_extracts_calendar_dates(self):
+        """
+        Issue 2 & 5 Regression:
+        - sasaran_status must never contain full action sentences ('Hari Menampal dua kerentanan...', 'Menyemak semula dokumen...')
+        - Calendar dates ('10 Disember') and conditional triggers ('Sejurus ujian keselamatan selesai') are extracted cleanly
+        - Passive approval statements ('Perolehan pengulang isyarat Wi-Fi... diluluskan') are filtered out of Section 4
+        """
+        vtt_m25 = (
+            "WEBVTT\n\n"
+            "00:00:02.000 --> 00:00:15.400\n"
+            "<v Dr. Zainal Abidin (Pengarah Eksekutif Transformasi Digital)>Selamat pagi semua. Terima kasih kerana menyertai Mesyuarat Jawatankuasa Pemandu Integrasi Sistem Hospital dan Logistik Farmasi bagi suku keempat.\n\n"
+            "00:32:50.100 --> 00:33:04.900\n"
+            "<v Dr. Zainal Abidin (Pengarah Eksekutif Transformasi Digital)>Baiklah, ini keputusan muktamad jawatankuasa: kita menangguhkan tarikh go-live fasa pertama selama dua minggu sehingga pemetaan 100 peratus kod ubat selesai dan kedua-dua kerentanan TLS disahkan bersih.\n\n"
+            "00:42:40.000 --> 00:42:53.200\n"
+            "<v Dr. Zainal Abidin (Pengarah Eksekutif Transformasi Digital)>Kita luluskan perolehan pengulang isyarat Wi-Fi RM6,400 untuk gudang Johor Bahru. Mari kita tetapkan semua tindakan susulan supaya siap sebelum hujung bulan ini.\n\n"
+            "00:45:12.600 --> 00:45:25.400\n"
+            "<v Puan Mastura (Pengurus Kanan Sistem Rekod Perubatan Elektronik)>Saya akan mengetuai pemetaan semula baki 18 peratus kod ubat pada hari Rabu ini dan menyerahkan laporan pengesahan akhir pada 10 Disember.\n\n"
+            "00:47:30.900 --> 00:47:43.100\n"
+            "<v Ir. Ts. Wong Kah Seng (Ketua Arkitek Keselamatan Siber & Infrastruktur Awan)>Saya akan menampal dua kerentanan sijil TLS tersebut dan menjalankan ujian penembusan semula pada hari Jumaat ini.\n\n"
+            "00:49:42.500 --> 00:49:54.800\n"
+            "<v Cik Nurul Ain (Pengurus Pematuhan Peraturan & Audit Kualiti Farmaseutikal)>Saya akan menyemak semula dokumen jejak audit elektronik bersama Puan Salmah sejurus ujian keselamatan selesai.\n"
+        )
+        transcript, _ = main.parse_vtt(vtt_m25)
+        mock_raw = {
+            "title": "MESYUARAT JAWATANKUASA PEMANDU INTEGRASI SISTEM HOSPITAL DAN LOGISTIK FARMASI BAGI SUKU KEEMPAT",
+            "tindakan_susulan": [
+                {
+                    "tindakan": "Perolehan pengulang isyarat Wi-Fi sebanyak RM6,400 untuk gudang Johor Bahru diluluskan",
+                    "pihak_berkaitan": "Dr. Zainal Abidin (Pengarah Eksekutif Transformasi Digital)",
+                    "sasaran_status": "Hujung bulan ini",
+                },
+                {
+                    "tindakan": "Pemetaan semula baki 18 peratus kod ubat dijalankan pada hari Rabu ini dengan laporan pengesahan akhir diserahkan pada 10 Disember",
+                    "pihak_berkaitan": "Puan Mastura (Pengurus Kanan Sistem Rekod Perubatan Elektronik)",
+                    "sasaran_status": "Hari Rabu ini",
+                },
+                {
+                    "tindakan": "Dua kerentanan sijil TLS akan ditampal oleh Ir. Ts. Wong Kah Seng dan ujian penembusan semula akan dijalankan",
+                    "pihak_berkaitan": "Ir. Ts. Wong Kah Seng (Ketua Arkitek Keselamatan Siber & Infrastruktur Awan)",
+                    "sasaran_status": "Hari Menampal dua kerentanan sijil TLS tersebut dan menjalankan ujian penembusan semula pada hari Jumaat ini.",
+                },
+                {
+                    "tindakan": "Menyemak semula dokumen jejak audit elektronik bersama Puan Salmah sejurus ujian keselamatan selesai",
+                    "pihak_berkaitan": "Cik Nurul Ain (Pengurus Pematuhan Peraturan & Audit Kualiti Farmaseutikal)",
+                    "sasaran_status": "Menyemak semula dokumen jejak audit elektronik bersama Puan Salmah sejurus ujian keselamatan selesai.",
+                },
+            ],
+        }
+        res = main.normalize_sv_minutes_pipeline(mock_raw, transcript)
+        self.assertEqual(len(res.tindakan_susulan), 3, f"Expected 3 real actions (approval filtered out), got: {res.tindakan_susulan}")
+        by_pic = {a.pihak_berkaitan: a for a in res.tindakan_susulan}
+        self.assertNotIn("Dr. Zainal Abidin (Pengarah Eksekutif Transformasi Digital)", by_pic)
+        self.assertEqual(
+            by_pic["Puan Mastura (Pengurus Kanan Sistem Rekod Perubatan Elektronik)"].sasaran_status,
+            "Hari Rabu ini & 10 Disember",
+        )
+        self.assertEqual(
+            by_pic["Ir. Ts. Wong Kah Seng (Ketua Arkitek Keselamatan Siber & Infrastruktur Awan)"].sasaran_status,
+            "Hari Jumaat ini",
+        )
+        nurul_dl = by_pic["Cik Nurul Ain (Pengurus Pematuhan Peraturan & Audit Kualiti Farmaseutikal)"].sasaran_status
+        self.assertIn(nurul_dl, ("Sejurus ujian keselamatan selesai", "Hujung bulan ini"))
+        for act in res.tindakan_susulan:
+            self.assertLessEqual(len(act.sasaran_status), 48, f"Deadline column overflow: {act.sasaran_status}")
+
+    def test_stress_m21_m22_m23_no_syarikat_leak_correct_chair_title_cleanup_and_dedup(self):
+        """
+        Issue 3, 4 & 5 Regression:
+        - Zero occurrences of 'syarikat' in meeting_21, meeting_22, and meeting_23 outputs
+        - Correct Pengerusi ('YBhg. Datuk Seri Dr. Haji Wan Iskandar') in meeting_21 Section 1.1 and inherited 'Hujung bulan ini' on Action 02
+        - No duplicate action items for Jason Lim in meeting_22, plus 'Esok tengah hari', 'Sebelum Jumaat petang', and 'Hujung minggu ini & Dua minggu lagi'
+        - Clean title without 'DIMULAKAN SEKARANG' in meeting_23
+        """
+        vtt_m21 = (
+            "WEBVTT\n\n"
+            "00:00:02.000 --> 00:00:14.200\n"
+            "<v YBhg. Datuk Seri Dr. Haji Wan Iskandar (Ketua Pengarah Pendidikan Tinggi)>Assalamualaikum dan selamat pagi. Mari kita mulakan mesyuarat Jawatankuasa Biasiswa dan Wakaf Pendidikan dengan bacaan Al-Fatihah serta ucapan terima kasih atas kehadiran semua ahli.\n\n"
+            "00:04:40.300 --> 00:04:53.500\n"
+            "<v Puan Sharifah Al-Attas (Pengarah Kewangan & Wakaf)>Selamat pagi semua. Bagi pihak bahagian kewangan, saya telah menyemak baki dana sumbangan Yayasan Al-Sultan yang kini berjumlah RM4.8 juta untuk agihan tahun hadapan.\n\n"
+            "00:21:11.800 --> 00:21:25.300\n"
+            "<v Encik Muhammad Al-Hafiz (Pegawai Undang-Undang Kanan)>Saya bersetuju dengan cadangan itu, tetapi kita wajib memasukkan klausa perlindungan data peribadi dan semakan manual mandatori untuk pemohon yang ditolak oleh sistem automatik.\n\n"
+            "00:24:05.000 --> 00:24:18.900\n"
+            "<v YBhg. Datuk Seri Dr. Haji Wan Iskandar (Ketua Pengarah Pendidikan Tinggi)>Saya setuju sepenuhnya. Kita luluskan peruntukan RM85,000 untuk sistem penapisan AI dengan syarat klausa semakan manual mandatori dimasukkan, dan kita wajibkan program mentor untuk 14 pelajar berkenaan.\n\n"
+            "00:27:15.600 --> 00:27:28.200\n"
+            "<v YBhg. Datuk Seri Dr. Haji Wan Iskandar (Ketua Pengarah Pendidikan Tinggi)>Sebelum bersurai, mari kita tetapkan tindakan susulan menjelang hujung bulan ini supaya permohonan sesi baharu dapat dibuka tepat pada masanya.\n\n"
+            "00:29:40.000 --> 00:29:52.100\n"
+            "<v Puan Sharifah Al-Attas (Pengarah Kewangan & Wakaf)>Saya akan menyediakan kertas kelulusan peruntukan RM85,000 untuk ditandatangani pada hari Rabu ini dan mengemaskini laporan baki Yayasan Al-Sultan pada hari Jumaat.\n\n"
+            "00:31:55.300 --> 00:32:07.800\n"
+            "<v Encik Muhammad Al-Hafiz (Pegawai Undang-Undang Kanan)>Saya akan memuktamadkan klausa perlindungan data peribadi dalam draf perjanjian pelajar serta prosedur rayuan manual.\n\n"
+            "00:33:45.000 --> 00:33:56.400\n"
+            "<v YBrs. Prof. Madya Ts. Dr. Siti Aminah (Timbalan Naib Canselor Akademik)>Saya akan melantik pensyarah mentor bagi 14 pelajar tersebut dan menghantar senarai penuh kepada urus setia pada hari Isnin depan.\n"
+        )
+        tr_m21, _ = main.parse_vtt(vtt_m21)
+        res_m21 = main.normalize_sv_minutes_pipeline({}, tr_m21)
+        self.assertIn("YBhg. Datuk Seri Dr. Haji Wan Iskandar", res_m21.ucapan_pengerusi[0])
+        self.assertNotIn("Puan Sharifah Al-Attas", res_m21.ucapan_pengerusi[0])
+        m21_dump = str(res_m21.model_dump()).lower()
+        self.assertNotIn("syarikat", m21_dump)
+        by_pic_21 = {a.pihak_berkaitan: a for a in res_m21.tindakan_susulan}
+        self.assertEqual(
+            by_pic_21["Encik Muhammad Al-Hafiz (Pegawai Undang-Undang Kanan)"].sasaran_status,
+            "Hujung bulan ini",
+        )
+
+        vtt_m22 = (
+            "WEBVTT\n\n"
+            "00:00:03.000 --> 00:00:13.500\n"
+            "<v Aiman (Product Manager)>Okay guys, selamat pagi. Kita start je lah sprint review untuk release versi 2.4 app PayLaju kita.\n\n"
+            "00:02:30.200 --> 00:02:42.800\n"
+            "<v Jason Lim (Frontend Lead)>Morning Aiman. Untuk UI checkout baru tu dah 95 percent siap, cuma ada bug sikit kat screen iOS Safari bila user tekan button apply voucher dua kali.\n\n"
+            "00:17:15.300 --> 00:17:28.600\n"
+            "<v Aiman (Product Manager)>Nice, RM180 tu berbaloi sangat. Proceed je lah dengan upgrade 4GB dan set TTL 24 jam tu. Jason, macam mana pula dengan feature referral yang marketing minta minggu lepas?\n\n"
+            "00:22:48.000 --> 00:23:01.500\n"
+            "<v Aiman (Product Manager)>Fair point. Alright, kita hold dulu feature referral tu sampai sprint bulan depan, minggu ni semua orang fokus fix checkout bug dengan stabilkan staging je.\n\n"
+            "00:25:30.400 --> 00:25:42.100\n"
+            "<v Jason Lim (Frontend Lead)>Okay cun. Saya akan patch bug voucher iOS Safari tu dan push PR by esok tengah hari.\n\n"
+            "00:27:45.800 --> 00:27:57.900\n"
+            "<v Fatin (DevOps Engineer)>Saya pula akan deploy konfigurasi TTL Redis dan upgrade instance ke 4GB sebelum Jumaat petang.\n\n"
+            "00:29:50.200 --> 00:30:02.600\n"
+            "<v Kavitha (QA Engineer)>Lepas Jason dengan Fatin siap, saya akan run full smoke test kat staging hujung minggu ni dan hantar sign-off report dua minggu lagi untuk audit SOC2 juga.\n"
+        )
+        tr_m22, _ = main.parse_vtt(vtt_m22)
+        raw_m22 = {
+            "tindakan_susulan": [
+                {
+                    "tindakan": "Memperbaiki bug pada screen iOS Safari dalam checkout dan menghantar PR",
+                    "pihak_berkaitan": "Jason Lim (Frontend Lead)",
+                    "sasaran_status": "Tidak dinyatakan",
+                }
+            ]
+        }
+        res_m22 = main.normalize_sv_minutes_pipeline(raw_m22, tr_m22)
+        m22_dump = str(res_m22.model_dump()).lower()
+        self.assertNotIn("syarikat", m22_dump)
+        jason_rows = [a for a in res_m22.tindakan_susulan if "jason lim" in a.pihak_berkaitan.lower()]
+        self.assertEqual(len(jason_rows), 1, f"Expected 1 deduplicated row for Jason Lim, got: {jason_rows}")
+        self.assertEqual(jason_rows[0].sasaran_status, "Esok tengah hari")
+        by_pic_22 = {a.pihak_berkaitan: a for a in res_m22.tindakan_susulan}
+        self.assertIn("Jumaat petang", by_pic_22["Fatin (DevOps Engineer)"].sasaran_status)
+        self.assertEqual(by_pic_22["Kavitha (QA Engineer)"].sasaran_status, "Hujung minggu ini & Dua minggu lagi")
+        sec3_m22 = " ".join(res_m22.keputusan_mesyuarat).lower()
+        self.assertNotIn("95 percent siap", sec3_m22)
+        self.assertTrue("4gb" in sec3_m22 or "referral" in sec3_m22)
+
+        vtt_m23 = (
+            "WEBVTT\n\n"
+            "00:00:02.500 --> 00:00:14.000\n"
+            "<v Encik Rosdi (Pengurus Kilang)>Selamat petang semua. Mesyuarat operasi mingguan kilang Shah Alam dimulakan sekarang. Kita terus kepada laporan barisan pengeluaran.\n\n"
+            "00:14:35.000 --> 00:14:48.200\n"
+            "<v Encik Rosdi (Pengurus Kilang)>Kalau macam tu, mulai Isnin depan, semua operator di Zon B diwajibkan memakai pelindung telinga berganda dan tempoh syif mereka di zon tersebut dihadkan kepada empat jam berturut-turut sehingga peredam dipasang.\n\n"
+            "00:27:40.000 --> 00:27:53.400\n"
+            "<v Encik Rosdi (Pengurus Kilang)>Baik, kita putuskan untuk meneruskan ujian kualiti sampel daripada pembekal Pulau Pinang sebelum menandatangani sebarang kontrak baharu.\n\n"
+            "00:31:15.800 --> 00:31:27.900\n"
+            "<v Encik Suresh (Pegawai Keselamatan & Kesihatan Pekerjaan)>Saya akan mengedarkan 50 set pelindung telinga baharu ke Zon B dan membuat taklimat keselamatan pagi esok.\n"
+        )
+        tr_m23, _ = main.parse_vtt(vtt_m23)
+        raw_m23 = {
+            "title": "MESYUARAT OPERASI MINGGUAN KILANG SHAH ALAM DIMULAKAN SEKARANG",
+            "tindakan_susulan": [
+                {
+                    "tindakan": "Meneruskan ujian kualiti sampel daripada pembekal Pulau Pinang",
+                    "pihak_berkaitan": "Encik Rosdi (Pengurus Kilang)",
+                    "sasaran_status": "Tidak dinyatakan",
+                }
+            ],
+        }
+        res_m23 = main.normalize_sv_minutes_pipeline(raw_m23, tr_m23)
+        self.assertEqual(res_m23.title, "MESYUARAT OPERASI MINGGUAN KILANG SHAH ALAM")
+        m23_dump = str(res_m23.model_dump()).lower()
+        self.assertNotIn("syarikat", m23_dump)
+        rosdi_actions = [a for a in res_m23.tindakan_susulan if "rosdi" in a.pihak_berkaitan.lower()]
+        self.assertEqual(len(rosdi_actions), 0)
+
+    def test_tacet_hallucination_injection_grounding(self):
+        """
+        Tacet-inspired anti-hallucination regression test:
+        Injects fabricated decisions, fake action items citing real line_ids, hallucinated numbers (2GB),
+        and fake deadlines into raw LLM output, asserting ground_minutes_output rejects 100% of them
+        while preserving valid grounded items and stripping line_id/quote.
+        Also verifies loopback-only validation on OLLAMA_HOST.
+        """
+        vtt_sample = (
+            "WEBVTT\n\n"
+            "00:01:00.000 --> 00:01:12.000\n"
+            "<v Amir (Tech Lead)>Okey, kita upgrade memory limit container kepada 4GB petang ini.\n\n"
+            "00:02:15.000 --> 00:02:28.000\n"
+            "<v Fatin (DevOps Engineer)>Saya akan naikkan had memori pelayan pengeluaran kepada 4GB sebelum Jumaat petang.\n\n"
+            "00:03:00.000 --> 00:03:10.000\n"
+            "<v Faris (Sales Operations Manager)>Saya pula akan mengemas kini papan pemuka ramalan jualan mingguan dalam sistem CRM.\n"
+        )
+        indexed_text, indexed_lines = main.index_transcript_lines(vtt_sample)
+        self.assertIn("[L001]", indexed_text)
+        self.assertIn("[L002]", indexed_text)
+        self.assertIn("[L003]", indexed_text)
+        self.assertEqual(indexed_lines["L001"]["speaker"], "Amir (Tech Lead)")
+
+        raw_with_hallucinations = {
+            "keputusan_mesyuarat": [
+                # 1. Valid grounded decision
+                {
+                    "teks": "Had memori kontena dinaikkan kepada 4GB.",
+                    "line_id": "L001",
+                    "quote": "kita upgrade memory limit container kepada 4GB petang ini",
+                },
+                # 2. Fabricated decision with non-existent line_id
+                {
+                    "teks": "Bajet tambahan RM50,000 diluluskan untuk pemasaran.",
+                    "line_id": "L999",
+                    "quote": "bajet tambahan RM50,000 diluluskan",
+                },
+                # 3. Fabricated decision citing a real line_id but with fake quote
+                {
+                    "teks": "Vendor luar dilantik untuk audit keselamatan.",
+                    "line_id": "L001",
+                    "quote": "kita lantik vendor luar untuk audit keselamatan",
+                },
+                # 4. Hallucinated number ('dari 2GB' not in L001!)
+                {
+                    "teks": "Had memori kontena dinaikkan dari 2GB kepada 4GB.",
+                    "line_id": "L001",
+                    "quote": "kita upgrade memory limit container kepada 4GB petang ini",
+                },
+            ],
+            "tindakan_susulan": [
+                # 1. Valid grounded action with valid deadline from cited line
+                {
+                    "tindakan": "Menaikkan had memori pelayan pengeluaran kepada 4GB",
+                    "pihak_berkaitan": "Fatin (DevOps Engineer)",
+                    "sasaran_status": "Jumaat petang",
+                    "line_id": "L002",
+                    "quote": "Saya akan naikkan had memori pelayan pengeluaran kepada 4GB sebelum Jumaat petang",
+                },
+                # 2. Valid grounded action with FAKE deadline -> must reset to 'Tidak dinyatakan'
+                {
+                    "tindakan": "Mengemas kini papan pemuka ramalan jualan mingguan dalam sistem CRM",
+                    "pihak_berkaitan": "Faris (Sales Operations Manager)",
+                    "sasaran_status": "Isnin 15 Disember",
+                    "line_id": "L003",
+                    "quote": "Saya pula akan mengemas kini papan pemuka ramalan jualan mingguan dalam sistem CRM",
+                },
+                # 3. Fake action citing real line_id with ungrounded quote -> must be dropped
+                {
+                    "tindakan": "Menghantar laporan kewangan tahunan kepada lembaga pengarah",
+                    "pihak_berkaitan": "Amir (Tech Lead)",
+                    "sasaran_status": "Esok",
+                    "line_id": "L001",
+                    "quote": "saya akan hantar laporan kewangan tahunan esok",
+                },
+                # 4. Action with hallucinated number ('2GB') -> must be dropped
+                {
+                    "tindakan": "Menaikkan had memori dari 2GB kepada 4GB",
+                    "pihak_berkaitan": "Fatin (DevOps Engineer)",
+                    "sasaran_status": "Jumaat petang",
+                    "line_id": "L002",
+                    "quote": "Saya akan naikkan had memori pelayan pengeluaran kepada 4GB sebelum Jumaat petang",
+                },
+            ],
+        }
+
+        grounded = main.ground_minutes_output(raw_with_hallucinations, indexed_lines, chair_deadline=None)
+
+        # Decisions: only #1 survives, and line_id/quote are stripped (plain strings)
+        self.assertEqual(len(grounded["keputusan_mesyuarat"]), 1)
+        self.assertEqual(grounded["keputusan_mesyuarat"][0], "Had memori kontena dinaikkan kepada 4GB.")
+
+        # Actions: only #1 and #2 survive; #3 and #4 dropped; #2 deadline reset; line_id/quote stripped
+        self.assertEqual(len(grounded["tindakan_susulan"]), 2)
+        for act in grounded["tindakan_susulan"]:
+            self.assertNotIn("line_id", act)
+            self.assertNotIn("quote", act)
+        self.assertEqual(grounded["tindakan_susulan"][0]["sasaran_status"], "Jumaat petang")
+        self.assertEqual(grounded["tindakan_susulan"][1]["sasaran_status"], "Tidak dinyatakan")
+
+        # Loopback-only validation on OLLAMA_HOST
+        self.assertEqual(main.validate_ollama_host("http://127.0.0.1:11434"), "http://127.0.0.1:11434")
+        self.assertEqual(main.validate_ollama_host("http://localhost:11434"), "http://localhost:11434")
+        self.assertEqual(main.validate_ollama_host("http://[::1]:11434"), "http://[::1]:11434")
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OLLAMA_ALLOW_NON_LOOPBACK", None)
+            with self.assertRaises(ValueError):
+                main.validate_ollama_host("http://192.168.1.50:11434")
+        with patch.dict(os.environ, {"OLLAMA_ALLOW_NON_LOOPBACK": "true"}):
+            self.assertEqual(main.validate_ollama_host("http://192.168.1.50:11434"), "http://192.168.1.50:11434")
 
 
 if __name__ == "__main__":

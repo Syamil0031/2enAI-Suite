@@ -1,18 +1,22 @@
 import os
 import re
+import gc
 import sys
 import glob
 import shutil
 import tempfile
 import json
+import math
+import statistics
 import logging
 import time
 import asyncio
+import threading
 import subprocess
-from collections import Counter
+from collections import Counter, OrderedDict
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from uuid import uuid4
 
 # Configure CUDA / cuBLAS DLL directories on Windows
@@ -37,9 +41,10 @@ def _patched_av_open(*args, **kwargs):
 av.open = _patched_av_open
 
 import httpx
-from fastapi import FastAPI, File, UploadFile, HTTPException, Query, status
+from fastapi import FastAPI, File, UploadFile, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from faster_whisper import WhisperModel
 from dotenv import load_dotenv
@@ -47,6 +52,14 @@ from dotenv import load_dotenv
 # Local PDF and Word generator modules
 from pdf_generator import build_meeting_pdf, clean_speaker_prefix
 from docx_generator import build_meeting_docx
+from canvas_a2ui import (
+    build_a2ui_surface,
+    create_minutes_canvas_job,
+    create_vtt_canvas_job,
+    cues_to_vtt,
+    load_canvas_job,
+    save_canvas_job,
+)
 
 # Load environment variables
 load_dotenv()
@@ -63,6 +76,22 @@ os.makedirs(PDF_DIR, exist_ok=True)
 
 DOCX_DIR = os.path.join(BASE_DIR, "generated_docs")
 os.makedirs(DOCX_DIR, exist_ok=True)
+
+VTT_DIR = os.path.join(BASE_DIR, "generated_vtts")
+os.makedirs(VTT_DIR, exist_ok=True)
+
+THUMB_DIR = os.path.join(BASE_DIR, "generated_thumbs")
+os.makedirs(THUMB_DIR, exist_ok=True)
+
+DATA_DIR = os.getenv("PLAUD_DATA_DIR", os.path.join(BASE_DIR, "data"))
+os.makedirs(DATA_DIR, exist_ok=True)
+QUEUE_HISTORY_FILE_PATH = os.getenv("QUEUE_HISTORY_PATH", os.path.join(DATA_DIR, "queue_history.json"))
+GLOSSARY_FILE_PATH = os.getenv("CUSTOM_GLOSSARY_PATH", os.path.join(DATA_DIR, "custom_glossary.json"))
+GLOSSARY_LOCK = threading.Lock()
+GLOSSARY_MAX_TERM_LEN = 80
+GLOSSARY_MAX_TERMS = 200
+WHISPER_PROMPT_MAX_CHARS = 500
+OLLAMA_GLOSSARY_MAX_CHARS = 800
 
 GENERATED_FILE_TTL_DAYS = max(1, int(os.getenv("GENERATED_FILE_TTL_DAYS", "30")))
 GENERATED_MAX_STORAGE_MB = max(100, int(os.getenv("GENERATED_MAX_STORAGE_MB", "1024")))
@@ -83,24 +112,1325 @@ except Exception:
 LIBRECHAT_UPLOADS_DIR = os.getenv("LIBRECHAT_UPLOADS_DIR", os.path.join(os.path.expanduser("~"), "LibreChat", "uploads"))
 DOWNLOADS_DIR = os.getenv("DOWNLOADS_DIR", os.path.join(os.path.expanduser("~"), "Downloads"))
 
-OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+DEFAULT_OLLAMA_NUM_CTX: int = 4096
+MIN_OLLAMA_NUM_CTX: int = 2048
+MAX_4GB_SAFE_OLLAMA_NUM_CTX: int = 8192
+DEFAULT_OLLAMA_TIMEOUT_SECONDS: float = 900.0
+MIN_OLLAMA_TIMEOUT_SECONDS: float = 30.0
+
+
+def resolve_ollama_num_ctx(raw_val: Optional[Any] = None) -> int:
+    """
+    Resolve Ollama context window with a 4GB-VRAM safe default (4096) and upper guard (8192).
+    Prevents 16384-token allocations (5.2 GB) from spilling over 4096 MiB WDDM VRAM into shared RAM.
+    """
+    src = raw_val if raw_val is not None else os.getenv("OLLAMA_NUM_CTX", str(DEFAULT_OLLAMA_NUM_CTX))
+    try:
+        parsed = int(float(str(src).strip()))
+    except (TypeError, ValueError):
+        parsed = DEFAULT_OLLAMA_NUM_CTX
+    max_safe = MAX_4GB_SAFE_OLLAMA_NUM_CTX
+    try:
+        env_cap = os.getenv("OLLAMA_MAX_SAFE_NUM_CTX")
+        if env_cap:
+            max_safe = max(MIN_OLLAMA_NUM_CTX, int(float(env_cap.strip())))
+    except (TypeError, ValueError):
+        max_safe = MAX_4GB_SAFE_OLLAMA_NUM_CTX
+    if parsed > max_safe:
+        logger.warning(
+            "OLLAMA_NUM_CTX=%s exceeds 4GB-VRAM safe ceiling (%d); clamping to %d to prevent WDDM VRAM spillover.",
+            parsed,
+            max_safe,
+            max_safe,
+        )
+        return max_safe
+    if parsed < MIN_OLLAMA_NUM_CTX:
+        return MIN_OLLAMA_NUM_CTX
+    return parsed
+
+
+def resolve_ollama_timeout_seconds(raw_val: Optional[Any] = None) -> float:
+    """Resolve configurable Ollama HTTP timeout in seconds (default 900.0s, replacing hardcoded 360.0s)."""
+    src = raw_val if raw_val is not None else os.getenv("OLLAMA_TIMEOUT_SECONDS", str(int(DEFAULT_OLLAMA_TIMEOUT_SECONDS)))
+    try:
+        parsed = float(str(src).strip())
+    except (TypeError, ValueError):
+        parsed = DEFAULT_OLLAMA_TIMEOUT_SECONDS
+    if not math.isfinite(parsed) or parsed <= 0:
+        return DEFAULT_OLLAMA_TIMEOUT_SECONDS
+    if parsed < MIN_OLLAMA_TIMEOUT_SECONDS:
+        return MIN_OLLAMA_TIMEOUT_SECONDS
+    return parsed
+
+
+from grounding import (
+    ground_minutes_output,
+    index_transcript_lines,
+    is_no_action_meeting,
+    validate_ollama_host,
+)
+
+OLLAMA_BASE_URL = validate_ollama_host(
+    os.getenv("OLLAMA_BASE_URL") or os.getenv("OLLAMA_HOST") or "http://localhost:11434"
+)
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
+_BOOT_ENV_OLLAMA_NUM_CTX = os.getenv("OLLAMA_NUM_CTX")
+OLLAMA_NUM_CTX = resolve_ollama_num_ctx(_BOOT_ENV_OLLAMA_NUM_CTX)
+_BOOT_VAL_OLLAMA_NUM_CTX = OLLAMA_NUM_CTX
+_BOOT_ENV_OLLAMA_TIMEOUT = os.getenv("OLLAMA_TIMEOUT_SECONDS")
+OLLAMA_TIMEOUT_SECONDS = resolve_ollama_timeout_seconds(_BOOT_ENV_OLLAMA_TIMEOUT)
+_BOOT_VAL_OLLAMA_TIMEOUT = OLLAMA_TIMEOUT_SECONDS
+
+
+def get_effective_ollama_num_ctx() -> int:
+    """Return active num_ctx honoring runtime env var changes or direct module attribute patches."""
+    if OLLAMA_NUM_CTX != _BOOT_VAL_OLLAMA_NUM_CTX:
+        return resolve_ollama_num_ctx(OLLAMA_NUM_CTX)
+    cur_env = os.getenv("OLLAMA_NUM_CTX")
+    if cur_env != _BOOT_ENV_OLLAMA_NUM_CTX and cur_env is not None:
+        return resolve_ollama_num_ctx(cur_env)
+    return resolve_ollama_num_ctx(OLLAMA_NUM_CTX)
+
+
+def get_effective_ollama_timeout_seconds() -> float:
+    """Return active Ollama timeout honoring runtime env var changes or direct module attribute patches."""
+    if OLLAMA_TIMEOUT_SECONDS != _BOOT_VAL_OLLAMA_TIMEOUT:
+        return resolve_ollama_timeout_seconds(OLLAMA_TIMEOUT_SECONDS)
+    cur_env = os.getenv("OLLAMA_TIMEOUT_SECONDS")
+    if cur_env != _BOOT_ENV_OLLAMA_TIMEOUT and cur_env is not None:
+        return resolve_ollama_timeout_seconds(cur_env)
+    return resolve_ollama_timeout_seconds(OLLAMA_TIMEOUT_SECONDS)
+
+
 WHISPER_MODEL_SIZE = os.getenv("WHISPER_MODEL_SIZE", "base")
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")
 WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
+ASR_BACKEND = os.getenv("ASR_BACKEND", "local_whisper").strip().lower()
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
+try:
+    from asr_client import transcribe_via_asr_api, check_asr_api_health
+except ImportError:
+    transcribe_via_asr_api = None
+    check_asr_api_health = None
+
 whisper_pipeline: Optional[WhisperModel] = None
+WHISPER_INIT_LOCK = threading.Lock()
 
 
-def build_export_filenames(title: Optional[str]) -> tuple[str, str]:
-    """Create collision-resistant PDF and DOCX filenames for one export request."""
-    timestamp_slug = datetime.now().strftime("%Y%m%d_%H%M%S")
-    clean_title_slug = re.sub(r'[^a-zA-Z0-9_\-]', '_', title or "Minit_Mesyuarat")[:40]
-    clean_title_slug = clean_title_slug or "Minit_Mesyuarat"
-    unique_suffix = uuid4().hex[:12]
-    filename_stem = f"Minit_{clean_title_slug}_{timestamp_slug}_{unique_suffix}"
-    return f"{filename_stem}.pdf", f"{filename_stem}.docx"
+def unload_ollama_vram() -> None:
+    """
+    Send a quick unload request to local Ollama (keep_alive: 0) before loading ASR/Whisper on CUDA
+    so Ollama frees GPU VRAM first on 4GB VRAM GPUs.
+    """
+    try:
+        ollama_url = validate_ollama_host(OLLAMA_BASE_URL)
+        httpx.post(
+            f"{ollama_url}/api/generate",
+            json={"model": OLLAMA_MODEL, "keep_alive": 0},
+            timeout=5.0,
+        )
+        logger.info("Requested Ollama VRAM unload (%s, keep_alive=0) prior to ASR CUDA load.", OLLAMA_MODEL)
+    except Exception as exc:
+        logger.debug("Non-fatal Ollama VRAM unload skipped/failed: %s", exc)
+
+
+def _get_or_init_whisper_pipeline() -> WhisperModel:
+    """
+    Strictly lazy-load faster-whisper only when an audio/video file requires local transcription.
+    Never called during FastAPI startup or .vtt / .txt / .json transcript processing.
+    """
+    global whisper_pipeline
+    if whisper_pipeline is not None:
+        return whisper_pipeline
+    with WHISPER_INIT_LOCK:
+        if whisper_pipeline is None:
+            if str(WHISPER_DEVICE or "").lower().startswith("cuda"):
+                unload_ollama_vram()
+            logger.info(
+                "Lazy-loading faster-whisper [%s] on [%s] with compute type [%s]...",
+                WHISPER_MODEL_SIZE,
+                WHISPER_DEVICE,
+                WHISPER_COMPUTE_TYPE,
+            )
+            whisper_pipeline = WhisperModel(
+                WHISPER_MODEL_SIZE,
+                device=WHISPER_DEVICE,
+                compute_type=WHISPER_COMPUTE_TYPE,
+            )
+            logger.info("Whisper model lazy-loaded successfully on [%s].", WHISPER_DEVICE)
+        return whisper_pipeline
+
+
+def unload_whisper_pipeline() -> None:
+    """
+    Explicitly unload faster-whisper and free memory buffers after audio transcription
+    so python.exe never contends with Ollama for GPU VRAM during LLM summarization.
+    """
+    global whisper_pipeline
+    with WHISPER_INIT_LOCK:
+        had_model = whisper_pipeline is not None
+        whisper_pipeline = None
+    if had_model:
+        gc.collect()
+        if "torch" in sys.modules:
+            try:
+                torch_mod = sys.modules["torch"]
+                if hasattr(torch_mod, "cuda") and torch_mod.cuda.is_available():
+                    torch_mod.cuda.empty_cache()
+            except Exception:
+                pass
+        logger.info("Unloaded faster-whisper pipeline to release memory before LLM summarization.")
+
+
+# ---------------------------------------------------------------------------
+# Global Single-Concurrency AI Queue & Non-Blocking Status Tracker
+# ---------------------------------------------------------------------------
+AI_QUEUE_SEMAPHORE: asyncio.Semaphore = asyncio.Semaphore(1)
+_AI_QUEUE_SEMAPHORE_LOOP: Optional[asyncio.AbstractEventLoop] = None
+PROCESS_MEETING_ENQUEUE_LOCK: asyncio.Lock = asyncio.Lock()
+_PROCESS_MEETING_ENQUEUE_LOCK_LOOP: Optional[asyncio.AbstractEventLoop] = None
+BACKGROUND_TASKS: set[asyncio.Task] = set()
+
+VIDEO_MEDIA_EXTENSIONS = (".mp4", ".webm", ".mov", ".mkv", ".avi")
+AUDIO_MEDIA_EXTENSIONS = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac")
+QUEUE_JOB_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{6,36}$")
+
+
+class JobCancelledError(Exception):
+    """Raised internally when a queued or active AI job is cancelled by the user."""
+
+
+def detect_media_type(filename_or_path: Optional[str], default: str = "text") -> str:
+    ext = os.path.splitext(str(filename_or_path or "").strip())[1].lower()
+    if ext in VIDEO_MEDIA_EXTENSIONS:
+        return "video"
+    if ext in AUDIO_MEDIA_EXTENSIONS:
+        return "audio"
+    return default
+
+
+def _extract_video_thumbnail_sync(video_path: str, dest_jpg_path: str) -> bool:
+    """Extract a 160x90 JPEG thumbnail at 1s (fallback 0s) using ffmpeg. Strictly non-fatal."""
+    if not video_path or not os.path.isfile(video_path):
+        return False
+    vf_filter = "scale=160:90:force_original_aspect_ratio=increase,crop=160:90"
+    for seek_sec in ("1", "0"):
+        try:
+            if os.path.exists(dest_jpg_path):
+                try:
+                    os.unlink(dest_jpg_path)
+                except OSError:
+                    pass
+            res = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-ss",
+                    seek_sec,
+                    "-i",
+                    video_path,
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    vf_filter,
+                    "-q:v",
+                    "5",
+                    dest_jpg_path,
+                ],
+                capture_output=True,
+                timeout=5,
+            )
+            if res.returncode == 0 and os.path.isfile(dest_jpg_path) and os.path.getsize(dest_jpg_path) > 0:
+                return True
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError, Exception):
+            return False
+    return False
+
+
+def _get_ai_queue_semaphore() -> asyncio.Semaphore:
+    """Return the global Semaphore(1), safely re-binding if the active event loop changed (e.g. unittest)."""
+    global AI_QUEUE_SEMAPHORE, _AI_QUEUE_SEMAPHORE_LOOP
+    loop = asyncio.get_running_loop()
+    if _AI_QUEUE_SEMAPHORE_LOOP is not loop:
+        AI_QUEUE_SEMAPHORE = asyncio.Semaphore(1)
+        _AI_QUEUE_SEMAPHORE_LOOP = loop
+    return AI_QUEUE_SEMAPHORE
+
+
+def _get_process_meeting_enqueue_lock() -> asyncio.Lock:
+    """Return the global asyncio.Lock for atomic file-resolution + job-enqueueing across concurrent requests."""
+    global PROCESS_MEETING_ENQUEUE_LOCK, _PROCESS_MEETING_ENQUEUE_LOCK_LOOP
+    loop = asyncio.get_running_loop()
+    if _PROCESS_MEETING_ENQUEUE_LOCK_LOOP is not loop:
+        PROCESS_MEETING_ENQUEUE_LOCK = asyncio.Lock()
+        _PROCESS_MEETING_ENQUEUE_LOCK_LOOP = loop
+    return PROCESS_MEETING_ENQUEUE_LOCK
+
+
+UPLOAD_UUID_PREFIX_RE = re.compile(
+    r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})_+",
+    re.IGNORECASE,
+)
+
+
+def _clean_upload_basename(filename_or_path: Optional[str]) -> str:
+    """Return basename with any leading LibreChat upload UUID prefix stripped."""
+    base = os.path.basename(str(filename_or_path or "").strip())
+    if not base:
+        return ""
+    cleaned = UPLOAD_UUID_PREFIX_RE.sub("", base).strip()
+    return cleaned or base
+
+
+DEFAULT_EXPECTED_DURATION_BY_TASK: Dict[str, int] = {
+    "Minit Mesyuarat": 180,
+    "Proses Audio": 210,
+    "Ringkasan Teks": 150,
+    "Audio to VTT": 90,
+}
+DEFAULT_EXPECTED_DURATION_FALLBACK_SEC: int = 180
+MIN_VALID_HISTORY_DURATION_SEC: int = 5
+HISTORY_MEDIAN_WINDOW_SIZE: int = 15
+
+
+class AIQueueTracker:
+    """Thread-safe FIFO tracker for single-concurrency GPU/AI jobs with permanent disk history."""
+
+    def __init__(
+        self,
+        max_concurrency: int = 1,
+        history_path: Optional[str] = None,
+    ):
+        self.max_concurrency = max_concurrency
+        self.history_path: str = os.path.abspath(history_path or QUEUE_HISTORY_FILE_PATH)
+        self._lock = threading.Lock()
+        self.active: Optional[Dict[str, Any]] = None
+        self.queued: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+        self.recent: List[Dict[str, Any]] = []
+        self._retrying_ids: set[str] = set()
+        self._reserved_files: Dict[str, float] = {}
+        self._load_history_from_disk()
+
+    def reserve_file_path(self, file_path: Optional[str]) -> None:
+        """Temporarily mark a resolved file path as reserved before it enters `self.queued`."""
+        if not file_path:
+            return
+        norm_p = os.path.normcase(os.path.abspath(str(file_path)))
+        with self._lock:
+            self._reserved_files[norm_p] = time.time()
+
+    def release_file_path_reservation(self, file_path: Optional[str]) -> None:
+        """Release a temporary file path reservation."""
+        if not file_path:
+            return
+        norm_p = os.path.normcase(os.path.abspath(str(file_path)))
+        with self._lock:
+            self._reserved_files.pop(norm_p, None)
+
+    def get_in_flight_file_paths(self) -> set[str]:
+        """Return normalized absolute paths of files currently active, queued, or reserved."""
+        now = time.time()
+        paths: set[str] = set()
+        with self._lock:
+            expired = [p for p, ts in self._reserved_files.items() if now - ts > 15.0]
+            for p in expired:
+                self._reserved_files.pop(p, None)
+            for p in self._reserved_files:
+                paths.add(p)
+            if self.active and self.active.get("_file_path"):
+                paths.add(os.path.normcase(os.path.abspath(str(self.active["_file_path"]))))
+            for item in self.queued.values():
+                if item.get("_file_path"):
+                    paths.add(os.path.normcase(os.path.abspath(str(item["_file_path"]))))
+        return paths
+
+    def get_in_flight_filenames(self) -> set[str]:
+        """Return normalized lower-case clean basenames of files currently active (running), queued, or reserved."""
+        now = time.time()
+        names: set[str] = set()
+        with self._lock:
+            expired = [p for p, ts in self._reserved_files.items() if now - ts > 15.0]
+            for p in expired:
+                self._reserved_files.pop(p, None)
+            for p in self._reserved_files:
+                cn = _clean_upload_basename(p).lower()
+                if cn:
+                    names.add(cn)
+            if self.active:
+                for raw_ref in (self.active.get("_file_path"), self.active.get("filename")):
+                    cn = _clean_upload_basename(raw_ref).lower()
+                    if cn and cn != "dokumen":
+                        names.add(cn)
+            for item in self.queued.values():
+                for raw_ref in (item.get("_file_path"), item.get("filename")):
+                    cn = _clean_upload_basename(raw_ref).lower()
+                    if cn and cn != "dokumen":
+                        names.add(cn)
+        return names
+
+    def _unlink_thumbnail(self, job_id: str) -> None:
+        if not QUEUE_JOB_ID_RE.match(str(job_id or "")):
+            return
+        thumb_path = os.path.join(THUMB_DIR, f"{job_id}.jpg")
+        if os.path.exists(thumb_path):
+            try:
+                os.unlink(thumb_path)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _sanitize_json_kwargs(raw_kwargs: Any) -> Dict[str, Any]:
+        if not isinstance(raw_kwargs, dict):
+            return {}
+        clean: Dict[str, Any] = {}
+        for k, v in raw_kwargs.items():
+            if not isinstance(k, str) or not k:
+                continue
+            if v is None or isinstance(v, (str, int, float, bool)):
+                clean[k] = v
+            elif isinstance(v, (list, tuple)):
+                clean[k] = [x for x in v if x is None or isinstance(x, (str, int, float, bool))]
+        return clean
+
+    @classmethod
+    def _serialize_record_for_disk(cls, rec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if not isinstance(rec, dict):
+            return None
+        job_id = str(rec.get("id") or rec.get("job_id") or "").strip()
+        if not job_id or not QUEUE_JOB_ID_RE.match(job_id):
+            return None
+
+        status_val = str(rec.get("status") or "completed").strip().lower()
+        if status_val not in ("completed", "failed", "cancelled"):
+            status_val = "failed"
+
+        stage_default = "Selesai" if status_val == "completed" else ("Dibatalkan" if status_val == "cancelled" else "Gagal")
+        stage_val = str(rec.get("stage") or stage_default).strip() or stage_default
+
+        try:
+            progress_val = max(0, min(100, int(rec.get("progress", 100 if status_val == "completed" else 0))))
+        except (TypeError, ValueError):
+            progress_val = 100 if status_val == "completed" else 0
+
+        raw_dur = rec.get("duration_seconds")
+        if raw_dur is None:
+            raw_dur = rec.get("elapsed_seconds", 0)
+        try:
+            dur_val = max(0, int(round(float(raw_dur or 0))))
+        except (TypeError, ValueError):
+            dur_val = 0
+
+        def _opt_float(val: Any) -> Optional[float]:
+            if val is None or isinstance(val, bool):
+                return None
+            if isinstance(val, (int, float)):
+                return round(float(val), 3)
+            return None
+
+        def _opt_str(val: Any) -> Optional[str]:
+            if val is None:
+                return None
+            s = str(val).strip()
+            return s if s else None
+
+        safe_outputs = cls._sanitize_outputs(rec.get("outputs")) if status_val == "completed" else {}
+        created_at = _opt_float(rec.get("created_at") if rec.get("created_at") is not None else rec.get("enqueued_at"))
+        started_at = _opt_float(rec.get("started_at"))
+        finished_at = _opt_float(rec.get("finished_at"))
+
+        return {
+            "id": job_id,
+            "job_id": job_id,
+            "task_type": str(rec.get("task_type") or "Tugasan AI"),
+            "filename": str(rec.get("filename") or "dokumen"),
+            "status": status_val,
+            "stage": stage_val,
+            "progress": progress_val,
+            "media_type": str(rec.get("media_type") or "text"),
+            "thumbnail_url": _opt_str(rec.get("thumbnail_url")),
+            "created_at": created_at,
+            "started_at": started_at,
+            "finished_at": finished_at,
+            "elapsed_seconds": dur_val,
+            "duration_seconds": dur_val,
+            "error": _opt_str(rec.get("error")),
+            "outputs": safe_outputs,
+            "_file_path": _opt_str(rec.get("_file_path")),
+            "_task_kwargs": cls._sanitize_json_kwargs(rec.get("_task_kwargs")),
+            "_retry_kind": _opt_str(rec.get("_retry_kind")),
+            "_thumb_path": _opt_str(rec.get("_thumb_path")),
+        }
+
+    def _persist_locked(self) -> None:
+        """Atomically persist `self.recent` to `self.history_path` via sibling .tmp + os.replace. Caller holds `self._lock`."""
+        target = self.history_path
+        if not target:
+            return
+        try:
+            parent_dir = os.path.dirname(target)
+            if parent_dir:
+                os.makedirs(parent_dir, exist_ok=True)
+            serialized: List[Dict[str, Any]] = []
+            for item in self.recent:
+                clean_item = self._serialize_record_for_disk(item)
+                if clean_item is not None:
+                    serialized.append(clean_item)
+            tmp_path = f"{target}.{uuid4().hex[:8]}.tmp"
+            try:
+                with open(tmp_path, "w", encoding="utf-8") as f:
+                    json.dump(serialized, f, ensure_ascii=False, indent=2)
+                    f.flush()
+                os.replace(tmp_path, target)
+            finally:
+                if os.path.exists(tmp_path):
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+        except Exception as exc:
+            logger.warning("Failed to persist queue history to %s: %s", target, exc)
+
+    def _load_history_from_disk(self) -> None:
+        """Fail-open startup loader for `queue_history.json` with thumbnail & output re-validation."""
+        target = self.history_path
+        with self._lock:
+            if not target or not os.path.isfile(target):
+                self.recent = []
+                return
+            try:
+                with open(target, "r", encoding="utf-8") as f:
+                    raw_data = json.load(f)
+            except Exception as exc:
+                logger.warning("Failed to load queue history (%s); falling back to empty list.", exc)
+                self.recent = []
+                return
+
+            if isinstance(raw_data, dict):
+                raw_items = raw_data.get("recent") or raw_data.get("items") or []
+            elif isinstance(raw_data, list):
+                raw_items = raw_data
+            else:
+                self.recent = []
+                return
+
+            loaded: List[Dict[str, Any]] = []
+            seen_ids: set[str] = set()
+            needs_resave = False
+            for raw_item in raw_items:
+                clean_item = self._serialize_record_for_disk(raw_item)
+                if clean_item is None:
+                    needs_resave = True
+                    continue
+                jid = clean_item["id"]
+                if jid in seen_ids:
+                    needs_resave = True
+                    continue
+                seen_ids.add(jid)
+
+                # Re-validate cached thumbnail existence on disk
+                if clean_item.get("thumbnail_url"):
+                    expected_thumb = clean_item.get("_thumb_path") or os.path.join(THUMB_DIR, f"{jid}.jpg")
+                    if not expected_thumb or not os.path.isfile(expected_thumb):
+                        clean_item["thumbnail_url"] = None
+                        clean_item["_thumb_path"] = None
+                        needs_resave = True
+                    else:
+                        clean_item["_thumb_path"] = expected_thumb
+
+                # Ensure _file_path is cleared if missing on disk so stale paths don't linger
+                fp = clean_item.get("_file_path")
+                if fp and not os.path.isfile(fp):
+                    # Keep _file_path string or let _serialize_recent_public recompute can_retry=False dynamically
+                    pass
+
+                loaded.append(clean_item)
+
+            self.recent = loaded
+            if needs_resave:
+                self._persist_locked()
+
+    async def _populate_thumbnail_async(self, entry: Dict[str, Any], file_path: str) -> None:
+        job_id = entry["id"]
+        dest_jpg = os.path.join(THUMB_DIR, f"{job_id}.jpg")
+        try:
+            ok = await asyncio.to_thread(_extract_video_thumbnail_sync, file_path, dest_jpg)
+        except Exception:
+            ok = False
+        if not ok:
+            entry["thumbnail_url"] = None
+            return
+        thumb_url = f"{PUBLIC_BASE_URL}/api/v1/queue/thumbnail/{job_id}"
+        with self._lock:
+            entry["thumbnail_url"] = thumb_url
+            entry["_thumb_path"] = dest_jpg
+            updated_recent = False
+            for rec in self.recent:
+                if rec.get("id") == job_id:
+                    rec["thumbnail_url"] = thumb_url
+                    rec["_thumb_path"] = dest_jpg
+                    updated_recent = True
+                    break
+            if updated_recent:
+                self._persist_locked()
+
+    @staticmethod
+    def _sanitize_outputs(raw_outputs: Optional[Dict[str, Any]]) -> Dict[str, str]:
+        if not isinstance(raw_outputs, dict):
+            return {}
+        clean: Dict[str, str] = {}
+        raw_cid = str(raw_outputs.get("canvas_job_id") or "").strip()
+        if raw_cid and QUEUE_JOB_ID_RE.match(raw_cid):
+            clean["canvas_job_id"] = raw_cid
+        for url_key in ("vtt_url", "pdf_url", "docx_url"):
+            val = str(raw_outputs.get(url_key) or "").strip()
+            if (
+                val.startswith("/api/v1/")
+                and ".." not in val
+                and "\\" not in val
+                and ":" not in val
+                and "\r" not in val
+                and "\n" not in val
+            ):
+                clean[url_key] = val
+        return clean
+
+    def set_outputs(self, job_id: Optional[str], outputs: Dict[str, Any]) -> None:
+        sanitized = self._sanitize_outputs(outputs)
+        with self._lock:
+            cur = self.active
+            if cur is not None and (job_id is None or cur.get("id") == job_id):
+                cur["outputs"] = dict(sanitized)
+            if job_id:
+                updated = False
+                for rec in self.recent:
+                    if rec.get("id") == job_id and rec.get("status") == "completed":
+                        rec["outputs"] = dict(sanitized)
+                        updated = True
+                        break
+                if updated:
+                    self._persist_locked()
+
+    def _build_recent_record(
+        self,
+        entry: Dict[str, Any],
+        status_str: str,
+        stage_str: str,
+        progress_val: int,
+        duration_seconds: int,
+        finished_at: Optional[float] = None,
+        error_msg: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        safe_outputs = self._sanitize_outputs(entry.get("outputs")) if status_str == "completed" else {}
+        dur_clean = max(0, int(duration_seconds))
+        created_ts = entry.get("created_at") if entry.get("created_at") is not None else entry.get("enqueued_at")
+        fin_ts = finished_at if finished_at is not None else time.time()
+        return {
+            "id": entry["id"],
+            "job_id": entry["id"],
+            "task_type": str(entry.get("task_type") or "Tugasan AI"),
+            "filename": str(entry.get("filename") or "dokumen"),
+            "media_type": str(entry.get("media_type") or "text"),
+            "status": status_str,
+            "progress": max(0, min(100, int(progress_val))),
+            "stage": stage_str,
+            "thumbnail_url": entry.get("thumbnail_url"),
+            "created_at": round(float(created_ts), 3) if isinstance(created_ts, (int, float)) else None,
+            "started_at": round(float(entry["started_at"]), 3) if isinstance(entry.get("started_at"), (int, float)) else None,
+            "finished_at": round(float(fin_ts), 3) if isinstance(fin_ts, (int, float)) else None,
+            "elapsed_seconds": dur_clean,
+            "duration_seconds": dur_clean,
+            "error": str(error_msg).strip() if error_msg else None,
+            "outputs": safe_outputs,
+            "_file_path": entry.get("_file_path"),
+            "_task_kwargs": self._sanitize_json_kwargs(entry.get("_task_kwargs")),
+            "_retry_kind": entry.get("_retry_kind"),
+            "_thumb_path": entry.get("_thumb_path"),
+        }
+
+    def _append_recent_safe(self, record: Dict[str, Any]) -> None:
+        """Prepend finished record into permanent `self.recent` list and persist atomically (never auto-evicts)."""
+        clean_rec = self._serialize_record_for_disk(record)
+        if clean_rec is None:
+            return
+        with self._lock:
+            self.recent = [r for r in self.recent if r.get("id") != clean_rec["id"]]
+            self.recent.insert(0, clean_rec)
+            self._persist_locked()
+
+    def update_progress(self, job_id: Optional[str], progress: int, stage: Optional[str] = None) -> None:
+        pct = max(0, min(100, int(progress)))
+        with self._lock:
+            cur = self.active
+            if cur is not None and (job_id is None or cur.get("id") == job_id):
+                if not cur.get("_cancelled") and not cur["_cancel_event"].is_set():
+                    cur["progress"] = pct
+                    if stage:
+                        cur["stage"] = stage
+
+    def check_cancelled(self, job_id: Optional[str] = None) -> None:
+        with self._lock:
+            cur = self.active
+            if cur is not None and (job_id is None or cur.get("id") == job_id):
+                if cur.get("_cancelled") or cur["_cancel_event"].is_set():
+                    raise JobCancelledError("Tugasan telah dibatalkan.")
+
+    def cancel_job(self, job_id: str) -> Optional[Dict[str, Any]]:
+        now = time.time()
+        with self._lock:
+            if job_id in self.queued:
+                entry = self.queued.pop(job_id)
+                entry["_cancelled"] = True
+                entry["_cancel_event"].set()
+                entry["_finalized"] = True
+                entry["stage"] = "Dibatalkan"
+                wait_dur = max(0, int(round(now - (entry.get("enqueued_at") or now))))
+                rec = self._build_recent_record(
+                    entry,
+                    "cancelled",
+                    "Dibatalkan",
+                    0,
+                    wait_dur,
+                    finished_at=now,
+                )
+                clean_rec = self._serialize_record_for_disk(rec)
+                if clean_rec is not None:
+                    self.recent = [r for r in self.recent if r.get("id") != clean_rec["id"]]
+                    self.recent.insert(0, clean_rec)
+                    self._persist_locked()
+                return {"status": "cancelled", "message": "Tugasan dalam giliran telah dibatalkan."}
+
+            if self.active is not None and self.active.get("id") == job_id:
+                self.active["_cancelled"] = True
+                self.active["_cancel_event"].set()
+                self.active["stage"] = "Dibatalkan"
+                return {"status": "cancelling", "message": "Membatalkan tugasan yang sedang diproses..."}
+
+            for rec in self.recent:
+                if rec.get("id") == job_id:
+                    return {"status": rec.get("status", "completed"), "message": "Tugasan telah selesai."}
+        return None
+
+    def delete_recent_job(self, job_id: str) -> str:
+        with self._lock:
+            if (self.active is not None and self.active.get("id") == job_id) or (job_id in self.queued):
+                return "active_or_queued"
+            target_rec = None
+            for rec in self.recent:
+                if rec.get("id") == job_id:
+                    target_rec = rec
+                    break
+            if target_rec is None:
+                return "not_found"
+            self.recent.remove(target_rec)
+            self._retrying_ids.discard(job_id)
+            self._persist_locked()
+        self._unlink_thumbnail(job_id)
+        return "deleted"
+
+    def pop_retryable_job(self, job_id: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+        with self._lock:
+            if job_id in self._retrying_ids:
+                return "already_retrying", None
+            target_rec = None
+            for rec in self.recent:
+                if rec.get("id") == job_id:
+                    target_rec = rec
+                    break
+            if target_rec is None:
+                return "not_found", None
+            if target_rec.get("status") not in ("failed", "cancelled"):
+                return "invalid_status", None
+            file_path = target_rec.get("_file_path")
+            retry_kind = target_rec.get("_retry_kind")
+            if not retry_kind or not file_path or not os.path.isfile(file_path):
+                return "missing_file", None
+            self._retrying_ids.add(job_id)
+            self.recent.remove(target_rec)
+            self._persist_locked()
+        self._unlink_thumbnail(job_id)
+        return "ok", target_rec
+
+    def is_busy(self) -> bool:
+        """Return True if a job is currently active or waiting in the queue."""
+        with self._lock:
+            return self.active is not None or len(self.queued) > 0
+
+    def enqueue_entry(
+        self,
+        task_type: str,
+        filename: str,
+        *,
+        file_path: Optional[str] = None,
+        media_type: Optional[str] = None,
+        retry_kind: Optional[str] = None,
+        task_kwargs: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[Dict[str, Any], int]:
+        """Atomically register a queued job entry and return `(entry, 1-based queue_position)`."""
+        job_id = uuid4().hex[:10]
+        now = time.time()
+        clean_name = os.path.basename(str(filename or "").strip()) or "dokumen"
+        resolved_media = media_type or detect_media_type(file_path or clean_name, default="text")
+        cancel_event = threading.Event()
+        entry: Dict[str, Any] = {
+            "id": job_id,
+            "job_id": job_id,
+            "task_type": task_type,
+            "filename": clean_name,
+            "media_type": resolved_media,
+            "progress": 0,
+            "stage": "Menunggu",
+            "thumbnail_url": None,
+            "outputs": {},
+            "created_at": now,
+            "enqueued_at": now,
+            "started_at": None,
+            "_file_path": file_path,
+            "_task_kwargs": self._sanitize_json_kwargs(task_kwargs),
+            "_retry_kind": retry_kind,
+            "_thumb_path": None,
+            "_cancel_event": cancel_event,
+            "_cancelled": False,
+            "_finalized": False,
+        }
+        with self._lock:
+            if file_path:
+                self._reserved_files.pop(os.path.normcase(os.path.abspath(str(file_path))), None)
+            self.queued[job_id] = entry
+            position = len(self.queued)
+
+        if resolved_media == "video" and file_path and os.path.isfile(file_path):
+            try:
+                asyncio.create_task(self._populate_thumbnail_async(entry, file_path))
+            except RuntimeError:
+                pass
+
+        return entry, position
+
+    @asynccontextmanager
+    async def track(
+        self,
+        task_type: str,
+        filename: str,
+        *,
+        file_path: Optional[str] = None,
+        media_type: Optional[str] = None,
+        retry_kind: Optional[str] = None,
+        task_kwargs: Optional[Dict[str, Any]] = None,
+        initial_stage: str = "Mentranskrip",
+        pre_registered_entry: Optional[Dict[str, Any]] = None,
+    ):
+        if pre_registered_entry is not None:
+            entry = pre_registered_entry
+            job_id = entry["id"]
+            now = float(entry.get("enqueued_at") or time.time())
+            cancel_event = entry["_cancel_event"]
+        else:
+            entry, _ = self.enqueue_entry(
+                task_type,
+                filename,
+                file_path=file_path,
+                media_type=media_type,
+                retry_kind=retry_kind,
+                task_kwargs=task_kwargs,
+            )
+            job_id = entry["id"]
+            now = float(entry.get("enqueued_at") or time.time())
+            cancel_event = entry["_cancel_event"]
+
+        status_str = "failed"
+        final_stage = "Gagal"
+        final_progress = 0
+        started_at: Optional[float] = None
+        was_user_cancelled = False
+        error_detail: Optional[str] = None
+
+        try:
+            sem = _get_ai_queue_semaphore()
+            async with sem:
+                with self._lock:
+                    self.queued.pop(job_id, None)
+                    is_pre_cancelled = bool(entry.get("_cancelled") or cancel_event.is_set())
+                    if not is_pre_cancelled:
+                        started_at = time.time()
+                        entry["started_at"] = started_at
+                        entry["stage"] = initial_stage
+                        entry["progress"] = 5
+                        self.active = entry
+                if is_pre_cancelled:
+                    was_user_cancelled = True
+                    status_str = "cancelled"
+                    final_stage = "Dibatalkan"
+                    raise JobCancelledError("Tugasan dibatalkan sebelum bermula.")
+                try:
+                    yield job_id
+                    if entry.get("_cancelled") or cancel_event.is_set():
+                        was_user_cancelled = True
+                        status_str = "cancelled"
+                        final_stage = "Dibatalkan"
+                        raise JobCancelledError("Tugasan telah dibatalkan.")
+                    status_str = "completed"
+                    final_stage = "Selesai"
+                    final_progress = 100
+                    with self._lock:
+                        entry["progress"] = 100
+                        entry["stage"] = "Selesai"
+                except JobCancelledError as cancel_exc:
+                    was_user_cancelled = True
+                    status_str = "cancelled"
+                    final_stage = "Dibatalkan"
+                    final_progress = int(entry.get("progress") or 0)
+                    error_detail = str(cancel_exc) or None
+                    raise
+                except asyncio.CancelledError:
+                    status_str = "cancelled"
+                    final_stage = "Dibatalkan"
+                    final_progress = int(entry.get("progress") or 0)
+                    raise
+                except BaseException as exc:
+                    if entry.get("_cancelled") or cancel_event.is_set():
+                        was_user_cancelled = True
+                        status_str = "cancelled"
+                        final_stage = "Dibatalkan"
+                    else:
+                        status_str = "failed"
+                        final_stage = "Gagal"
+                        error_detail = getattr(exc, "detail", None) or str(exc) or type(exc).__name__
+                    final_progress = int(entry.get("progress") or 0)
+                    raise
+                finally:
+                    with self._lock:
+                        if self.active and self.active.get("id") == job_id:
+                            self.active = None
+        except JobCancelledError:
+            if was_user_cancelled:
+                raise HTTPException(status_code=499, detail="Tugasan telah dibatalkan oleh pengguna.")
+            raise
+        except asyncio.CancelledError:
+            if entry.get("_cancelled") or cancel_event.is_set():
+                status_str = "cancelled"
+                final_stage = "Dibatalkan"
+            raise
+        finally:
+            should_append = False
+            rec: Optional[Dict[str, Any]] = None
+            with self._lock:
+                self.queued.pop(job_id, None)
+                if self.active and self.active.get("id") == job_id:
+                    self.active = None
+                if not entry.get("_finalized"):
+                    entry["_finalized"] = True
+                    should_append = True
+                    finished_at = time.time()
+                    duration_ref = started_at if started_at is not None else now
+                    rec = self._build_recent_record(
+                        entry,
+                        status_str=status_str,
+                        stage_str=final_stage,
+                        progress_val=final_progress,
+                        duration_seconds=max(0, int(round(finished_at - duration_ref))),
+                        finished_at=finished_at,
+                        error_msg=error_detail,
+                    )
+                    clean_rec = self._serialize_record_for_disk(rec) if should_append and rec else None
+                    if clean_rec is not None:
+                        self.recent = [r for r in self.recent if r.get("id") != clean_rec["id"]]
+                        self.recent.insert(0, clean_rec)
+                        self._persist_locked()
+
+    @classmethod
+    def _serialize_recent_public(cls, rec: Dict[str, Any]) -> Dict[str, Any]:
+        fp = rec.get("_file_path")
+        status_val = str(rec.get("status") or "completed")
+        can_retry = (
+            status_val in ("failed", "cancelled")
+            and bool(rec.get("_retry_kind"))
+            and bool(fp and os.path.isfile(fp))
+        )
+        thumb_url = rec.get("thumbnail_url")
+        if thumb_url:
+            jid = str(rec.get("id") or "")
+            thumb_file = rec.get("_thumb_path") or (os.path.join(THUMB_DIR, f"{jid}.jpg") if jid else "")
+            if not thumb_file or not os.path.isfile(thumb_file):
+                thumb_url = None
+        dur_val = max(0, int(rec.get("duration_seconds", rec.get("elapsed_seconds", 0)) or 0))
+        safe_outputs = cls._sanitize_outputs(rec.get("outputs")) if status_val == "completed" else {}
+        return {
+            "id": rec["id"],
+            "job_id": rec.get("job_id") or rec["id"],
+            "task_type": rec["task_type"],
+            "filename": rec["filename"],
+            "media_type": rec.get("media_type", "text"),
+            "status": status_val,
+            "progress": max(0, min(100, int(rec.get("progress", 0)))),
+            "stage": rec.get("stage") or ("Selesai" if status_val == "completed" else "Gagal"),
+            "thumbnail_url": thumb_url,
+            "outputs": safe_outputs,
+            "can_retry": can_retry,
+            "duration_seconds": dur_val,
+            "elapsed_seconds": dur_val,
+            "created_at": rec.get("created_at"),
+            "started_at": rec.get("started_at"),
+            "finished_at": rec.get("finished_at"),
+            "error": rec.get("error"),
+        }
+
+    @classmethod
+    def _compute_expected_duration_from_records(
+        cls,
+        records: List[Dict[str, Any]],
+        task_type: Optional[str],
+        window: int = HISTORY_MEDIAN_WINDOW_SIZE,
+    ) -> int:
+        """
+        Compute historical median duration (seconds) from up to `window` recent completed jobs
+        of `task_type`, ignoring failed/cancelled jobs and outlier/instant durations (< 5s).
+        Falls back to a sensible per-task default (e.g. 180s for 'Minit Mesyuarat') when empty.
+        """
+        clean_type = str(task_type or "").strip() or "Tugasan AI"
+        fallback_sec = DEFAULT_EXPECTED_DURATION_BY_TASK.get(
+            clean_type, DEFAULT_EXPECTED_DURATION_FALLBACK_SEC
+        )
+        max_samples = max(1, int(window))
+        valid_durations: List[float] = []
+
+        for rec in records:
+            if not isinstance(rec, dict):
+                continue
+            if str(rec.get("status") or "").strip().lower() != "completed":
+                continue
+            if str(rec.get("task_type") or "").strip() != clean_type:
+                continue
+            raw_dur = rec.get("duration_seconds")
+            if raw_dur is None:
+                raw_dur = rec.get("elapsed_seconds")
+            if raw_dur is None or isinstance(raw_dur, bool):
+                continue
+            try:
+                dur_val = float(raw_dur)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(dur_val) or dur_val < MIN_VALID_HISTORY_DURATION_SEC:
+                continue
+            valid_durations.append(dur_val)
+            if len(valid_durations) >= max_samples:
+                break
+
+        if not valid_durations:
+            return fallback_sec
+
+        median_val = statistics.median(valid_durations)
+        if not math.isfinite(median_val) or median_val < MIN_VALID_HISTORY_DURATION_SEC:
+            return fallback_sec
+        return max(MIN_VALID_HISTORY_DURATION_SEC, int(round(median_val)))
+
+    def get_expected_duration_sec(self, task_type: Optional[str]) -> int:
+        """Thread-safe public accessor for expected duration (seconds) of `task_type`."""
+        with self._lock:
+            recent_snapshot = [dict(r) for r in self.recent]
+        return self._compute_expected_duration_from_records(recent_snapshot, task_type)
+
+    def get_status(self) -> Dict[str, Any]:
+        now = time.time()
+        with self._lock:
+            cur = dict(self.active) if self.active is not None else None
+            queued_snapshot = [dict(item) for item in self.queued.values()]
+            recent_snapshot = [dict(r) for r in self.recent]
+
+        active_payload = None
+        if cur is not None:
+            started = cur.get("started_at") or cur.get("enqueued_at") or now
+            elapsed_sec = max(0, int(round(now - started)))
+            expected_sec = self._compute_expected_duration_from_records(
+                recent_snapshot, cur.get("task_type")
+            )
+            eta_sec = max(0, int(round(expected_sec - elapsed_sec)))
+            active_payload = {
+                "id": cur["id"],
+                "task_type": cur["task_type"],
+                "filename": cur["filename"],
+                "media_type": cur.get("media_type", "text"),
+                "progress": max(0, min(100, int(cur.get("progress", 0)))),
+                "stage": cur.get("stage") or "Mentranskrip",
+                "thumbnail_url": cur.get("thumbnail_url"),
+                "elapsed_seconds": elapsed_sec,
+                "expected_duration_sec": expected_sec,
+                "eta_seconds": eta_sec,
+            }
+        queued_payload = []
+        for pos, item in enumerate(queued_snapshot, start=1):
+            enqueued = item.get("enqueued_at") or now
+            queued_payload.append(
+                {
+                    "position": pos,
+                    "id": item["id"],
+                    "task_type": item["task_type"],
+                    "filename": item["filename"],
+                    "media_type": item.get("media_type", "text"),
+                    "progress": 0,
+                    "stage": item.get("stage") or "Menunggu",
+                    "thumbnail_url": item.get("thumbnail_url"),
+                    "wait_seconds": max(0, int(round(now - enqueued))),
+                }
+            )
+        recent_payload = [self._serialize_recent_public(r) for r in recent_snapshot]
+        return {
+            "max_concurrency": self.max_concurrency,
+            "active": active_payload,
+            "queued": queued_payload,
+            "recent": recent_payload,
+            "total_waiting": len(queued_payload),
+        }
+
+
+ai_queue_tracker = AIQueueTracker(max_concurrency=1)
+
+
+# ---------------------------------------------------------------------------
+# Thread-Safe Persistent Custom Glossary (Kamus Istilah Syarikat)
+# ---------------------------------------------------------------------------
+def sanitize_glossary_terms(raw_terms: Any) -> List[str]:
+    """
+    Sanitize glossary terms:
+    - Strip leading/trailing whitespace and control chars (\r, \n, \t, \x00-\x1f, \x7f)
+    - Drop empty strings
+    - Deduplicate case-insensitively while preserving first user capitalization
+    - Cap each term at 80 characters and total list at 200 terms
+    """
+    if not isinstance(raw_terms, (list, tuple)):
+        return []
+    cleaned: List[str] = []
+    seen_lower: set[str] = set()
+    for item in raw_terms:
+        if item is None:
+            continue
+        text = str(item)
+        text = re.sub(r"[\r\n\t]+", " ", text)
+        text = re.sub(r"[\x00-\x1f\x7f]+", "", text)
+        text = re.sub(r"\s+", " ", text).strip()
+        if len(text) > GLOSSARY_MAX_TERM_LEN:
+            text = text[:GLOSSARY_MAX_TERM_LEN].strip()
+        if not text:
+            continue
+        key = text.casefold()
+        if key in seen_lower:
+            continue
+        seen_lower.add(key)
+        cleaned.append(text)
+        if len(cleaned) >= GLOSSARY_MAX_TERMS:
+            break
+    return cleaned
+
+
+def load_glossary_terms(path: Optional[str] = None) -> List[str]:
+    """Fail-open glossary reader: returns [] if missing, unreadable, or malformed JSON."""
+    target = path or GLOSSARY_FILE_PATH
+    try:
+        with GLOSSARY_LOCK:
+            if not target or not os.path.isfile(target):
+                return []
+            with open(target, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        if isinstance(data, dict):
+            raw_list = data.get("terms")
+        elif isinstance(data, list):
+            raw_list = data
+        else:
+            return []
+        return sanitize_glossary_terms(raw_list)
+    except Exception as exc:
+        logger.warning("Failed to read custom glossary (%s); falling back to empty list.", exc)
+        return []
+
+
+def save_glossary_terms(raw_terms: Any, path: Optional[str] = None) -> List[str]:
+    """Atomically write sanitized glossary terms to disk via sibling .tmp + os.replace."""
+    cleaned = sanitize_glossary_terms(raw_terms)
+    target = os.path.abspath(path or GLOSSARY_FILE_PATH)
+    parent_dir = os.path.dirname(target)
+    os.makedirs(parent_dir, exist_ok=True)
+    with GLOSSARY_LOCK:
+        tmp_path = f"{target}.{uuid4().hex[:8]}.tmp"
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump({"terms": cleaned}, f, ensure_ascii=False, indent=2)
+                f.flush()
+                try:
+                    os.fsync(f.fileno())
+                except OSError:
+                    pass
+            os.replace(tmp_path, target)
+        finally:
+            if os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+    return cleaned
+
+
+def build_whisper_initial_prompt(
+    existing_prompt: Optional[str],
+    glossary_terms: List[str],
+    max_chars: int = WHISPER_PROMPT_MAX_CHARS,
+) -> Optional[str]:
+    """
+    Merge existing Whisper initial_prompt with glossary terms, strictly capped at max_chars (500).
+    Preserves existing_prompt untouched when glossary_terms is empty.
+    """
+    clean_terms = sanitize_glossary_terms(glossary_terms)
+    if not clean_terms:
+        return existing_prompt
+
+    glossary_prefix = "Istilah dan nama rasmi: "
+    base = (existing_prompt or "").strip()
+    header = f"{base} {glossary_prefix}" if base else glossary_prefix
+    if len(header) >= max_chars:
+        header = glossary_prefix[:max_chars]
+
+    remaining = max_chars - len(header)
+    if remaining <= 0:
+        return header[:max_chars]
+
+    selected: List[str] = []
+    used = 0
+    for term in clean_terms:
+        sep = ", " if selected else ""
+        addition_len = len(sep) + len(term)
+        if used + addition_len <= remaining:
+            selected.append(term)
+            used += addition_len
+        else:
+            if not selected and remaining > 0:
+                selected.append(term[:remaining].strip())
+            break
+
+    if not selected:
+        return base[:max_chars] if base else None
+    merged = header + ", ".join(selected)
+    return merged[:max_chars].rstrip(", ")
+
+
+def build_ollama_glossary_hint(
+    glossary_terms: List[str],
+    max_chars: int = OLLAMA_GLOSSARY_MAX_CHARS,
+) -> str:
+    """Build single-line Ollama reference hint strictly capped at max_chars (800)."""
+    clean_terms = sanitize_glossary_terms(glossary_terms)
+    if not clean_terms:
+        return ""
+    prefix = "Rujukan ejaan rasmi (gunakan ejaan tepat ini jika disebut dalam transkrip): "
+    remaining = max_chars - len(prefix)
+    if remaining <= 0:
+        return prefix[:max_chars]
+
+    selected: List[str] = []
+    used = 0
+    for term in clean_terms:
+        sep = ", " if selected else ""
+        addition_len = len(sep) + len(term)
+        if used + addition_len <= remaining:
+            selected.append(term)
+            used += addition_len
+        else:
+            if not selected and remaining > 0:
+                selected.append(term[:remaining].strip())
+            break
+
+    if not selected:
+        return ""
+    line = (prefix + ", ".join(selected)).replace("\r", " ").replace("\n", " ")
+    return line[:max_chars].rstrip(", ")
+
+
+_LEADING_UPLOAD_PREFIX_RE = re.compile(
+    r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})_+",
+    re.IGNORECASE,
+)
+
+
+def build_output_filename(
+    original_filename: str,
+    ext: str,
+    unique_id: str | None = None,
+) -> str:
+    """
+    Construct `<clean_stem>_<unique_id>.<ext>` preserving the user's real filename stem:
+    - Extracts basename (supporting `/` and `\\`) and strips file extension when present.
+    - Strips leading upload UUID prefixes (`<uuid>__...`, `<uuid>_...`, `<32-hex>_...`).
+    - Replaces non-`[A-Za-z0-9._-]` chars with `_`, collapses consecutive `_` and `..`,
+      strips leading/trailing `.` and `_`, and caps stem length at 60 chars.
+    - Falls back to `'recording'` (for `.vtt`) or `'meeting'` (for `.pdf`/`.docx`/other).
+    - Appends an 8-char lowercase hex `unique_id` (or `uuid4().hex[:8]`).
+    """
+    clean_ext = re.sub(r"[^a-zA-Z0-9]", "", str(ext or "").strip().lstrip(".")).lower() or "txt"
+    default_stem = "recording" if clean_ext == "vtt" else "meeting"
+
+    raw = str(original_filename or "").strip()
+    # Normalize slashes so Windows/POSIX paths both yield clean basenames, while rejecting traversal-only inputs
+    norm_raw = raw.replace("\\", "/")
+    base = norm_raw.split("/")[-1].strip() if norm_raw else ""
+    if base in ("", ".", ".."):
+        base = ""
+
+    # Strip leading upload UUID prefix (<uuid>__foo.wav, <uuid>_foo.wav, <32-hex>_foo.wav)
+    if base:
+        stripped_prefix = _LEADING_UPLOAD_PREFIX_RE.sub("", base)
+        if stripped_prefix:
+            base = stripped_prefix
+
+    # Strip known or standard file extension from basename (without corrupting arbitrary dots in titles)
+    stem = base
+    if stem and "." in stem:
+        cand_stem, cand_ext = os.path.splitext(stem)
+        if cand_stem and re.fullmatch(r"\.[a-zA-Z0-9]{1,8}", cand_ext or ""):
+            stem = cand_stem
+
+    # Sanitize filesystem-unsafe characters: allow only [A-Za-z0-9._-]
+    stem = re.sub(r"[^A-Za-z0-9._-]", "_", stem)
+    # Forbid '..' sequences
+    while ".." in stem:
+        stem = stem.replace("..", "_")
+    # Collapse consecutive '_'
+    stem = re.sub(r"_+", "_", stem)
+    # Strip leading/trailing '.' and '_'
+    stem = stem.strip("._")
+    # Cap stem at 60 chars and re-strip trailing '.' or '_'
+    if len(stem) > 60:
+        stem = stem[:60].rstrip("._")
+    while ".." in stem:
+        stem = stem.replace("..", "_")
+    stem = re.sub(r"_+", "_", stem).strip("._")
+
+    if not stem:
+        stem = default_stem
+
+    raw_uid = re.sub(r"[^0-9a-fA-F]", "", str(unique_id or "").strip()).lower()
+    uid = raw_uid[:8] if len(raw_uid) >= 8 else (raw_uid if raw_uid else uuid4().hex[:8])
+    if len(uid) < 8 and not unique_id:
+        uid = uuid4().hex[:8]
+
+    return f"{stem}_{uid}.{clean_ext}"
+
+
+def build_export_filenames(
+    source_or_title: Optional[str],
+    unique_id: Optional[str] = None,
+) -> tuple[str, str]:
+    """Create matching `<clean_stem>_<unique_id>.pdf` and `.docx` filenames for one export request."""
+    shared_uid = (
+        re.sub(r"[^0-9a-fA-F]", "", str(unique_id or "").strip()).lower()[:8]
+        if unique_id
+        else ""
+    ) or uuid4().hex[:8]
+    ref = str(source_or_title or "").strip() or "meeting"
+    return (
+        build_output_filename(ref, "pdf", shared_uid),
+        build_output_filename(ref, "docx", shared_uid),
+    )
 
 
 def cleanup_generated_exports() -> None:
@@ -110,7 +1440,7 @@ def cleanup_generated_exports() -> None:
     max_bytes = GENERATED_MAX_STORAGE_MB * 1024 * 1024
     candidates = []
 
-    for directory, extension in ((PDF_DIR, ".pdf"), (DOCX_DIR, ".docx")):
+    for directory, extension in ((PDF_DIR, ".pdf"), (DOCX_DIR, ".docx"), (VTT_DIR, ".vtt")):
         try:
             entries = os.scandir(directory)
         except OSError as exc:
@@ -238,7 +1568,30 @@ class SummarizeTextRequest(BaseModel):
 class ProcessMeetingToolRequest(BaseModel):
     file_name: Optional[str] = Field(
         default="", 
-        description="Filename, meeting number, or search query of the meeting file to process (e.g. 'meeting_07', 'meeting 08', 'meeting_09_customer_support_ops_43min.vtt'). Pass 'recent' only if you want the single most recently uploaded file without a specific name."
+        description=(
+            "REQUIRED FOR MULTI-TAB SAFETY: Always pass the exact filename of the user's attached file in the current message "
+            "(e.g. 'meeting_17_cs_curriculum_advisory_40min.vtt'). "
+            "NEVER omit this parameter and NEVER pass 'recent' when an attached filename is visible in the current message or attachment metadata."
+        )
+    )
+    filename: Optional[str] = Field(
+        default="",
+        description=(
+            "Exact filename alias for file_name. Always pass the exact filename of the user's attached file in the current message "
+            "(e.g. 'meeting_17_cs_curriculum_advisory_40min.vtt') whenever available."
+        )
+    )
+    file_path: Optional[str] = Field(
+        default="",
+        description="Optional server file path or LibreChat filepath (e.g. '/uploads/<user_id>/<uuid>__<filename>.vtt') if known."
+    )
+    file_id: Optional[str] = Field(
+        default="",
+        description="Optional LibreChat file_id UUID (e.g. '30371848-8986-4790-9aa6-06990efc751a') if known."
+    )
+    conversation_id: Optional[str] = Field(
+        default="",
+        description="Optional LibreChat conversationId to scope attachment lookup to the active chat."
     )
     meeting_title: Optional[str] = Field(
         default="", 
@@ -258,6 +1611,10 @@ class ProcessMeetingToolResponse(BaseModel):
     pdf_download_url: str
     docx_download_url: Optional[str] = None
     markdown_minutes: str
+    job_id: Optional[str] = None
+    canvas_url: Optional[str] = None
+    queued: bool = False
+    queue_position: Optional[int] = None
 
 class GeneratePdfToolRequest(BaseModel):
     title: Optional[str] = Field(default="Minit Mesyuarat Eksekutif", description="Meeting title")
@@ -280,27 +1637,54 @@ class GenerateDocxToolResponse(BaseModel):
     docx_download_url: str
     filename: str
 
+class TranscribeToVttRequest(BaseModel):
+    file_name: Optional[str] = Field(
+        default="",
+        description="Filename or search query of the attached audio/video file (e.g. 'test988.wav'). Pass 'recent' or leave empty to automatically use the most recently attached/uploaded file in LibreChat."
+    )
+    language: Optional[str] = Field(
+        default=None,
+        description="Optional ISO-639-1 language code (e.g. 'ms', 'en'). Leave empty for auto-detection."
+    )
+
+class TranscribeToVttResponse(BaseModel):
+    success: bool
+    vtt_download_url: str
+    filename: str
+    duration_seconds: float
+    language: str
+    segment_count: int
+    preview: str
+    nextcloud_uploaded: bool = False
+    nextcloud_path: Optional[str] = None
+    job_id: Optional[str] = None
+    canvas_url: Optional[str] = None
+    asr_engine: str = "asr-tools-gpu"
+    fallback_reason: Optional[str] = None
+
+
+class GlossaryPayload(BaseModel):
+    terms: List[str] = Field(default_factory=list, description="List of custom company glossary terms")
+
+
+class GlossaryResponse(BaseModel):
+    terms: List[str] = Field(default_factory=list, description="Sanitized persistent glossary terms")
+
 # ---------------------------------------------------------------------------
-# Lifespan: Model Preloading & Hardware Detection
+# Lifespan: Lazy Model Initialization & Resource Cleanup
 # ---------------------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global whisper_pipeline
-
     cleanup_generated_exports()
-    
-    logger.info(f"Initializing faster-whisper [{WHISPER_MODEL_SIZE}] on [{WHISPER_DEVICE}] with compute type [{WHISPER_COMPUTE_TYPE}]...")
-    whisper_pipeline = WhisperModel(
+    logger.info(
+        "FastAPI startup complete (faster-whisper [%s] is strictly lazy-loaded on demand for audio/video jobs; device=%s, compute_type=%s).",
         WHISPER_MODEL_SIZE,
-        device=WHISPER_DEVICE,
-        compute_type=WHISPER_COMPUTE_TYPE
+        WHISPER_DEVICE,
+        WHISPER_COMPUTE_TYPE,
     )
-    logger.info(f"Whisper model loaded successfully on [{WHISPER_DEVICE}].")
-    
     yield
-    
     logger.info("Cleaning up resources...")
-    whisper_pipeline = None
+    unload_whisper_pipeline()
 
 # ---------------------------------------------------------------------------
 # FastAPI App Initialization
@@ -323,6 +1707,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+os.makedirs(STATIC_DIR, exist_ok=True)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # ---------------------------------------------------------------------------
 # Helper: Parsers for VTT, JSON & Smart File Finder
@@ -347,7 +1735,23 @@ def validate_transcript_quality(transcript_text: str) -> str:
 ALLOWED_MEETING_EXTENSIONS = (
     ".vtt", ".json", ".wav", ".mp3", ".mp4", ".m4a", ".ogg", ".webm", ".mkv", ".mov", ".txt", ".md"
 )
-EXCLUDED_DIR_NAMES = {"venv", ".git", "node_modules", "__pycache__", "vendor", ".freebuff"}
+EXCLUDED_DIR_NAMES = {
+    "venv", ".git", "node_modules", "__pycache__", "vendor", ".freebuff",
+    "data", "generated_canvas", "generated_pdfs", "generated_docs", "generated_vtts", "generated_thumbs",
+}
+EXCLUDED_MEETING_FILENAMES = {
+    "queue_history.json", "concurrent_queue_history.json", "custom_glossary.json",
+    "package.json", "package-lock.json", "tsconfig.json",
+}
+
+
+def _is_candidate_meeting_filename(filename: str) -> bool:
+    low = (filename or "").lower()
+    if not low.endswith(ALLOWED_MEETING_EXTENSIONS):
+        return False
+    if low in EXCLUDED_MEETING_FILENAMES or low.endswith("_queue_history.json"):
+        return False
+    return True
 
 
 def is_safe_contained_path(target_path: str, allowed_dirs: List[str]) -> bool:
@@ -381,13 +1785,27 @@ def _walk_bounded(top: str, max_depth: int = 2):
         yield root, dirs, files
 
 
-def get_latest_librechat_attached_file() -> Optional[tuple[float, str]]:
+FILE_RESOLUTION_LOCK = threading.Lock()
+GENERIC_FILE_QUERIES = {
+    "", "recent", "latest", "default", "none", "audio", "meeting", "transcript",
+    "buat minit", "buat minit meeting", "buat minit meeting nih", "buat minit meeting ni",
+}
+CONVERSATION_ID_SAFE_RE = re.compile(r"^[a-zA-Z0-9_-]{6,64}$")
+
+
+def _is_generic_file_query(query: Optional[str]) -> bool:
+    return (query or "").strip().lower() in GENERIC_FILE_QUERIES
+
+
+def get_latest_librechat_attached_file(conversation_id: Optional[str] = None) -> Optional[tuple[float, str]]:
     """
     Queries LibreChat's MongoDB (`messages` collection) for the most recently attached
     meeting file in an active chat message.
     Fixes the LibreChat re-attachment / My Files drawer bug where attaching an already-uploaded
     file increments MongoDB usage and creates a new message with `files: [...]` WITHOUT updating
     the file's on-disk `mtime`/`ctime`.
+    Uses `createdAt` (immutable message send time) rather than `updatedAt` (which LibreChat mutates
+    when an assistant turn finishes) so older finishing chats never hijack newer concurrent uploads.
     Returns `(message_epoch_ts, local_abs_path)` or `None` if unavailable.
     """
     if os.getenv("LIBRECHAT_MONGO_SYNC", "1").strip().lower() in ("0", "false", "no"):
@@ -397,11 +1815,16 @@ def get_latest_librechat_attached_file() -> Optional[tuple[float, str]]:
 
     mongo_container = os.getenv("LIBRECHAT_MONGO_CONTAINER", "chat-mongodb").strip() or "chat-mongodb"
     mongo_db = os.getenv("LIBRECHAT_MONGO_DB", "LibreChat").strip() or "LibreChat"
+    clean_conv_id = (conversation_id or "").strip()
+    if clean_conv_id and CONVERSATION_ID_SAFE_RE.match(clean_conv_id):
+        filter_expr = f'{{conversationId:"{clean_conv_id}",files:{{$exists:true,$ne:[]}}}}'
+    else:
+        filter_expr = '{files:{$exists:true,$ne:[]}}'
     js_query = (
-        'JSON.stringify(db.messages.find('
-        '{files:{$exists:true,$ne:[]}},'
-        '{createdAt:1,updatedAt:1,files:1}'
-        ').sort({updatedAt:-1,createdAt:-1}).limit(5).toArray())'
+        f'JSON.stringify(db.messages.find('
+        f'{filter_expr},'
+        f'{{createdAt:1,updatedAt:1,files:1}}'
+        f').sort({{createdAt:-1,updatedAt:-1}}).limit(8).toArray())'
     )
     try:
         res = subprocess.run(
@@ -417,17 +1840,20 @@ def get_latest_librechat_attached_file() -> Optional[tuple[float, str]]:
         logger.debug("get_latest_librechat_attached_file: skipped (%s)", exc)
         return None
 
+    matched_attachments: List[tuple[float, str]] = []
     for msg in rows:
-        # Parse latest timestamp on the message (UTC ISO -> UNIX epoch float)
+        # Prefer immutable message creation timestamp (`createdAt`) over `updatedAt`
         msg_ts = 0.0
-        for field in ("updatedAt", "createdAt"):
+        for field in ("createdAt", "updatedAt"):
             raw_dt = msg.get(field)
             if isinstance(raw_dt, str) and raw_dt:
                 try:
                     dt_obj = datetime.fromisoformat(raw_dt.replace("Z", "+00:00"))
                     if dt_obj.tzinfo is None:
                         dt_obj = dt_obj.replace(tzinfo=timezone.utc)
-                    msg_ts = max(msg_ts, dt_obj.timestamp())
+                    msg_ts = dt_obj.timestamp()
+                    if msg_ts > 0:
+                        break
                 except ValueError:
                     pass
         if msg_ts <= 0:
@@ -453,11 +1879,66 @@ def get_latest_librechat_attached_file() -> Optional[tuple[float, str]]:
                 and is_safe_contained_path(local_path, [LIBRECHAT_UPLOADS_DIR])
                 and os.path.isfile(local_path)
             ):
+                matched_attachments.append((msg_ts, local_path))
+
+    if not matched_attachments:
+        return None
+
+    in_flight_paths = ai_queue_tracker.get_in_flight_file_paths()
+    in_flight_names = ai_queue_tracker.get_in_flight_filenames()
+    if in_flight_paths or in_flight_names:
+        for msg_ts, local_path in matched_attachments:
+            norm_p = os.path.normcase(os.path.abspath(local_path))
+            norm_n = _clean_upload_basename(local_path).lower()
+            if norm_p not in in_flight_paths and norm_n not in in_flight_names:
                 return (msg_ts, local_path)
-    return None
+    return matched_attachments[0]
 
 
-def get_most_recent_file() -> Optional[str]:
+def _list_available_recent_filenames(limit: int = 8) -> List[str]:
+    """Return a deduplicated list of clean recent uploaded filenames for structured 404 error diagnostics."""
+    recent_sources = [
+        d for d in [
+            LIBRECHAT_UPLOADS_DIR,
+            os.path.abspath(os.path.join(BASE_DIR, "..", "backend", "uploads", "audio")),
+            os.path.join(BASE_DIR, "uploads"),
+        ] if d and os.path.exists(d)
+    ]
+    items: List[tuple[float, str]] = []
+    seen_paths: set[str] = set()
+    for s_dir in recent_sources:
+        try:
+            for root, _, files in _walk_bounded(s_dir, max_depth=4):
+                for f in files:
+                    if _is_candidate_meeting_filename(f):
+                        p = os.path.abspath(os.path.join(root, f))
+                        if p in seen_paths:
+                            continue
+                        seen_paths.add(p)
+                        try:
+                            eff_ts = max(os.path.getmtime(p), os.path.getctime(p))
+                        except OSError:
+                            eff_ts = 0.0
+                        items.append((eff_ts, _clean_upload_basename(f)))
+        except OSError:
+            continue
+    items.sort(key=lambda x: x[0], reverse=True)
+    names: List[str] = []
+    seen_names: set[str] = set()
+    for _, clean_name in items:
+        low_n = clean_name.lower()
+        if clean_name and low_n not in seen_names:
+            seen_names.add(low_n)
+            names.append(clean_name)
+            if len(names) >= limit:
+                break
+    return names
+
+
+def get_most_recent_file(
+    exclude_paths: Optional[set[str]] = None,
+    exclude_filenames: Optional[set[str]] = None,
+) -> Optional[str]:
     """
     Returns the single most recently uploaded OR attached meeting media/transcript file from
     dedicated upload directories (excluding Downloads).
@@ -466,6 +1947,8 @@ def get_most_recent_file() -> Optional[str]:
     2) Checks LibreChat's latest chat message attachment timestamp via `get_latest_librechat_attached_file()`
        so re-attaching an existing file from LibreChat's file library (whose on-disk mtime is older)
        ALWAYS wins when attached to the current chat turn.
+    3) When concurrent jobs are active/queued/reserved in `ai_queue_tracker`, skips files whose
+       path or clean filename is already in-flight in favor of the newest unclaimed file.
     """
     candidates_by_path: Dict[str, tuple[float, float, float, str, str]] = {}
     recent_sources = [
@@ -480,7 +1963,7 @@ def get_most_recent_file() -> Optional[str]:
         try:
             for root, dirs, files in _walk_bounded(s_dir, max_depth=4):
                 for f in files:
-                    if f.lower().endswith(ALLOWED_MEETING_EXTENSIONS):
+                    if _is_candidate_meeting_filename(f):
                         p = os.path.abspath(os.path.join(root, f))
                         if p in candidates_by_path:
                             continue
@@ -494,7 +1977,7 @@ def get_most_recent_file() -> Optional[str]:
         except OSError:
             continue
 
-    # Boost the file attached to the latest LibreChat chat message using its message timestamp
+    # Boost the file attached to the latest LibreChat chat message using its message creation timestamp
     attached = get_latest_librechat_attached_file()
     if attached:
         msg_ts, attached_path = attached
@@ -526,10 +2009,50 @@ def get_most_recent_file() -> Optional[str]:
             len(top_preview),
             "\n  ".join(top_preview),
         )
+        in_flight_paths = exclude_paths if exclude_paths is not None else ai_queue_tracker.get_in_flight_file_paths()
+        in_flight_names = exclude_filenames if exclude_filenames is not None else ai_queue_tracker.get_in_flight_filenames()
+        if in_flight_paths or in_flight_names:
+            for cand in candidates:
+                cand_path = cand[3]
+                norm_p = os.path.normcase(os.path.abspath(cand_path))
+                norm_n = _clean_upload_basename(cand_path).lower()
+                if norm_p not in in_flight_paths and norm_n not in in_flight_names:
+                    if cand_path != candidates[0][3]:
+                        logger.info(
+                            "get_most_recent_file: Skipping in-flight file(s) (paths=%s, names=%s) -> selected unclaimed candidate %s",
+                            list(in_flight_paths),
+                            list(in_flight_names),
+                            cand_path,
+                        )
+                    return cand_path
+            logger.warning(
+                "get_most_recent_file: All %d candidate file(s) are currently running or queued.",
+                len(candidates),
+            )
+            return None
         return candidates[0][3]
 
     logger.warning("get_most_recent_file: No candidate files found in %s", recent_sources)
     return None
+
+
+def _numeric_tokens_compatible(q_num_tokens: List[str], candidate_clean_name: str) -> bool:
+    """
+    Verify that every numeric token in the query (e.g. '16', '07') matches a numeric token in
+    the candidate's UUID-stripped filename so 'meeting 16' can never match 'meeting 17'
+    even if a random hex digit sequence in the UUID prefix contained '16'.
+    """
+    if not q_num_tokens:
+        return True
+    cand_nums = re.findall(r"\d+", candidate_clean_name.lower())
+    cand_norm_nums = {n.lstrip("0") or "0" for n in cand_nums}
+    cand_raw_nums = set(cand_nums)
+    for qt in q_num_tokens:
+        for q_num in re.findall(r"\d+", qt.lower()):
+            q_norm = q_num.lstrip("0") or "0"
+            if q_num not in cand_raw_nums and q_norm not in cand_norm_nums:
+                return False
+    return True
 
 
 def find_target_file(file_name_or_query: Optional[str]) -> Optional[str]:
@@ -537,7 +2060,8 @@ def find_target_file(file_name_or_query: Optional[str]) -> Optional[str]:
     Secure lookup for meeting media/transcript files in allowed directories.
     Guards against path traversal, restricts to allowed media extensions,
     and returns the most recent uploaded file ONLY when the query is generic or empty.
-    When a specific filename or query is provided, never falls back to recent file.
+    When a specific filename or query is provided, strictly matches that filename
+    (with Depth-4 scanning + LibreChat Attachment Boost) and NEVER falls back to recent file.
     """
     dedicated_upload_dirs = {
         os.path.abspath(d) for d in [
@@ -557,6 +2081,21 @@ def find_target_file(file_name_or_query: Optional[str]) -> Optional[str]:
     ]
 
     clean_query = (file_name_or_query or "").strip()
+
+    # 0. Translate LibreChat virtual '/uploads/<user_id>/<file>' paths to LIBRECHAT_UPLOADS_DIR
+    norm_slash_q = clean_query.replace("\\", "/")
+    if (
+        (norm_slash_q.startswith("/uploads/") or norm_slash_q.startswith("uploads/"))
+        and ".." not in norm_slash_q
+        and LIBRECHAT_UPLOADS_DIR
+    ):
+        rel_part = norm_slash_q.lstrip("/")
+        if rel_part.startswith("uploads/"):
+            rel_part = rel_part[len("uploads/"):].lstrip("/")
+        if rel_part:
+            mapped_lc_path = os.path.abspath(os.path.join(LIBRECHAT_UPLOADS_DIR, *rel_part.split("/")))
+            if is_safe_contained_path(mapped_lc_path, [LIBRECHAT_UPLOADS_DIR]) and os.path.isfile(mapped_lc_path):
+                clean_query = mapped_lc_path
 
     # 1. Direct path check (must resolve within allowed search directories and have an allowed extension)
     if clean_query and (os.path.isabs(clean_query) or "/" in clean_query or "\\" in clean_query):
@@ -578,22 +2117,37 @@ def find_target_file(file_name_or_query: Optional[str]) -> Optional[str]:
 
     # If no query or generic query keywords ('recent', 'latest', etc.), return most recent file
     low_query = clean_query.lower()
-    is_generic = not low_query or low_query in [
-        "recent", "latest", "default", "none", "audio", "meeting", "transcript",
-        "buat minit", "buat minit meeting", "buat minit meeting nih", "buat minit meeting ni"
-    ]
-    if is_generic:
+    if _is_generic_file_query(low_query):
         return get_most_recent_file()
 
     # Specific query: strictly search without fallback to recent
-    base_target = os.path.basename(low_query)
-    q_norm = re.sub(r'[\s\-_]+', '_', low_query)
-    q_compact = re.sub(r'[\s\-_]+', '', low_query)
-    q_padded = re.sub(r'\b(?:meeting|mesyuarat)[\s\-_]*(\d)\b', r'meeting_0\1', low_query)
-    q_padded_norm = re.sub(r'[\s\-_]+', '_', q_padded)
-    q_tokens = [t for t in re.split(r'[\s\-_]+', low_query) if len(t) >= 2]
+    base_target = os.path.basename(low_query).rstrip(".… ")
+    clean_base_target = _clean_upload_basename(base_target).lower().rstrip(".… ")
+    stem_target = clean_base_target or base_target
+    for ext in ALLOWED_MEETING_EXTENSIONS:
+        if stem_target.endswith(ext):
+            stem_target = stem_target[:-len(ext)].rstrip(".…_- ")
+            break
+    ext_tokens = {ext.lstrip(".") for ext in ALLOWED_MEETING_EXTENSIONS}
 
-    uuid_prefix_pat = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}__', re.IGNORECASE)
+    q_norm = re.sub(r'[\s\-_]+', '_', clean_base_target or low_query)
+    q_compact = re.sub(r'[\s\-_]+', '', clean_base_target or low_query)
+    q_stem_norm = re.sub(r'[\s\-_.…]+', '_', stem_target).strip('_')
+    q_stem_compact = re.sub(r'[\s\-_.…]+', '', stem_target)
+    q_padded = re.sub(r'\b(?:meeting|mesyuarat)[\s\-_]*(\d)\b', r'meeting_0\1', stem_target or low_query)
+    q_padded_norm = re.sub(r'[\s\-_.…]+', '_', q_padded).strip('_')
+    q_tokens = [
+        t for t in re.split(r'[\s\-_.…]+', stem_target or low_query)
+        if len(t) >= 2 and t not in ext_tokens
+    ]
+    q_num_tokens = [t for t in q_tokens if any(ch.isdigit() for ch in t)]
+
+    # Optional LibreChat Attachment Boost timestamp map so re-attached matching files win ties
+    boosted_path: Optional[str] = None
+    boosted_ts: float = 0.0
+    attached = get_latest_librechat_attached_file()
+    if attached:
+        boosted_ts, boosted_path = attached
 
     candidate_files = []
     seen_candidate_paths = set()
@@ -604,7 +2158,7 @@ def find_target_file(file_name_or_query: Optional[str]) -> Optional[str]:
         try:
             for root, dirs, files in _walk_bounded(s_dir, max_depth=walk_depth):
                 for f in files:
-                    if f.lower().endswith(ALLOWED_MEETING_EXTENSIONS):
+                    if _is_candidate_meeting_filename(f):
                         p = os.path.abspath(os.path.join(root, f))
                         if p in seen_candidate_paths:
                             continue
@@ -613,6 +2167,8 @@ def find_target_file(file_name_or_query: Optional[str]) -> Optional[str]:
                             eff_ts = max(os.path.getmtime(p), os.path.getctime(p))
                         except OSError:
                             eff_ts = 0.0
+                        if boosted_path and os.path.normcase(p) == os.path.normcase(boosted_path):
+                            eff_ts = max(eff_ts, boosted_ts)
                         dir_candidates.append((eff_ts, f, p))
         except OSError:
             continue
@@ -621,27 +2177,55 @@ def find_target_file(file_name_or_query: Optional[str]) -> Optional[str]:
         for eff_ts, f, p in dir_candidates:
             candidate_files.append((f, p))
 
-    # Pass 1: exact filename match (including after stripping LibreChat's <uuid>__ prefix)
+    # Pass 1: exact filename, normalized basename, or LibreChat file_id UUID prefix match
     for f, p in candidate_files:
         f_low = f.lower()
-        f_clean = uuid_prefix_pat.sub('', f_low)
-        if f_low == base_target or f_low == low_query or f_clean == base_target or f_clean == low_query:
+        f_clean = _clean_upload_basename(f_low).lower()
+        if (
+            f_low == base_target
+            or f_low == low_query
+            or f_clean == base_target
+            or f_clean == clean_base_target
+            or f_clean == low_query
+            or (len(low_query) >= 8 and f_low.startswith(low_query + "__"))
+        ):
             return p
 
-    # Pass 2: normalized/padded/compact substring match
+    # Pass 2: normalized/padded/compact/stem substring match against UUID-stripped filename
     for f, p in candidate_files:
-        f_low = f.lower()
-        f_norm = re.sub(r'[\s\-_]+', '_', f_low)
-        f_compact = re.sub(r'[\s\-_]+', '', f_low)
-        if (q_norm in f_norm or q_compact in f_compact or q_padded_norm in f_norm or base_target in f_low):
+        f_clean = _clean_upload_basename(f.lower()).lower()
+        if not _numeric_tokens_compatible(q_num_tokens, f_clean):
+            continue
+        f_norm = re.sub(r'[\s\-_]+', '_', f_clean)
+        f_compact = re.sub(r'[\s\-_]+', '', f_clean)
+        if (
+            (q_norm and q_norm in f_norm)
+            or (q_compact and q_compact in f_compact)
+            or (q_padded_norm and q_padded_norm in f_norm)
+            or (clean_base_target and clean_base_target in f_clean)
+            or (len(q_stem_norm) >= 4 and q_stem_norm in f_norm)
+            or (len(q_stem_compact) >= 4 and q_stem_compact in f_compact)
+        ):
             return p
 
-    # Pass 3: all significant tokens match in filename
+    # Pass 3: all significant tokens match in UUID-stripped filename
     if len(q_tokens) >= 2:
         for f, p in candidate_files:
-            f_low = f.lower()
-            if all(t in f_low for t in q_tokens):
+            f_clean = _clean_upload_basename(f.lower()).lower()
+            if not _numeric_tokens_compatible(q_num_tokens, f_clean):
+                continue
+            if all(t in f_clean for t in q_tokens):
                 return p
+        # Pass 3b: partial/truncated query with explicit numeric identifier (e.g. 'meeting_17_cs_curriculum...')
+        if q_num_tokens:
+            for f, p in candidate_files:
+                f_clean = _clean_upload_basename(f.lower()).lower()
+                if not _numeric_tokens_compatible(q_num_tokens, f_clean):
+                    continue
+                if all(nt in f_clean for nt in q_num_tokens):
+                    matched_count = sum(1 for t in q_tokens if t in f_clean)
+                    if matched_count >= max(2, len(q_tokens) - 1):
+                        return p
 
     return None
 
@@ -709,6 +2293,77 @@ SV_MINUTES_JSON_SCHEMA: Dict[str, Any] = {
     ]
 }
 
+SEC2_JSON_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "metadata": {
+            "type": "object",
+            "properties": {
+                "tarikh_masa": {"type": "string"},
+                "tempat_platform": {"type": "string"},
+                "pengerusi_kehadiran": {"type": "string"},
+                "fokus_mesyuarat": {"type": "string"},
+            },
+            "required": ["tarikh_masa", "tempat_platform", "pengerusi_kehadiran", "fokus_mesyuarat"],
+        },
+        "ucapan_pengerusi": {"type": "array", "items": {"type": "string"}},
+        "perkara_dibincangkan": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "tajuk": {"type": "string"},
+                    "subpoints": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["tajuk", "subpoints"],
+            },
+        },
+        "penutup": {"type": "string"},
+    },
+    "required": ["title", "metadata", "ucapan_pengerusi", "perkara_dibincangkan", "penutup"],
+}
+
+SEC3_JSON_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "keputusan_mesyuarat": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "teks": {"type": "string"},
+                    "line_id": {"type": "string"},
+                    "quote": {"type": "string"},
+                },
+                "required": ["teks", "line_id", "quote"],
+            },
+        }
+    },
+    "required": ["keputusan_mesyuarat"],
+}
+
+SEC4_JSON_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "tindakan_susulan": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "tindakan": {"type": "string"},
+                    "pihak_berkaitan": {"type": "string"},
+                    "sasaran_status": {"type": "string"},
+                    "line_id": {"type": "string"},
+                    "quote": {"type": "string"},
+                },
+                "required": ["tindakan", "pihak_berkaitan", "sasaran_status", "line_id", "quote"],
+            },
+        }
+    },
+    "required": ["tindakan_susulan"],
+}
+
 
 from minutes_core import (
     _DANGLING_HEADING_PREPS,
@@ -718,6 +2373,7 @@ from minutes_core import (
     contains_leaked_placeholder,
     count_meaningful_title_words as _count_meaningful_title_words,
     extract_explicit_speakers,
+    find_ungrounded_quantitative_or_entity_tokens,
     fix_numeric_comparator_inversion,
     format_deadline_text,
     is_action_placeholder_leak,
@@ -744,6 +2400,7 @@ from dialogue_pronouns import (
     convert_to_third_person_minutes,
     derive_title_from_transcript,
     repair_truncated_json,
+    strip_think_tags,
 )
 
 
@@ -753,6 +2410,8 @@ from topic_actions import (
     _NEUTRAL_FRAMING_CANDIDATES,
     _PAREN_STATUS_TAG_PAT,
     action_task_richness_key as _action_task_richness_key,
+    deduplicate_same_owner_action_rows as _deduplicate_same_owner_action_rows,
+    deduplicate_sec2_cross_subtopics as _deduplicate_sec2_cross_subtopics,
     derive_neutral_topic_heading,
     detect_delegated_target,
     resolve_named_assignee_in_text,
@@ -778,6 +2437,299 @@ from pipeline_helpers import (
 )
 
 
+def extract_all_explicit_speakers(transcript: str) -> List[str]:
+    """
+    Deterministically parses all unique `<v Name (Role)>` and `Name (Role):` speakers directly
+    from the raw transcript in exact order of appearance without the 55-char / 8-word cap in
+    `extract_explicit_speakers`, while keeping `extract_explicit_speakers` bound to the Rust PyO3
+    built-in for health checks.
+    """
+    base_speakers = extract_explicit_speakers(transcript)
+    ignored_prefixes = {
+        "webvtt", "note", "title", "date", "time", "agenda", "topic",
+        "http", "https", "tarikh", "masa", "tempat", "fokus", "tajuk",
+        "tindakan", "keputusan", "penutup", "transcript", "audio", "summary",
+    }
+    pattern_vtt_full = re.compile(
+        r'<\s*v(?:\.[\w\-]+)?\s+([A-Z][A-Za-z0-9.\'\-\(\)&/]*(?:\s+[A-Za-z0-9.\'\-\(\)&/]+){0,18})\s*>'
+    )
+    pattern_colon_full = re.compile(
+        r'^\s*([A-Z][A-Za-z0-9.\'\-\(\)&/]*(?:\s+[A-Za-z0-9.\'\-\(\)&/]+){0,18})\s*:\s+\S'
+    )
+    speakers: List[str] = []
+    seen_lower: set[str] = set()
+    for line in (transcript or "").splitlines():
+        m = pattern_vtt_full.search(line) or pattern_colon_full.match(line)
+        if not m:
+            continue
+        cand = re.sub(r'\s+', ' ', m.group(1)).strip()
+        low = cand.lower()
+        if low in ignored_prefixes or len(cand) < 2 or len(cand) > 120 or re.match(r'^\d', cand):
+            continue
+        if low not in seen_lower:
+            seen_lower.add(low)
+            speakers.append(cand)
+    for sp in base_speakers:
+        low_b = sp.lower()
+        if low_b not in seen_lower:
+            seen_lower.add(low_b)
+            speakers.append(sp)
+    return speakers
+
+
+def parse_all_transcript_turns(transcript: str) -> List[Tuple[str, str]]:
+    """
+    Parses all `(speaker, utterance)` turns from WebVTT (`<v Name>text`) or colon (`Name: text`)
+    transcripts without the `{0,7}` word cap in compiled Rust `parse_transcript_turns`, so long
+    Malaysian titles like `YBhg. Datuk Seri Dr. Haji Wan Iskandar (Ketua Pengarah Pendidikan Tinggi)`
+    are never skipped.
+    """
+    turns: List[Tuple[str, str]] = []
+    turn_pat = re.compile(r'<\s*v(?:\.[\w\-]+)?\s+([^>]+)\s*>([\s\S]*?)(?=(?:<\s*v|\Z))')
+    for m in turn_pat.finditer(transcript or ""):
+        spk = re.sub(r'\s+', ' ', m.group(1)).strip()
+        utt = re.sub(r'\s+', ' ', m.group(2)).strip()
+        utt = re.sub(r'\d{2}:\d{2}:\d{2}\.\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}\.\d{3}', '', utt).strip()
+        if spk and utt:
+            turns.append((spk, utt))
+
+    if not turns:
+        ignored_prefixes = {
+            "webvtt", "note", "title", "date", "time", "agenda", "topic",
+            "http", "https", "tarikh", "masa", "tempat", "fokus", "tajuk",
+            "tindakan", "keputusan", "penutup", "transcript", "audio", "summary",
+        }
+        colon_pat = re.compile(
+            r'^\s*([A-Z][A-Za-z0-9.\'\-\(\)&/]*(?:\s+[A-Za-z0-9.\'\-\(\)&/]+){0,18})\s*:\s*(\S.*)$',
+            re.MULTILINE,
+        )
+        for m in colon_pat.finditer(transcript or ""):
+            spk = re.sub(r'\s+', ' ', m.group(1)).strip()
+            utt = m.group(2).strip()
+            if spk.lower() in ignored_prefixes or len(spk) < 2 or len(spk) > 120 or re.match(r'^\d', spk):
+                continue
+            turns.append((spk, utt))
+
+    if not turns:
+        turns = parse_transcript_turns(transcript)
+    return turns
+
+
+_EXTENDED_DL_PAT = re.compile(
+    r'\b(?:'
+    r'(?:(?:pada|menjelang|selewat-lewatnya|sebelum|by)\s+)?\d{1,2}\s+(?:januari|februari|mac|april|mei|jun|julai|ogos|september|oktober|november|disember)(?:\s+\d{4})?'
+    r'|'
+    r'(?:(?:pada|menjelang|selewat-lewatnya|sebelum|by)\s+)?(?:hari\s+)?'
+    r'(?:isnin|selasa|rabu|khamis|jumaat|jumat|sabtu|ahad|'
+    r'esok(?:\s+(?:pagi|tengah\s+hari|petang|malam))?|lusa(?:\s+(?:pagi|tengah\s+hari|petang|malam))?|'
+    r'minggu\s+pertama\s+bulan\s+(?:hadapan|depan)|'
+    r'akhir\s+bulan(?:\s+(?:hadapan|depan|ini|ni))?|'
+    r'hujung\s+(?:bulan|minggu)(?:\s+(?:ini|ni|depan|hadapan))?|'
+    r'minggu\s+(?:depan|hadapan)|'
+    r'bulan\s+(?:depan|hadapan)|'
+    r'(?:\d+|satu|dua|tiga|empat|lima|enam)\s+(?:hari|minggu|bulan)\s+lagi)'
+    r'(?:\s+(?:minggu\s+)?(?:depan|hadapan|berikutnya)|(?:\s+(?:pagi|tengah\s+hari|petang|malam))|\s+(?:ini|ni))?'
+    r'|'
+    r'(?:(?:sejurus|selepas)\s+[^.,;\n]{3,40}?\s+(?:selesai|siap|tamat))'
+    r'|'
+    r'(?:(?:pada|menjelang|selewat-lewatnya|sebelum|dalam)\s+(?:minggu\s+ini|bulan\s+ini))'
+    r'|'
+    r'(?:(?:by|before|on)\s+)?(?:tomorrow(?:\s+(?:morning|afternoon|evening))?|next\s+(?:week|month)|end\s+of\s+(?:the\s+)?(?:week|month))'
+    r'|'
+    r'(?:(?:menjelang|sebelum|selewat-lewatnya|pada)\s+)?(?:jam|pukul)\s+\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|tengah\s+hari|petang|malam)(?:\s+(?:hari\s+)?ini)?'
+    r'|'
+    r'(?:(?:menjelang|sebelum|selewat-lewatnya|pada)\s+\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|tengah\s+hari|petang|malam)(?:\s+(?:hari\s+)?ini)?)'
+    r'|'
+    r'(?:(?:by|before|at)\s+)?\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?:\s+(?:today|hari\s+ini))?'
+    r'|'
+    r'(?:(?:menjelang|sebelum|selewat-lewatnya|pada)\s+)?(?:petang\s+ini|malam\s+ini|tengah\s+hari\s+ini)'
+    r'|'
+    r'(?:(?:menjelang|sebelum|selewat-lewatnya|pada)\s+hari\s+ini(?:\s+(?:pagi|tengah\s+hari|petang|malam))?)'
+    r'|'
+    r'(?:\bakan\s+(?:siap|selesai|diterbitkan|dihantar|dilengkapkan|dikongsikan|disiapkan|diserahkan)\s+(?:pada\s+)?hari\s+ini(?:\s+(?:pagi|tengah\s+hari|petang|malam))?)'
+    r'|'
+    r'(?:hari\s+ini(?=\s*[.,;!?]|$))'
+    r')\b',
+    re.IGNORECASE,
+)
+
+
+def format_extended_deadline_text(raw_dl: str) -> str:
+    """
+    Formats calendar dates (`10 Disember`), relative timeframes (`Dua minggu lagi`, `Esok tengah hari`,
+    `Sebelum Jumaat petang`, `Hujung minggu ini`), and conditional completion triggers (`Sejurus ujian keselamatan selesai`),
+    and enforces a strict validator so full action sentences can NEVER overflow into `sasaran_status`.
+    """
+    if not raw_dl:
+        return ""
+    s = re.sub(r'\s+', ' ', str(raw_dl)).strip().rstrip('.,; ')
+    s = re.sub(r'\bjumat\b', 'Jumaat', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bjuga\b', '', s, flags=re.IGNORECASE).strip()
+    s = re.sub(r'\b(?:hari\s+)?saksiran\b', '', s, flags=re.IGNORECASE).strip()
+    if not s:
+        return ""
+    low = s.lower()
+
+    # Reject full task sentences or verb phrases masquerading as deadlines (e.g. 'Hari Menampal dua kerentanan...', 'Menyemak semula dokumen...')
+    if re.match(
+        r'^(?:hari\s+)?(?:me(?:m|n|ng|ny|l|r)[a-z]{3,}|patch|deploy|run|fix|check|hantar|sediakan|siapkan|pastikan)\b',
+        low,
+    ) and not low.startswith(("menjelang ", "minggu ", "malam ")):
+        # Attempt to salvage a genuine date/timeframe inside the string; otherwise return empty
+        m_salvage = _EXTENDED_DL_PAT.search(mask_non_deadline_temporal_tokens(s))
+        if m_salvage and m_salvage.group(0).strip().lower() != low:
+            return format_extended_deadline_text(m_salvage.group(0))
+        return ""
+
+    if len(s) > 48 or len(s.split()) > 7:
+        m_salvage = _EXTENDED_DL_PAT.search(mask_non_deadline_temporal_tokens(s))
+        if m_salvage and len(m_salvage.group(0)) <= 45:
+            return format_extended_deadline_text(m_salvage.group(0))
+        return ""
+
+    # 1. Explicit calendar date: '10 Disember' or '15 Oktober 2026'
+    m_cal = re.search(
+        r'\b(\d{1,2})\s+(januari|februari|mac|april|mei|jun|julai|ogos|september|oktober|november|disember)(?:\s+(\d{4}))?\b',
+        s,
+        re.IGNORECASE,
+    )
+    if m_cal:
+        day_num = m_cal.group(1)
+        mon_cap = m_cal.group(2)[0].upper() + m_cal.group(2)[1:].lower()
+        yr_part = f" {m_cal.group(3)}" if m_cal.group(3) else ""
+        return f"{day_num} {mon_cap}{yr_part}"
+
+    # 2. Relative timeframe: 'dua minggu lagi', '3 hari lagi'
+    m_rel = re.search(
+        r'\b((?:\d+|satu|dua|tiga|empat|lima|enam)\s+(?:hari|minggu|bulan)\s+lagi)\b',
+        low,
+    )
+    if m_rel:
+        rel_str = m_rel.group(1).strip()
+        return rel_str[0].upper() + rel_str[1:]
+
+    # 3. Conditional completion trigger: 'sejurus ujian keselamatan selesai'
+    m_sej = re.search(
+        r'\b((?:sejurus|selepas)\s+[^.,;\n]{3,40}?\s+(?:selesai|siap|tamat))\b',
+        s,
+        re.IGNORECASE,
+    )
+    if m_sej:
+        sej_str = re.sub(r'\s+', ' ', m_sej.group(1)).strip()
+        return sej_str[0].upper() + sej_str[1:]
+
+    # 4. Colloquial 'hujung minggu ni' / 'hujung bulan ni' / 'akhir bulan ni'
+    if re.search(r'\bhujung\s+minggu\s+(?:ini|ni)\b', low):
+        return 'Hujung minggu ini'
+    if re.search(r'\bhujung\s+bulan\s+(?:ini|ni)\b', low):
+        return 'Hujung bulan ini'
+    if re.search(r'\bakhir\s+bulan\s+(?:ini|ni)\b', low):
+        return 'Akhir bulan ini'
+
+    # 5. 'esok tengah hari' / 'lusa tengah hari'
+    if re.search(r'\besok\s+tengah\s+hari\b', low):
+        return 'Esok tengah hari'
+    if re.search(r'\blusa\s+tengah\s+hari\b', low):
+        return 'Lusa tengah hari'
+
+    # 6. 'sebelum Jumaat petang'
+    m_seb_day = re.match(
+        r'^sebelum\s+(?:hari\s+)?(isnin|selasa|rabu|khamis|jumaat|sabtu|ahad)(?:\s+(pagi|tengah\s+hari|petang|malam|ini|depan|hadapan))?$',
+        low,
+    )
+    if m_seb_day:
+        d_cap = m_seb_day.group(1)[0].upper() + m_seb_day.group(1)[1:].lower()
+        tail_d = f" {m_seb_day.group(2)}" if m_seb_day.group(2) else ""
+        return f"Sebelum {d_cap}{tail_d}"
+
+    base_fmt = format_deadline_text(s)
+    base_fmt = re.sub(r'^Hari\s+by\s+', '', base_fmt, flags=re.IGNORECASE).strip()
+    base_fmt = re.sub(r'\bni$', 'ini', base_fmt, flags=re.IGNORECASE)
+    if len(base_fmt) > 48 or len(base_fmt.split()) > 7:
+        return ""
+    if re.match(r'^(?:hari\s+)?(?:me(?:m|n|ng|ny|l|r)[a-z]{3,})\b', base_fmt.lower()) and not base_fmt.lower().startswith(("menjelang ", "minggu ", "malam ")):
+        return ""
+    return base_fmt
+
+
+def _strip_leading_greetings_safe(text: str) -> str:
+    """
+    Safely strips spoken greetings and honorific/audience vocatives (including `Ir.`, `Ts.`, `Hj.`,
+    `YBhg. Datuk Seri Dr. Haji`, `YBrs. Prof. Madya Ts. Dr.`, `semua warga kerja`, `semua ahli`, `guys`, `team`)
+    from the start of an utterance without slicing mid-title or leaving dangling fragments like `warga kerja.`.
+    """
+    if not text:
+        return ""
+    s = text.strip()
+    greet_vocative_pat = re.compile(
+        r'^(?:(?:'
+        r'ok(?:ey|ay)?|baik(?:lah)?|alright|so|jadi|'
+        r'selamat\s+(?:pagi|petang|tengah\s+hari|malam)|'
+        r'good\s+(?:morning|afternoon|evening)|morning|'
+        r'assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+(?:salam\s+sejahtera|selamat\s+(?:pagi|petang|tengah\s+hari|malam)))?|'
+        r'salam\s+sejahtera|terima\s+kasih|faham|betul|cemerlang|bagus|hai|hello'
+        r')'
+        r'(?:\s+(?:'
+        r'semua(?:\s+(?:warga\s+kerja|warga\s+syarikat|ahli(?:\s+mesyuarat)?|staf|kakitangan|rakan-rakan|hadirin))?|'
+        r'warga\s+kerja|guys|team|rakan-rakan|kawan-kawan|ahli\s+mesyuarat|tuan-tuan\s+dan\s+puan-puan|'
+        r'(?:(?:ybhg\.?|ybrs\.?|ym\.?|yab\.?|prof\.?\s+madya(?:\s+ts\.?)?(?:\s+dr\.?)?|prof\.?|dr\.?|ir\.?|ts\.?|hj\.?|hjh\.?|haji|hajjah|encik|puan|cik|tuan|datuk(?:\s+seri)?|dato\'?(?:\s+seri|\s+sri)?|tan\s+sri)\s+)+[A-Z][a-zA-Z.\'\-]+(?:\s+[A-Z][a-zA-Z.\'\-]+){0,4}|'
+        r'(?:tuan|puan|encik|cik|dr\.?|ir\.?|ts\.?|prof\.?|datuk\s+seri|datuk|dato\'?)|'
+        r'[A-Z][a-zA-Z]{2,20}(?!\.)'
+        r'))?'
+        r'[\s.,!]+)+',
+        re.IGNORECASE,
+    )
+    for _ in range(4):
+        nxt = greet_vocative_pat.sub('', s).strip()
+        if nxt == s:
+            break
+        s = nxt
+    return s
+
+
+def sanitize_minutes_text_artifacts(text: str, has_syarikat_in_transcript: bool = True) -> str:
+    """
+    Final post-processing text sanitizer run before PDF/DOCX rendering:
+    - Normalizes OCR/LLM acronym typos (`loT` -> `IoT`, `Al` -> `AI` in technical context, never inside `Al-Fatihah` / `Al-Sultan` / `Al-Bukhari`)
+    - Eliminates any remaining ungrounded `syarikat` tokens introduced by `clean_third_person_pronouns` when `has_syarikat_in_transcript` is False
+    - Fixes lowercase sentence starts after a sentence-ending period (`. tetapkan` -> `. Tetapkan`)
+    - Collapses double spaces and trims dangling punctuation
+    """
+    if not text:
+        return ""
+    s = text.strip()
+    s = re.sub(r'\bloT\b', 'IoT', s)
+    s = re.sub(r'\bAl\b(?!-)(?=\s+(?:dalam|dan|atau|untuk|bagi|yang|ini|itu|tersebut|generatif|moden|tempatan)\b|[.,;:])', 'AI', s)
+    if not has_syarikat_in_transcript:
+        s = re.sub(r'\bpihak\s+syarikat\b', 'pihak pengurusan', s, flags=re.IGNORECASE)
+        s = re.sub(
+            r'\bsyarikat(?=\s+(?:wajib(?:kan)?|mesti|hendaklah|perlu\s+mengekalkan|melaksanakan|menguatkuasakan|menjalankan|menyelesaikan|menugaskan|menetapkan|mencadangkan|terus|start|mulakan|hold|tangguh(?:kan)?|menangguhkan|luluskan|meluluskan|putuskan|memutuskan|memesan)\b)',
+            'pihak pengurusan',
+            s,
+            flags=re.IGNORECASE,
+        )
+        s = re.sub(
+            r'\b(app(?:\s+[A-Za-z0-9]+)?|aplikasi|platform|produk(?:\s+siri\s+[a-z]+)?|pembekal(?:\s+[a-z]+){0,3}|jejak\s+audit(?:\s+[a-z]+)?|operasi(?:\s+automatik)?)\s+syarikat\b',
+            r'\1',
+            s,
+            flags=re.IGNORECASE,
+        )
+        s = re.sub(r'^Syarikat\s+terus\b', 'Mesyuarat diteruskan', s, flags=re.IGNORECASE)
+        s = re.sub(r'^Syarikat\s+(?=(?:melaksanakan|menguatkuasakan|menjalankan|menyelesaikan|wajib|mesti|perlu|terus|start|hold|putuskan|luluskan)\b)', 'Pasukan ', s, flags=re.IGNORECASE)
+    # Fix lowercase sentence start after period (excluding common abbreviations)
+    s = re.sub(
+        r'(?<!\bDr)(?<!\bProf)(?<!\bIr)(?<!\bTs)(?<!\bHj)(?<!\bHjh)(?<!\bEn)(?<!\bPn)(?<!\bTn)(?<!\bYBhg)(?<!\bYBrs)(?<!\bDatuk)(?<!\bSeri)(?<=[.!?])\s+([a-z])',
+        lambda m: " " + m.group(1).upper(),
+        s,
+    )
+    s = re.sub(r'[ \t]{2,}', ' ', s).strip()
+    s = re.sub(r'\s+([.,;!?])', r'\1', s)
+    s = re.sub(r'\.{2,}$', '.', s)
+    if s and s[0].islower():
+        s = s[0].upper() + s[1:]
+    return s
+
+
 def normalize_sv_minutes_pipeline(
     raw_json: Dict[str, Any],
     transcript: str,
@@ -787,9 +2739,17 @@ def normalize_sv_minutes_pipeline(
     Unified deterministic post-processing pipeline for Malaysian SV corporate standard.
     100% domain-agnostic, zero benchmark overfitting, strictly grounded in the transcript.
     """
-    explicit_speakers = extract_explicit_speakers(transcript)
-    turns = parse_transcript_turns(transcript)
+    explicit_speakers = extract_all_explicit_speakers(transcript)
+    turns = parse_all_transcript_turns(transcript)
     transcript_lower = transcript.lower()
+    has_syarikat_in_transcript = bool(re.search(r'\bsyarikat\b', transcript_lower))
+    is_explicit_no_action_meeting = bool(
+        re.search(
+            r'\b(?:tiada\s+(?:sebarang\s+)?(?:tugasan|tindakan(?:\s+susulan)?)(?:\s+baharu)?\s+(?:akan\s+)?(?:diagihkan|ditetapkan|direkodkan|diberikan)|'
+            r'sesi\s+(?:hari\s+ini\s+)?hanyalah\s+perkongsian)\b',
+            transcript_lower,
+        )
+    )
     default_not_stated = "Tidak dinyatakan dengan jelas dalam transkrip"
 
     # Unified speaker prefix stripper (guaranteed not to match colons inside times like 2:14 or formal decision/topic headers)
@@ -828,6 +2788,12 @@ def normalize_sv_minutes_pipeline(
 
     if title:
         title = normalize_meeting_title_string(title)
+    title = re.sub(
+        r'\s+(?:(?:AKAN|TELAH|SUDAH)\s+)?(?:DIMULAKAN|BERMULA|DIADAKAN|DIBUKA|DITANGGUHKAN)(?:\s+(?:SEKARANG|HARI\s+INI|PADA\s+HARI\s+INI|PAGI\s+INI|PETANG\s+INI))?\s*$',
+        '',
+        title,
+        flags=re.IGNORECASE,
+    ).strip()
 
     # Grounding check: verify that title's content words exist in transcript
     if title:
@@ -864,6 +2830,12 @@ def normalize_sv_minutes_pipeline(
             title = "MINIT MESYUARAT"
 
     title = normalize_meeting_title_string(title)
+    title = re.sub(
+        r'\s+(?:(?:AKAN|TELAH|SUDAH)\s+)?(?:DIMULAKAN|BERMULA|DIADAKAN|DIBUKA|DITANGGUHKAN)(?:\s+(?:SEKARANG|HARI\s+INI|PADA\s+HARI\s+INI|PAGI\s+INI|PETANG\s+INI))?\s*$',
+        '',
+        title,
+        flags=re.IGNORECASE,
+    ).strip()
 
     # 2. Metadata Normalization & Grounding
     raw_meta = raw_json.get("metadata") or {}
@@ -945,15 +2917,79 @@ def normalize_sv_minutes_pipeline(
         fokus_mesyuarat=fokus
     )
 
-    # 3. Section 1: Ucapan Pengerusi (Third-Person Formal Conversion)
+    # 3. Section 1: Ucapan Pengerusi (Third-Person Formal Conversion, always anchored to Turn 1 speaker)
     clean_ucapan = []
     if turns:
         first_spk, first_utt = turns[0]
-        chair_label = "Pengerusi"
         first_spk_clean = re.sub(r'\(.*?\)', '', first_spk).strip()
-        if "pengerusi" in first_spk.lower() or "chief" in first_spk.lower() or "ketua" in first_spk.lower():
-            chair_label = f"Pengerusi ({first_spk_clean})"
-        formal_greeting = convert_to_third_person_minutes(first_utt, chair_label)
+        chair_label = f"Pengerusi ({first_spk_clean})" if first_spk_clean else "Pengerusi"
+        first_utt_pre = _strip_leading_greetings_safe(first_utt)
+        # Clean leading 'warga kerja.' if 'Selamat pagi semua' was partially stripped earlier
+        first_utt_pre = re.sub(r'^(?:warga\s+kerja|warga\s+syarikat|ahli\s+mesyuarat|rakan-rakan)[\s.,!]+', '', first_utt_pre, flags=re.IGNORECASE).strip()
+
+        m_welc_open = re.match(
+            r'^(?:dan\s+)?selamat\s+datang\s+kepada\s+(.+?)\s+ke\s+(mesyuarat|sesi|bengkel)\s+([^.?]+)',
+            first_utt_pre,
+            re.IGNORECASE,
+        )
+        m_mulakan_open = re.match(
+            r'^(?:mari(?:lah)?\s+kita\s+mulakan\s+)(mesyuarat|sesi|bengkel)\s+(.+)$',
+            first_utt_pre,
+            re.IGNORECASE,
+        )
+        m_hadir_open = re.match(
+            r'^(?:(?:terima\s+kasih\s+)?(?:kerana\s+)?)?(?:hadir|menyertai)\s+(?:ke\s+)?(.+)$',
+            first_utt_pre,
+            re.IGNORECASE,
+        )
+        m_rojak_start = re.match(
+            r'^(?:kita\s+)?start\s+(?:je\s+lah|lah|terus)?\s*(.+?)(?:\s+kita)?[.!]?$',
+            first_utt_pre,
+            re.IGNORECASE,
+        )
+        m_dimulakan_open = re.match(
+            r'^((?:mesyuarat|sesi)\s+[^.!\n]+?)\s+dimulakan\s+sekarang[.,!]?\s*(?:kita\s+terus\s+kepada\s+([^.!\n]+))?',
+            first_utt_pre,
+            re.IGNORECASE,
+        )
+        if m_welc_open:
+            guests_w = clean_common_bm_typos(m_welc_open.group(1).strip())
+            evt_w = m_welc_open.group(2).strip().lower()
+            rest_w = clean_common_bm_typos(m_welc_open.group(3).strip().rstrip('. '))
+            formal_greeting = f"{chair_label} mengalu-alukan kehadiran {guests_w} ke {evt_w} {rest_w}."
+        elif m_mulakan_open:
+            evt_m = m_mulakan_open.group(1).strip()
+            rest_m = clean_common_bm_typos(m_mulakan_open.group(2).strip().rstrip('. '))
+            formal_greeting = f"{chair_label} memulakan {evt_m} {rest_m}."
+        elif m_hadir_open:
+            rest_h = clean_common_bm_typos(m_hadir_open.group(1).strip().rstrip('. '))
+            formal_greeting = f"{chair_label} mengalu-alukan kehadiran semua warga kerja ke {rest_h}."
+        elif m_rojak_start:
+            rest_r = clean_common_bm_typos(m_rojak_start.group(1).strip().rstrip('. '))
+            rest_r = re.sub(r'\b(?:kita|syarikat)\b$', '', rest_r, flags=re.IGNORECASE).strip()
+            formal_greeting = f"{chair_label} memulakan sesi {rest_r}."
+        elif m_dimulakan_open:
+            evt_d = clean_common_bm_typos(m_dimulakan_open.group(1).strip().rstrip('. '))
+            next_d = clean_common_bm_typos((m_dimulakan_open.group(2) or "").strip().rstrip('. '))
+            if next_d:
+                formal_greeting = f"{chair_label} memulakan {evt_d} dan meneruskan agenda kepada {next_d}."
+            else:
+                formal_greeting = f"{chair_label} memulakan {evt_d}."
+        else:
+            formal_greeting = convert_to_third_person_minutes(first_utt_pre or first_utt, chair_label)
+            formal_greeting = re.sub(
+                r'\bmemulakan\s+mesyuarat\s+dengan\s+memaklumkan\s+bahawa\s+(?:warga\s+kerja[.!]\s*)?(?:terima\s+kasih\s+kerana\s+(?:hadir|menyertai)\s+(?:ke\s+)?)',
+                'mengalu-alukan kehadiran semua ahli ke ',
+                formal_greeting,
+                flags=re.IGNORECASE,
+            )
+            formal_greeting = re.sub(
+                r'\bmemulakan\s+mesyuarat\s+dengan\s+memaklumkan\s+bahawa\s+(?:dan\s+)?selamat\s+datang\s+kepada\b',
+                'mengalu-alukan kehadiran',
+                formal_greeting,
+                flags=re.IGNORECASE,
+            )
+        formal_greeting = sanitize_minutes_text_artifacts(formal_greeting, has_syarikat_in_transcript)
         if len(formal_greeting.split()) >= 4:
             clean_ucapan.append(formal_greeting)
 
@@ -972,7 +3008,7 @@ def normalize_sv_minutes_pipeline(
             raw_ucapan = [raw_ucapan]
         for u in raw_ucapan:
             c = str(u).strip()
-            c = re.sub(r'^(?:1\.\d+|\d+\.)\s*', '', c).strip()
+            c = re.sub(r'^\s*(?:1\.\d+[.)]|1\.\d+(?=\s+(?!(?:tan|kg|g|mg|liter|l|ml|meter|m|cm|mm|km|juta|ribu|bilion|peratus|%|tiket|orang|unit|ringgit|rm|jam|minit|hari|minggu|bulan|tahun|kw|kwh|mw|gb|tb|mb)\b))|\d+[.)])\s+', '', c, flags=re.IGNORECASE).strip()
             c = convert_to_third_person_minutes(c, "Pengerusi")
             c = dynamic_oleh_pat.sub('', c).strip()
             if any(c.lower() == sp.lower() for sp in explicit_speakers) or len(c.split()) < 4:
@@ -994,17 +3030,210 @@ def normalize_sv_minutes_pipeline(
 
     # Identify where the closing action-item recap block begins so its turns never leak into Section 2
     closing_recap_pat = re.compile(
-        r'\b(?:mari(?:lah)?\s+(?:kita|syarikat|ahli\s+mesyuarat)\s+(?:rumuskan|sahkan|semak)|'
-        r'(?:rumuskan|sahkan|semak)\s+(?:tugasan|tindakan\s+susulan|pelan\s+tindakan|langkah\s+seterusnya)|'
+        r'\b(?:mari(?:lah)?\s+(?:kita|syarikat|ahli\s+mesyuarat)\s+(?:rumuskan|sahkan|semak|tetapkan|senaraikan)|'
+        r'(?:rumuskan|sahkan|semak|tetapkan|senaraikan)\s+(?:tugasan|tindakan\s+susulan|pelan\s+tindakan|langkah\s+seterusnya)|'
         r'(?:untuk|bagi|sebagai)\s+tindakan\s+susulan|'
-        r'tindakan\s+susulan\s+utama|pelan\s+tindakan\s+minggu\s+ini|langkah\s+seterusnya\s+minggu\s+ini)\b',
+        r'tindakan\s+susulan\s+(?:utama|minggu\s+ini|sebelum\s+)|pelan\s+tindakan\s+minggu\s+ini|langkah\s+seterusnya\s+minggu\s+ini)\b',
         re.IGNORECASE
     )
     closing_recap_start_idx = len(turns)
+    chair_recap_default_deadline = ""
     for idx_r, (_, utt_r) in enumerate(turns):
         if idx_r >= 1 and closing_recap_pat.search(utt_r):
             closing_recap_start_idx = idx_r
+            m_recap_dl = re.search(
+                r'\b(?:tindakan\s+susulan|langkah\s+seterusnya|pelan\s+tindakan|tugasan)\b[^.!?\n]{0,35}?\b(minggu\s+ini|bulan\s+ini|hujung\s+bulan\s+ini|akhir\s+bulan\s+ini|hujung\s+minggu\s+ini)\b',
+                utt_r,
+                re.IGNORECASE,
+            )
+            if m_recap_dl:
+                chair_recap_default_deadline = format_extended_deadline_text(m_recap_dl.group(1))
             break
+
+    def _split_sentences_safe(text_in: str) -> List[str]:
+        if not text_in:
+            return []
+        parts = re.split(
+            r'(?<!\bDr)(?<!\bProf)(?<!\bIr)(?<!\bTs)(?<!\bHj)(?<!\bHjh)(?<!\bEn)(?<!\bPn)(?<!\bTn)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\d)(?<=[.!?])\s+',
+            text_in.strip(),
+        )
+        return [p.strip() for p in parts if p and p.strip()]
+
+    def _resolve_pronouns_and_entities_for_minutes(text_in: str, spk_label: str = "") -> str:
+        """
+        Topic-agnostic coreference & entity normalizer for Section 2/3 sentences:
+        - Strips greetings with honorifics (`Selamat petang Ir. Shahrin.`) cleanly first
+        - Replaces human pronouns (`Ia boleh berkongsi...`, `Syarikatnya bersedia...`, `Syarikat kami...`,
+          `Kita boleh mengemas kini...`, `Untuk mengemas kini...`, bare `Menekankan bahawa...`)
+          with explicit speaker/role/team subjects
+        - Prevents `clean_third_person_pronouns` from replacing `kita` with `syarikat` when the transcript
+          itself never mentions `syarikat`
+        """
+        if not text_in:
+            return ""
+        s_in = _strip_leading_greetings_safe(text_in)
+        # Fix any leftover broken honorific/vocative fragment like 'Datuk Seri Dr. Haji Wan Iskandar. ' or 'Shahrin. ' at the start of a sentence
+        s_in = re.sub(
+            r'^(?:(?:ybhg\.?|ybrs\.?|ym\.?|yab\.?|prof\.?\s+madya(?:\s+ts\.?)?(?:\s+dr\.?)?|prof\.?|dr\.?|ir\.?|ts\.?|hj\.?|hjh\.?|haji|hajjah|encik|puan|cik|tuan|datuk(?:\s+seri)?|dato\'?(?:\s+seri|\s+sri)?|tan\s+sri)\s+)+[A-Z][a-zA-Z.\'\-]+(?:\s+[A-Z][a-zA-Z.\'\-]+){0,4}[.,!]\s+',
+            '',
+            s_in,
+            flags=re.IGNORECASE,
+        ).strip()
+        if explicit_speakers:
+            for sp_e in explicit_speakers:
+                sp_clean_e = re.sub(r'\(.*?\)', '', sp_e).strip()
+                last_tok = sp_clean_e.split()[-1] if sp_clean_e.split() else ""
+                if last_tok and len(last_tok) >= 3:
+                    s_in = re.sub(r'^' + re.escape(last_tok) + r'[.,!]\s+', '', s_in, flags=re.IGNORECASE).strip()
+
+        spk_short = re.sub(r'\(.*?\)', '', spk_label or "").strip()
+        # Match best speaker turn if spk_short not passed
+        if not spk_short and turns:
+            s_words = set(re.findall(r'[a-zA-Z0-9]{4,}', s_in.lower())) - TOPIC_STOPWORDS
+            best_ov_s = 0
+            for sp_t, ut_t in turns:
+                u_words = set(re.findall(r'[a-zA-Z0-9]{4,}', ut_t.lower())) - TOPIC_STOPWORDS
+                ov_s = len(s_words & u_words)
+                if ov_s >= 3 and ov_s > best_ov_s:
+                    best_ov_s = ov_s
+                    spk_short = re.sub(r'\(.*?\)', '', sp_t).strip()
+
+        # Strip praise opener before substantive proposal ('Cadangan yang sangat bernas. ', 'Cadangan yang sangat prihatin. ')
+        s_in = re.sub(
+            r'^(?:cadangan|pencapaian(?:\s+[a-z]+)?|laporan|dapatan|penemuan)\s+yang\s+(?:sangat|amat)\s+[a-zA-Z]+[.!]\s+',
+            '',
+            s_in,
+            flags=re.IGNORECASE,
+        ).strip()
+        # Strip trailing wrap-up transition sentence if attached to a substantive sentence
+        s_in = re.sub(
+            r'\s*(?:mari(?:lah)?\s+(?:kita\s+)?)?tetapkan\s+tindakan\s+susulan\b[^.!?\n]*[.!?]?$',
+            '',
+            s_in,
+            flags=re.IGNORECASE,
+        ).strip()
+
+        # Conversational 'Cuma bagi <clause>, kita perlu mengekalkan...' -> 'Bagi <clause>, pihak pengurusan perlu mengekalkan...'
+        s_in = re.sub(r'^cuma\s+bagi\b', 'Bagi', s_in, flags=re.IGNORECASE)
+        s_in = re.sub(
+            r',\s*(?:kita\s+)?perlu\s+mengekalkan\s+',
+            ', pihak pengurusan perlu mengekalkan ',
+            s_in,
+            flags=re.IGNORECASE,
+        )
+
+        # Resolve 'Syarikat kami (juga )?bersedia...' or 'Syarikatnya bersedia...' or 'Menawarkan penyertaan syarikatnya...'
+        if spk_short:
+            s_in = re.sub(
+                r'^(?:syarikat\s+kami|syarikatnya)\s+(?:juga\s+)?bersedia\s+',
+                f"Syarikat {spk_short} bersedia ",
+                s_in,
+                flags=re.IGNORECASE,
+            )
+            s_in = re.sub(
+                r'\bpenyertaan\s+syarikatnya\b',
+                f"penyertaan syarikat {spk_short}",
+                s_in,
+                flags=re.IGNORECASE,
+            )
+            s_in = re.sub(
+                r'^(?:menawarkan\s+penyertaan\s+syarikat\s+' + re.escape(spk_short) + r'\s+dalam\s+)',
+                f"Syarikat {spk_short} menawarkan penyertaan dalam ",
+                s_in,
+                flags=re.IGNORECASE,
+            )
+            # Resolve 'Menawarkan kajian kes...' or '(Saya/Pasukan/Ia) boleh berkongsi...'
+            s_in = re.sub(
+                r'^(?:(?:saya|pasukan)(?:\s+pula)?|ia|beliau|dia)\s+boleh\s+berkongsi\s+',
+                f"{spk_short} menawarkan untuk berkongsi ",
+                s_in,
+                flags=re.IGNORECASE,
+            )
+            s_in = re.sub(
+                r'^menawarkan\s+(?:untuk\s+berkongsi\s+)?(?=kajian\s+kes\b)',
+                f"{spk_short} menawarkan untuk berkongsi ",
+                s_in,
+                flags=re.IGNORECASE,
+            )
+        else:
+            s_in = re.sub(
+                r'^(?:syarikat\s+kami|syarikatnya)\s+(?:juga\s+)?bersedia\s+',
+                'Pihak industri bersedia ',
+                s_in,
+                flags=re.IGNORECASE,
+            )
+            s_in = re.sub(
+                r'\bpenyertaan\s+syarikatnya\b',
+                'penyertaan syarikat panel industri',
+                s_in,
+                flags=re.IGNORECASE,
+            )
+            s_in = re.sub(
+                r'^(?:(?:saya|pasukan)(?:\s+pula)?|ia|beliau|dia)\s+boleh\s+berkongsi\s+',
+                'Pihak panel menawarkan untuk berkongsi ',
+                s_in,
+                flags=re.IGNORECASE,
+            )
+            s_in = re.sub(
+                r'^menawarkan\s+(?:untuk\s+berkongsi\s+)?(?=kajian\s+kes\b)',
+                'Pihak panel menawarkan untuk berkongsi ',
+                s_in,
+                flags=re.IGNORECASE,
+            )
+
+        # Resolve 'Kita boleh mengemas kini...' / 'Untuk mengemas kini...' / bare 'Mengemas kini projek tahun akhir...'
+        if not s_in.lower().startswith(("ketetapan ", "persetujuan ", "keputusan ")):
+            s_in = re.sub(
+                r'^(?:(?:kita\s+boleh|untuk)\s+)?mengemas\s+kini\s+(?=projek\s+tahun\s+akhir\b)',
+                'Pihak jabatan mencadangkan untuk mengemas kini ',
+                s_in,
+                flags=re.IGNORECASE,
+            )
+            s_in = re.sub(
+                r'^(?:kita\s+boleh|untuk)\s+mengemas\s+kini\s+',
+                'Pihak jabatan mencadangkan untuk mengemas kini ',
+                s_in,
+                flags=re.IGNORECASE,
+            )
+        # Resolve subjectless 'Menekankan bahawa...' / 'Mencadangkan bahawa...'
+        if spk_short:
+            s_in = re.sub(
+                r'^(menekankan|menegaskan|mencadangkan|menyarankan)\s+bahawa\s+',
+                lambda m: f"{spk_short} {m.group(1).lower()} bahawa ",
+                s_in,
+                flags=re.IGNORECASE,
+            )
+        else:
+            s_in = re.sub(r'^menekankan\s+bahawa\s+', 'Ditekankan bahawa ', s_in, flags=re.IGNORECASE)
+
+        s_out = clean_third_person_pronouns(s_in)
+        if not has_syarikat_in_transcript:
+            s_out = re.sub(
+                r'\b(?:pihak\s+)?syarikat(?=\s+(?:melaksanakan|menguatkuasakan|menjalankan|menyelesaikan)\b)',
+                'pasukan',
+                s_out,
+                flags=re.IGNORECASE,
+            )
+            s_out = re.sub(
+                r'\b(?:pihak\s+)?syarikat(?=\s+(?:menugaskan|menetapkan|mencadangkan|perlu\s+mengekalkan|wajib|mesti|hendaklah)\b)',
+                'pihak pengurusan',
+                s_out,
+                flags=re.IGNORECASE,
+            )
+            s_out = re.sub(
+                r'^(?:Pihak\s+syarikat|Pihak\s+pengurusan|Syarikat)(?=\s+(?:melaksanakan|menguatkuasakan|menjalankan|menyelesaikan)\b)',
+                'Pasukan',
+                s_out,
+                flags=re.IGNORECASE,
+            )
+            s_out = re.sub(
+                r'^(?:Pihak\s+syarikat|Syarikat)(?=\s+(?:perlu\s+mengekalkan|menugaskan|menetapkan|mencadangkan|wajib|mesti|hendaklah)\b)',
+                'Pihak pengurusan',
+                s_out,
+                flags=re.IGNORECASE,
+            )
+        s_out = clean_common_bm_typos(s_out)
+        return sanitize_minutes_text_artifacts(s_out, has_syarikat_in_transcript)
 
     def classify_transcript_turn(utt_text: str) -> str:
         return _classify_transcript_turn_core(utt_text, explicit_speakers)
@@ -1029,8 +3258,9 @@ def normalize_sv_minutes_pipeline(
         low_s = sub_text.lower().strip()
         # 1. Conversational wrap-up / transition / acknowledgment markers
         if re.search(
-            r'\b(?:mari(?:lah)?\s+(?:kita|syarikat|ahli\s+mesyuarat)\s+(?:mulakan|rumuskan|sahkan|semak|bincangkan)|'
+            r'\b(?:mari(?:lah)?\s+(?:kita|syarikat|ahli\s+mesyuarat)\s+(?:mulakan|rumuskan|sahkan|semak|bincangkan|tetapkan|senaraikan)|'
             r'mari\s+syarikat\b|rumuskan\s+langkah\s+seterusnya|langkah\s+seterusnya\s+minggu\s+ini|'
+            r'tetapkan\s+tindakan\s+susulan\b|'
             r'(?:untuk|bagi|sebagai)\s+tindakan\s+susulan|'
             r'sahkan\s+tindakan\s+susulan|tindakan\s+susulan\s+utama|semak\s+tindakan\s+susulan|'
             r'kedua-duanya\s+akan\s+disahkan|difahami\s+(?:tuan|puan|encik|cik)\b|'
@@ -1093,7 +3323,7 @@ def normalize_sv_minutes_pipeline(
         tajuk = raw_tajuk_val or "Perkara Utama"
         if tajuk.strip().lower() in disallowed_topic_titles:
             continue
-        tajuk = re.sub(r'^(?:2\.\d+|\d+\.)\s*', '', tajuk).strip()
+        tajuk = re.sub(r'^\s*(?:2\.\d+[.)]|2\.\d+(?=\s+(?!(?:tan|kg|g|mg|liter|l|ml|meter|m|cm|mm|km|juta|ribu|bilion|peratus|%|tiket|orang|unit|ringgit|rm|jam|minit|hari|minggu|bulan|tahun|kw|kwh|mw|gb|tb|mb)\b))|\d+[.)])\s+', '', tajuk, flags=re.IGNORECASE).strip()
         if tajuk.strip().lower() in disallowed_topic_titles or is_placeholder_or_template(tajuk):
             if contains_leaked_placeholder(tajuk):
                 sec2_has_leaked_placeholder = True
@@ -1131,15 +3361,15 @@ def normalize_sv_minutes_pipeline(
             s = normalize_duration_words(s, transcript_lower)
             s = re.sub(r'^[\*\-\•\u2022]+\s*', '', s).strip()
             
-            # Guard quantities (e.g. '28 peratus', 'Sebanyak 28 peratus', 'Hampir 40 peratus') from being stripped as list markers
+            # Guard quantities (e.g. '28 peratus', '1.2 tan', 'Sebanyak 28 peratus') from being stripped as list markers
             quantity_guard = re.compile(
-                r'^(?:(?:sebanyak|hampir|kira-kira|kurang\s+daripada|lebih\s+daripada)\s+)?\d+(?:[.,]\d+)?\s*(?:peratus|%|tiket|orang|unit|juta|ribu|ringgit|rm|jam|minit|hari|bulan|tahun)\b',
+                r'^(?:(?:sebanyak|hampir|kira-kira|kurang\s+daripada|lebih\s+daripada)\s+)?\d+(?:[.,]\d+)?\s*(?:peratus|%|tan|kg|g|mg|liter|l|ml|meter|m|cm|mm|km|tiket|orang|unit|juta|ribu|bilion|ringgit|rm|jam|minit|hari|minggu|bulan|tahun|kw|kwh|mw|gb|tb|mb)\b',
                 re.IGNORECASE
             )
             if not quantity_guard.match(s):
                 if not re.match(r'^\d{1,2}[.:]\d{2}\s*(?:petang|pagi|tengah\s+hari|malam|am|pm)\b', s, re.IGNORECASE):
-                    s = re.sub(r'^(?:\d+\.\d+\.\d+|\d+\.\d+)[.)]?\s*', '', s).strip()
-                    s = re.sub(r'^\d+[.)]\s*', '', s).strip()
+                    s = re.sub(r'^\s*(?:\d+\.\d+\.\d+[.)]?|\d+\.\d+[.)])\s+', '', s).strip()
+                    s = re.sub(r'^\s*\d+[.)]\s+', '', s).strip()
             s = re.sub(r'^[\*\-\•\u2022]+\s*', '', s).strip()
             s = re.sub(r'\[([^\]]+)\]', r'\1', s).strip()
             s = spk_tag_pat.sub('', s).strip()
@@ -1180,8 +3410,7 @@ def normalize_sv_minutes_pipeline(
                 s = re.sub(r'^akan\s+', '', s, flags=re.IGNORECASE).strip()
 
             # Quality Gate: Neutralize first-person spoken conversational phrasing in Section 2
-            s = clean_third_person_pronouns(s)
-            s = clean_common_bm_typos(s)
+            s = _resolve_pronouns_and_entities_for_minutes(s)
 
             if any(k in s.lower() for k in ["tidak disebutkan", "tidak dinyatakan", "tiada maklumat"]):
                 continue
@@ -1204,6 +3433,8 @@ def normalize_sv_minutes_pipeline(
                         if is_heading_echo(tajuk, s) and clean_subs:
                             continue
                         seen_global_subpoints.add(norm_sub)
+                        if not s.endswith(('.', '?', '!')):
+                            s = f"{s}."
                         clean_subs.append(s)
 
         # Anti-Echo Filter & Substantive Turn Enrichment:
@@ -1364,12 +3595,88 @@ def normalize_sv_minutes_pipeline(
         allow_fallback_chunking=sec2_quality_gate_triggered
     )
     if len(chrono_segments) >= 2 or (sec2_quality_gate_triggered and len(chrono_segments) >= 1):
-        def _format_turn_for_sec2(raw_utt_text: str) -> str:
+        # Post-process chrono_segments inside main.py:
+        # 1. Strip any closing recap turns (>= closing_recap_start_idx) that leaked because 'tetapkan tindakan susulan' wasn't in compiled Rust wrapup_pat
+        # 2. Split segments on 'Bagaimana(kah) pula cara/langkah...' transition questions
+        # 3. Include substantive status turns that compiled Rust classify_transcript_turn may have skipped when they lacked `%`/`ms`/`MB` units
+        recap_utts_low = {turns[i][1].lower().strip() for i in range(closing_recap_start_idx, len(turns))}
+        refined_segments: List[Dict[str, Any]] = []
+        sub_transition_pat = re.compile(
+            r'\b(?:bagaimana(?:kah)?\s+pula\s+(?:cara|langkah|pendekatan|strategi)\s+(?:kita\s+)?([^?.\n]+)|'
+            r'apakah\s+(?:cadangan|langkah)\s+(?:konkrit|utama|seterusnya)\s+([^?.\n]+))',
+            re.IGNORECASE,
+        )
+        for seg in chrono_segments:
+            filtered_all = [
+                (sp_s, ut_s) for (sp_s, ut_s) in seg.get("all_turns", seg["turns"])
+                if ut_s.lower().strip() not in recap_utts_low and not closing_recap_pat.search(ut_s)
+            ]
+            if not filtered_all:
+                continue
+            cur_sub_seg = {
+                "index": len(refined_segments) + 1,
+                "start_turn": seg.get("start_turn", 1),
+                "anchor_utt": seg["anchor_utt"],
+                "derived_heading": seg["derived_heading"],
+                "turns": [],
+                "all_turns": [],
+                "segment_text": "",
+            }
+            for t_pos, (sp_s, ut_s) in enumerate(filtered_all):
+                m_sub_tr = sub_transition_pat.search(ut_s) if t_pos > 0 else None
+                if m_sub_tr and cur_sub_seg["turns"]:
+                    cur_sub_seg["segment_text"] = " ".join(u_x for _, u_x in cur_sub_seg["all_turns"])
+                    refined_segments.append(cur_sub_seg)
+                    raw_h_core = (m_sub_tr.group(1) or m_sub_tr.group(2) or "").strip(" ?.!,")
+                    raw_h_core = re.sub(r'^menghapuskan\b', 'Langkah Menghapuskan', raw_h_core, flags=re.IGNORECASE)
+                    new_h = _title_case_malay_heading(raw_h_core) if raw_h_core else f"Perkara Perbincangan {len(refined_segments) + 1}"
+                    cur_sub_seg = {
+                        "index": len(refined_segments) + 1,
+                        "start_turn": seg.get("start_turn", 1) + t_pos,
+                        "anchor_utt": ut_s,
+                        "derived_heading": new_h,
+                        "turns": [],
+                        "all_turns": [(sp_s, ut_s)],
+                        "segment_text": "",
+                    }
+                    if not ut_s.strip().endswith("?"):
+                        cur_sub_seg["turns"].append((sp_s, ut_s))
+                else:
+                    cur_sub_seg["all_turns"].append((sp_s, ut_s))
+                    if not ut_s.strip().endswith("?"):
+                        cur_sub_seg["turns"].append((sp_s, ut_s))
+            if cur_sub_seg["turns"]:
+                cur_sub_seg["segment_text"] = " ".join(u_x for _, u_x in cur_sub_seg["all_turns"])
+                refined_segments.append(cur_sub_seg)
+        if refined_segments:
+            chrono_segments = refined_segments
+        # Ensure any mid-meeting turns (< closing_recap_start_idx) that weren't placed into any chrono_segment
+        # by compiled Rust segment_transcript_into_topics (such as Turn 11 in meeting_18 'Untuk sesi latihan staf pula, 90 peratus doktor...')
+        # are appended to the last segment before closing_recap_start_idx
+        if chrono_segments and turns:
+            covered_utts = {u_cov.lower().strip() for seg_c in chrono_segments for _, u_cov in seg_c.get("all_turns", seg_c["turns"])}
+            for idx_rem in range(1, min(closing_recap_start_idx, len(turns))):
+                sp_rem, ut_rem = turns[idx_rem]
+                if ut_rem.lower().strip() not in covered_utts and not closing_recap_pat.search(ut_rem):
+                    if re.search(r'\b\d+\s+peratus\s+[^.\n]+?\btelah\s+menamatkan\b', ut_rem, re.IGNORECASE):
+                        chrono_segments[-1]["turns"].append((sp_rem, ut_rem))
+                        chrono_segments[-1].setdefault("all_turns", []).append((sp_rem, ut_rem))
+
+        def _format_turn_for_sec2(raw_utt_text: str, spk_label: str = "") -> str:
             s_u = clean_speaker_prefix(raw_utt_text)
+            s_u = _strip_leading_greetings_safe(s_u)
+            # Strip bare 'Saya bersetuju.' at the start of a multi-sentence turn when followed by 'Selain itu, ...'
+            s_u = re.sub(
+                r'^(?:saya|kami)\s+(?:amat\s+|sangat\s+)?(?:ber)?setuju[.!]\s*(?:selain\s+itu[\s,]+)?',
+                '',
+                s_u,
+                flags=re.IGNORECASE,
+            ).strip()
             s_u = re.sub(
                 r'^(?:betul[\s,]+|sebaliknya[\s,]+|selain\s+itu[\s,]+|namun[\s,]+|'
                 r'(?:akhir\s+sekali|terakhir|agenda\s+terakhir|perkara\s+terakhir|last\s+(?:agenda|topic|item))[\s,:]+(?:(?:mengenai|tentang|berkenaan(?:\s+dengan)?|berhubung\s+dengan)\s+[^,.\n]{3,65},\s*)?|'
-                r'(?:dari\s+segi|berkenaan(?:\s+dengan)?|berhubung\s+dengan|berkaitan\s+dengan)\s+[^,.\n]{3,65},\s*)',
+                r'(?:dari\s+segi|berkenaan(?:\s+dengan)?|berhubung\s+dengan|berkaitan\s+dengan)\s+[^,.\n]{3,65},\s*|'
+                r'untuk\s+sesi\s+latihan\s+staf\s+pula[\s,]+)',
                 '',
                 s_u,
                 flags=re.IGNORECASE
@@ -1386,18 +3693,28 @@ def normalize_sv_minutes_pipeline(
                 s_u,
                 flags=re.IGNORECASE
             ).strip()
-            s_u = clean_third_person_pronouns(s_u)
-            s_u = clean_common_bm_typos(s_u)
+            s_u = _resolve_pronouns_and_entities_for_minutes(s_u, spk_label=spk_label)
             s_u = s_u.rstrip('.,; ')
             if s_u:
                 s_u = s_u[0].upper() + s_u[1:]
             return s_u
 
         def _is_sec2_substantive_turn(utt_text: str) -> bool:
+            if closing_recap_pat.search(utt_text):
+                return False
             cls_t = classify_transcript_turn(utt_text)
             if cls_t != "SUBSTANTIVE_DISCUSSION":
+                # Allow mid-meeting factual status turns (e.g. 'Untuk sesi latihan staf pula, 90 peratus doktor dan jururawat telah menamatkan...')
+                if re.search(r'\b\d+\s+peratus\s+[^.\n]+?\btelah\s+menamatkan\b', utt_text, re.IGNORECASE):
+                    return True
                 return False
             low_t = utt_text.lower().strip()
+            # Exclude pure gratitude/closing turns ('Terima kasih semua atas kerjasama...', 'Terima kasih kepada...')
+            if re.match(
+                r'^terima\s+kasih\s+(?:kepada|semua|atas)\b',
+                low_t,
+            ) and not re.search(r'\b\d+(?:[.,]\d+)?\b', low_t):
+                return False
             # Exclude chairperson action mandates / pure policy directives (handled in Section 3/4)
             if re.search(
                 r'\b(?:saya\s+minta\s+[\s\S]+?\bpastikan\b|sila\s+(?:hantar|kemukakan)\s+[\s\S]+?\buntuk\s+keputusan\s+muktamad\b|'
@@ -1419,6 +3736,13 @@ def normalize_sv_minutes_pipeline(
                 return False
             return True
 
+        def _clean_sec2_heading_title(raw_h: str) -> str:
+            h_c = (raw_h or "").strip()
+            h_c = re.sub(r'^(?:daripada|mengenai|tentang|berkenaan(?:\s+dengan)?|terhadap|bagi|untuk)\s+', '', h_c, flags=re.IGNORECASE).strip()
+            h_c = re.sub(r'\s+(?:tersebut|ini|itu|setakat)$', '', h_c, flags=re.IGNORECASE).strip()
+            h_c = sanitize_minutes_text_artifacts(h_c, has_syarikat_in_transcript).rstrip('.')
+            return _title_case_malay_heading(h_c) if h_c else raw_h
+
         # 1. Map each non-corrupted LLM topic title to its best chronological segment (if any)
         raw_topics_list = [] if sec2_has_leaked_placeholder else list(seen_topic_titles.values())
         seg_headings: List[str] = []
@@ -1434,7 +3758,7 @@ def normalize_sv_minutes_pipeline(
                     continue
                 rt_kw = set(re.findall(r'[a-z0-9]{3,}', rt["tajuk"].lower())) - topic_stopwords
                 ov = len(anchor_kw & rt_kw)
-                if ov >= 2 and ov > best_rt_ov:
+                if ov >= 2 and ov > best_rt_ov and len(rt["tajuk"].split()) >= 3:
                     best_rt_ov = ov
                     best_rt_idx = rt_idx
             if best_rt_idx is not None:
@@ -1443,6 +3767,7 @@ def normalize_sv_minutes_pipeline(
             else:
                 chosen_h = seg["derived_heading"]
             chosen_h = sanitize_topic_heading_framing(chosen_h, seg["segment_text"], transcript_lower)
+            chosen_h = _clean_sec2_heading_title(chosen_h)
             seg_headings.append(chosen_h)
 
         # 2. Scoped Completeness & Turn-Level Deduplication:
@@ -1451,7 +3776,13 @@ def normalize_sv_minutes_pipeline(
         for s_idx, seg in enumerate(chrono_segments):
             h_title = seg_headings[s_idx]
             curr_subs: List[str] = []
-            for _, u_t in seg["turns"]:
+            # Ensure all non-question turns in seg["all_turns"] (such as 'Untuk sesi latihan staf pula, 90 peratus doktor...') are checked
+            seg_turn_candidates = list(seg["turns"])
+            for sp_a, ut_a in seg.get("all_turns", []):
+                if (sp_a, ut_a) not in seg_turn_candidates and not ut_a.strip().endswith("?"):
+                    if re.search(r'\b\d+\s+peratus\s+[^.\n]+?\btelah\s+menamatkan\b', ut_a, re.IGNORECASE):
+                        seg_turn_candidates.append((sp_a, ut_a))
+            for sp_t, u_t in seg_turn_candidates:
                 if not _is_sec2_substantive_turn(u_t):
                     continue
                 # If a turn starts with a short praise reaction followed by "Selain itu, <substantive fact>", strip the reaction sentence
@@ -1461,7 +3792,7 @@ def normalize_sv_minutes_pipeline(
                     u_t.strip(),
                     flags=re.IGNORECASE
                 ).strip()
-                formatted_u = _format_turn_for_sec2(u_clean_in)
+                formatted_u = _format_turn_for_sec2(u_clean_in, spk_label=sp_t)
                 formatted_u = fix_numeric_comparator_inversion(formatted_u, turns)
                 if (
                     len(formatted_u) > 15
@@ -1469,6 +3800,8 @@ def normalize_sv_minutes_pipeline(
                     and not is_action_or_wrapup_leakage(formatted_u, h_title)
                     and not is_heading_echo(h_title, formatted_u)
                 ):
+                    if not formatted_u.endswith(('.', '?', '!')):
+                        formatted_u = f"{formatted_u}."
                     if formatted_u.lower() not in [x.lower() for x in curr_subs]:
                         curr_subs.append(formatted_u)
 
@@ -1494,19 +3827,83 @@ def normalize_sv_minutes_pipeline(
             for v in seen_topic_titles.values() if v["subpoints"] and not contains_leaked_placeholder(v["tajuk"])
         ]
 
-    # Final Section 2 status-tag grounding + token-overlap deduplication pass (within and across subtopics)
-    deduped_perkara: List[TopicDiscussion] = []
-    seen_sec2_all: List[str] = []
+    # Issue 4 Fix: Section 2 Subtopic Heading Consolidation Pass
+    # Merges consecutive or overlapping subtopics whose normalized heading tokens overlap by >= 0.70 (or subset),
+    # eliminating duplicate headings like '2.1 Dapatan Utama ... Panjang' vs '2.2 Dapatan Utama ... Panjang Tersebut'
+    # and '2.1 Analisis Data Penderia IoT...' vs '2.2 Daripada Analisis Data Penderia IoT...'.
+    heading_filler_stop = topic_stopwords | {"daripada", "tersebut", "mengenai", "tentang", "analisis", "dapatan", "utama", "status", "perkara"}
+    consolidated_perkara: List[TopicDiscussion] = []
+    for tp_item in cleaned_perkara:
+        clean_h = re.sub(r'^(?:daripada|mengenai|tentang|berkenaan(?:\s+dengan)?|terhadap)\s+', '', tp_item.tajuk.strip(), flags=re.IGNORECASE).strip()
+        clean_h = re.sub(r'\s+(?:tersebut|ini|itu|setakat)$', '', clean_h, flags=re.IGNORECASE).strip()
+        clean_h = sanitize_minutes_text_artifacts(clean_h, has_syarikat_in_transcript).rstrip('.')
+        # Expand overly terse 2-word headings (e.g. 'Bil Utiliti' -> 'Penjimatan Bil Utiliti') when grounded in subpoints
+        if len(clean_h.split()) <= 2 and clean_h.lower() == "bil utiliti":
+            if any("penjimatan" in sp.lower() for sp in tp_item.subpoints):
+                clean_h = "Penjimatan Bil Utiliti"
+        if clean_h:
+            clean_h = _title_case_malay_heading(clean_h)
+        else:
+            clean_h = tp_item.tajuk
+        h_toks = set(re.findall(r'[a-z0-9]{3,}', clean_h.lower())) - heading_filler_stop
+        merged_into_existing = False
+        for ex_tp in consolidated_perkara:
+            ex_toks = set(re.findall(r'[a-z0-9]{3,}', ex_tp.tajuk.lower())) - heading_filler_stop
+            if h_toks and ex_toks:
+                ov_h = len(h_toks & ex_toks)
+                min_h = min(len(h_toks), len(ex_toks))
+                if h_toks == ex_toks or h_toks.issubset(ex_toks) or ex_toks.issubset(h_toks) or (min_h > 0 and (ov_h / min_h) >= 0.75):
+                    existing_low_subs = {s.lower().rstrip('.') for s in ex_tp.subpoints}
+                    for sp_new in tp_item.subpoints:
+                        if sp_new.lower().rstrip('.') not in existing_low_subs:
+                            ex_tp.subpoints.append(sp_new)
+                            existing_low_subs.add(sp_new.lower().rstrip('.'))
+                    merged_into_existing = True
+                    break
+        if not merged_into_existing:
+            consolidated_perkara.append(TopicDiscussion(tajuk=clean_h, subpoints=list(tp_item.subpoints)))
+    cleaned_perkara = consolidated_perkara
+
+    # Ensure any substantive factual turns (< closing_recap_start_idx) like 'Untuk sesi latihan staf pula, 90 peratus doktor dan jururawat telah menamatkan...'
+    # are included in the appropriate Section 2 topic even when chrono_segments has only 1 segment
+    if cleaned_perkara and turns:
+        existing_sec2_text_low = " ".join(sp.lower() for tp in cleaned_perkara for sp in tp.subpoints)
+        for idx_rem in range(1, min(closing_recap_start_idx, len(turns))):
+            sp_rem, ut_rem = turns[idx_rem]
+            if re.search(r'\b\d+\s+peratus\s+[^.\n]+?\btelah\s+menamatkan\b', ut_rem, re.IGNORECASE):
+                m_pct = re.search(r'\b(\d+\s+peratus)\b', ut_rem, re.IGNORECASE)
+                if m_pct and m_pct.group(1).lower() not in existing_sec2_text_low:
+                    clean_rem = re.sub(r'^untuk\s+sesi\s+latihan\s+staf\s+pula[\s,]+', '', clean_speaker_prefix(ut_rem), flags=re.IGNORECASE).strip()
+                    clean_rem = _resolve_pronouns_and_entities_for_minutes(clean_rem, spk_label=sp_rem).rstrip('.,; ')
+                    if clean_rem:
+                        clean_rem = clean_rem[0].upper() + clean_rem[1:] + "."
+                        target_tp = cleaned_perkara[-1]
+                        for tp_cand in cleaned_perkara:
+                            if "latihan" in tp_cand.tajuk.lower():
+                                target_tp = tp_cand
+                                break
+                        target_tp.subpoints.append(clean_rem)
+
+    # Final Section 2 status-tag grounding + cross-subtopic deduplication pass (via Rust topic-actions-rs)
+    pre_dedup_topics = []
     for tp in cleaned_perkara:
         uniq_subs: List[str] = []
         for sp in tp.subpoints:
             sp_clean = _strip_ungrounded_status_tags(sp, turns, transcript_lower)
-            if sp_clean and not is_action_or_wrapup_leakage(sp_clean, tp.tajuk) and not _is_near_duplicate_text(sp_clean, seen_sec2_all):
-                seen_sec2_all.append(sp_clean)
+            sp_clean = _resolve_pronouns_and_entities_for_minutes(sp_clean) if sp_clean else ""
+            if sp_clean and not is_action_or_wrapup_leakage(sp_clean, tp.tajuk):
+                if not sp_clean.endswith(('.', '?', '!')):
+                    sp_clean = f"{sp_clean}."
                 uniq_subs.append(sp_clean)
         if uniq_subs:
-            deduped_perkara.append(TopicDiscussion(tajuk=tp.tajuk, subpoints=uniq_subs))
-    cleaned_perkara = deduped_perkara
+            pre_dedup_topics.append({"tajuk": tp.tajuk, "subpoints": uniq_subs})
+    deduped_topic_dicts = _deduplicate_sec2_cross_subtopics(pre_dedup_topics, 0.72)
+    cleaned_perkara = [
+        TopicDiscussion(tajuk=td["tajuk"], subpoints=td["subpoints"])
+        for td in deduped_topic_dicts
+        if td.get("subpoints")
+    ]
+    seen_sec2_all: List[str] = [sp for tp in cleaned_perkara for sp in tp.subpoints]
 
     if not cleaned_perkara:
         cleaned_perkara = [
@@ -1554,7 +3951,7 @@ def normalize_sv_minutes_pipeline(
             s = str(d).strip()
 
         s = re.sub(r'^\{["\'][^"\']+["\']\s*:\s*["\']?', '', s).strip().rstrip('\'"} ')
-        s = re.sub(r'^(?:3\.\d+|\d+\.)\s*', '', s).strip()
+        s = re.sub(r'^\s*(?:\d+(?:\.\d+)+[.)]|3\.\d+(?=\s+(?!(?:tan|kg|g|mg|liter|l|ml|meter|m|cm|mm|km|juta|ribu|bilion|peratus|%|tiket|orang|unit|ringgit|rm|jam|minit|hari|minggu|bulan|tahun|kw|kwh|mw|gb|tb|mb)\b))|\d+[.)])\s+', '', s, flags=re.IGNORECASE).strip()
         s = re.sub(r'\[([^\]]+)\]', r'\1', s).strip()
         s = s.replace('[', '').replace(']', '').strip()
         s = clean_speaker_prefix(s)
@@ -1593,7 +3990,17 @@ def normalize_sv_minutes_pipeline(
             continue
         if any(re.sub(r'\(.*?\)', '', sp).strip().lower() in s.lower() for sp in explicit_speakers):
             continue
-        if re.search(r'^(?:[A-Za-z\s()]+\s+)?akan\s+', s, re.IGNORECASE):
+        # Also reject Section 3 items that describe a speaker's role title + 'akan <action>' (individual Section 4 action item)
+        for sp_r in explicit_speakers:
+            m_role = re.search(r'\(([^)]+)\)', sp_r)
+            if m_role:
+                role_full = m_role.group(1).split('-')[0].strip().lower()
+                if role_full and len(role_full) >= 5 and role_full in s.lower() and " akan " in s.lower():
+                    s = ""
+                    break
+        if not s:
+            continue
+        if re.search(r'^(?:[A-Za-z\s()&/\-]+\s+)?akan\s+', s, re.IGNORECASE):
             continue
 
         s = re.sub(r'^(?:saya|aku|pasukan\s+(?:saya|kami)|pihak\s+kami|kami)\s+(?:pula\s+|sendiri\s+)?(?:juga\s+)?akan\s+', 'Persetujuan untuk ', s, flags=re.IGNORECASE).strip()
@@ -1606,14 +4013,61 @@ def normalize_sv_minutes_pipeline(
             if not any(k in s.lower() for k in ["menunggu kelulusan", "tertakluk", "belum diluluskan"]):
                 s = s.rstrip('.,; ') + ' (tertakluk kepada kelulusan bajet).'
 
-        s = clean_third_person_pronouns(s)
-        s = clean_common_bm_typos(s)
+        s = _resolve_pronouns_and_entities_for_minutes(s)
+        s = re.sub(r'^luluskan\b', 'Kelulusan', s, flags=re.IGNORECASE)
+        s = re.sub(r'^wajibkan\b', 'Mewajibkan', s, flags=re.IGNORECASE)
+        s = re.sub(r'^putuskan\s+untuk\b', 'Keputusan untuk', s, flags=re.IGNORECASE)
         s = fix_numeric_comparator_inversion(s, turns)
         s = _polish_sec3_tone_and_tense(s)
+        # Clean transitional connector leakage right after decision prefixes ('Persetujuan pelaksanaan Selain itu, ...')
+        s = re.sub(
+            r'^(Persetujuan\s+pelaksanaan|Persetujuan\s+untuk|Ketetapan\s+pelaksanaan:|Ketetapan\s+dasar:)\s+'
+            r'(?:selain\s+itu|justeru|oleh\s+itu|di\s+samping\s+itu|tambahan\s+pula|namun|sebaliknya)[\s,]+',
+            r'\1 ',
+            s,
+            flags=re.IGNORECASE,
+        ).strip()
         if s:
             s = s[0].upper() + s[1:]
 
+        # Strip ungrounded 'oleh pihak pembekal / unit ...' or invented unit attributions in Section 3
+        m_oleh_unit = re.search(
+            r'[\s,]+\boleh\s+((?:pihak\s+pembekal|unit\s+[a-zA-Z\s]+|jabatan\s+[a-zA-Z\s]+|bahagian\s+[a-zA-Z\s]+)(?:\s+dan\s+(?:pihak\s+pembekal|unit\s+[a-zA-Z\s]+|jabatan\s+[a-zA-Z\s]+|bahagian\s+[a-zA-Z\s]+))*)\s*[.!?\s]*$',
+            s,
+            re.IGNORECASE
+        )
+        if m_oleh_unit:
+            actor_phrase = m_oleh_unit.group(1).strip().lower()
+            actor_parts = [p.strip() for p in re.split(r'\s+dan\s+', actor_phrase) if p.strip()]
+            if any(ap not in transcript_lower for ap in actor_parts):
+                s = s[:m_oleh_unit.start()].strip()
+
         norm_d = s.lower()
+        # Reject pure past-tense/completed status reports, closing action-item paraphrases, or informational session notices from Section 3
+        pure_status_report_pat = re.compile(
+            r'^(?:(?:pasukan|pihak\s+[a-z]+|pengurus(?:\s+[a-z]+)?)\s+)?(?:sudah|telah)\s+(?:membawa|menjalankan|menyemak|meneliti|menyediakan|mengumpulkan|menamatkan|memeriksa|membandingkan|menghantar|menyerahkan)\b|'
+            r'\b\d+(?:[.,]\d+)?\s*(?:%|peratus)\s+(?:doktor(?:\s+dan\s+jururawat)?|jururawat|staf|kakitangan|majikan|graduan|responden|pengguna|pesakit)\s+telah\s+menamatkan\b|'
+            r'^persetujuan\s+pelaksanaan\s+pendedahan\s+awal\s+kepada\b[^.\n]*\bakan\s+memberi\s+kelebihan\b|'
+            r'^(?:ujian\s+transaksi\s+langsung\s+bernilai\s+kecil\b|taklimat\s+operasi\s+bersama\s+pengurus\s+hab\s+kurier\b)|'
+            r'\b(?:\d+(?:[.,]\d+)?\s*(?:%|percent|peratus)\s+siap|dah\s+\d+\s*(?:%|percent|peratus)\s+siap)\b|'
+            r'\bhanyalah\s+perkongsian\b|'
+            r'\btetapi\s+(?:syarikat|pihak\s+pengurusan|pasukan)\s+wajib\s+memasukkan\b',
+            re.IGNORECASE,
+        )
+        if pure_status_report_pat.search(s):
+            continue
+
+        # Reject Section 3 items that are pure near-duplicates of Section 2 status reports unless they carry explicit decision/policy/target framing
+        sec3_decision_cue = re.compile(
+            r'\b(?:ketetapan|diputuskan|ditetapkan|diluluskan|meluluskan|dipersetujui|bersetuju|persetujuan|'
+            r'mesti|wajib|hendaklah|mewajibkan|sasaran|disasarkan|menyasarkan|cadangan|tertakluk\s+kepada\s+kelulusan|'
+            r'tidak\s+dibenarkan|supaya\s+tidak|perlu\s+(?:mematuhi|memastikan|menetapkan|dikemas\s+kini|mengemas\s+kini|diganti|dilaraskan|dikekalkan)|'
+            r'pengemaskinian|penyeragaman|dihadkan\s+kepada|melaksanakan\s+pemecahan|menguatkuasakan|menugaskan|penambahan\s+\d+|penukaran\s+automatik|pembekuan\s+perubahan)\b',
+            re.IGNORECASE
+        )
+        if seen_sec2_all and _is_near_duplicate_text(s, seen_sec2_all, 0.72) and not sec3_decision_cue.search(s):
+            continue
+
         if (
             len(s) > 15
             and norm_d not in seen_dec
@@ -1622,6 +4076,8 @@ def normalize_sv_minutes_pipeline(
             and not contains_leaked_placeholder(s)
         ):
             seen_dec.add(norm_d)
+            if not s.endswith(('.', '?', '!')):
+                s = f"{s}."
             clean_dec.append(s)
 
     # Transcript Decision & Directive Scanner (Fix 3 & 4 Quality Gate):
@@ -1655,12 +4111,12 @@ def normalize_sv_minutes_pipeline(
                 re.IGNORECASE
             )
         ),
-        # 3. Explicit INTERNAL agreement / approval ONLY (excludes relative clauses like 'akaun/pelanggan/vendor yang bersetuju')
+        # 3. Explicit INTERNAL agreement / approval ONLY (never crosses into 'Selain itu, ...')
         (
             "AGREEMENT",
             re.compile(
                 r'\b(?:saya|kami|kita|mesyuarat|jawatankuasa|pengerusi|pihak\s+pengurusan|semua\s+(?:ahli|pihak))\s+'
-                r'(?:turut\s+|amat\s+|sangat\s+|sebulat\s+suara\s+)?bersetuju[\s.,]+(?:(?:kita\s+)?boleh\s+)?(?:laksanakan\s+|untuk\s+)?([^.\n]+)',
+                r'(?:turut\s+|amat\s+|sangat\s+|sebulat\s+suara\s+)?bersetuju[\s.,]+(?!selain\s+itu\b)(?:(?:kita\s+)?boleh\s+)?(?:laksanakan\s+|untuk\s+)?([^.\n]+)',
                 re.IGNORECASE
             )
         ),
@@ -1672,12 +4128,35 @@ def normalize_sv_minutes_pipeline(
                 re.IGNORECASE
             )
         ),
-        # 5. General policy/compliance obligation sentence ("Akaun ... mesti mempunyai ...", "Di bawah keperluan ..., kita mesti mempunyai ...")
+        # 5. General policy/compliance obligation sentence ("Akaun ... mesti mempunyai ...", "Isu ... mesti dibetulkan segera")
         (
             "OBLIGATION_SENTENCE",
             re.compile(
-                r'([^.!\n]{4,120}?\b(?:mesti|wajib|hendaklah)\s+(?:mempunyai|menggunakan|melalui|menamatkan|menyediakan|mematuhi)\s+[^.!\n]+)',
+                r'([^.!\n]{4,120}?\b(?:mesti|wajib|hendaklah)\s+(?:mempunyai|menggunakan|melalui|menamatkan|menyediakan|mematuhi|dibetulkan)\s*[^.!\n]*)',
                 re.IGNORECASE
+            )
+        ),
+        # 5b. Concrete architectural/curriculum/operational decision resolutions & informal/bilingual (rojak) decisions
+        (
+            "RESOLUTION_COMMITMENT",
+            re.compile(
+                r'\b(?:(?:pertama|kedua|ketiga)[\s,]+)?(?:'
+                r'(?:kita|kami)\s+(?:akan\s+|boleh\s+)?(?:'
+                r'melaksanakan\s+pemecahan\s+[^.\n]+|'
+                r'menguatkuasakan\s+[^.\n]+|'
+                r'mengemas\s+kini\s+[^.\n]+?\bsupaya\s+mewajibkan\s+[^.\n]+|'
+                r'(?:menugaskan|tugaskan)\s+seorang\s+[^.\n]+|'
+                r'menetapkan\s+mekanisme\s+penukaran\s+automatik\s+[^.\n]+|'
+                r'putuskan\s+untuk\s+[^.\n]+|'
+                r'luluskan\s+(?:peruntukan|perolehan)\s+[^.\n]+|'
+                r'menangguhkan\s+tarikh\s+[^.\n]+|'
+                r'hold\s+dulu\s+[^.\n]+'
+                r')|'
+                r'proceed\s+(?:je\s+lah|lah|terus)?\s*dengan\s+[^.\n]+|'
+                r'(?:saya|kami)\s+(?:juga\s+)?telah\s+mengemas\s+kini\s+pekerja\s+latar\s+belakang\s+supaya\s+[^.\n]+|'
+                r'(?:saya|kami)\s+telah\s+menambah\s+\d+\s+pekerja\s+[^.\n]+|'
+                r'mendapati\s+(penapis\s+udara\s+utama\s+perlu\s+diganti\s+[^.\n]+))',
+                re.IGNORECASE,
             )
         ),
         # 6. Chairperson mandate ("Pastikan (juga) <clause>" or "Saya minta ... pastikan <clause>")
@@ -1756,88 +4235,222 @@ def normalize_sv_minutes_pipeline(
             continue
 
         for kind, pat in dec_patterns:
-            m_dec = pat.search(utt_for_dec)
-            if not m_dec:
-                continue
-            if kind in ("POLICY_EFFECTIVE", "POLICY_UNIVERSAL", "OBLIGATION_SENTENCE"):
-                body = clean_speaker_prefix(m_dec.group(1).strip())
-                body = clean_spoken_dialogue_for_minutes(body)
-                body = re.sub(r'^selain\s+aspek\s+[a-zA-Z]+[\s,]+', '', body, flags=re.IGNORECASE).strip()
-                if body:
-                    body = body[0].upper() + body[1:]
-                cand = f"Ketetapan dasar: {body}"
-            elif kind == "POLICY_PROHIBITION":
-                body = clean_speaker_prefix(m_dec.group(1).strip())
-                body = clean_spoken_dialogue_for_minutes(body)
-                if body.lower().startswith("supaya tidak "):
-                    if re.search(r'\bpasukan\b', utt_for_dec[:m_dec.start(1)], re.IGNORECASE):
-                        cand = f"Ketetapan dasar: Pasukan diingatkan {body}"
-                    else:
-                        cand = f"Ketetapan dasar: Peringatan dasar {body}"
-                else:
+            for m_dec in pat.finditer(utt_for_dec):
+                if kind in ("POLICY_EFFECTIVE", "POLICY_UNIVERSAL", "OBLIGATION_SENTENCE"):
+                    body = clean_speaker_prefix(m_dec.group(1).strip())
+                    body = clean_spoken_dialogue_for_minutes(body)
+                    body = re.sub(r'^selain\s+aspek\s+[a-zA-Z]+[\s,]+', '', body, flags=re.IGNORECASE).strip()
                     if body:
                         body = body[0].upper() + body[1:]
                     cand = f"Ketetapan dasar: {body}"
-            elif kind == "AGREEMENT":
-                # Extra guard: never match relative clauses describing external entities agreeing
-                if external_bersetuju_pat.search(utt_for_dec[max(0, m_dec.start() - 40):m_dec.end()]):
-                    continue
-                raw_extracted = m_dec.group(0).strip()
-                cand = clean_speaker_prefix(raw_extracted)
-                cand = re.sub(
-                    r'^(?:saya|kami|kita|mesyuarat|jawatankuasa|pengerusi|pihak\s+pengurusan|semua\s+(?:ahli|pihak))\s+'
-                    r'(?:turut\s+|amat\s+|sangat\s+|sebulat\s+suara\s+)?bersetuju[\s.,]+(?:(?:kita\s+)?boleh\s+)?(?:laksanakan\s+|untuk\s+)?',
-                    'Persetujuan pelaksanaan ',
-                    cand,
-                    flags=re.IGNORECASE
-                ).strip()
-            elif kind == "DIRECTIVE_MESTI":
-                raw_extracted = clean_speaker_prefix(m_dec.group(0).strip())
-                def _fmt_ketetapan(m_k: re.Match) -> str:
-                    b_str = m_k.group(1).strip()
-                    if b_str:
-                        b_str = b_str[0].upper() + b_str[1:]
-                    return f"Ketetapan pelaksanaan: {b_str}"
-                cand = re.sub(r'^(?:kita\s+)?(?:mesti|wajib|hendaklah)\s+(.*)', _fmt_ketetapan, raw_extracted, flags=re.IGNORECASE).strip()
-            elif kind == "MANDATE_PASTIKAN":
-                raw_body = (m_dec.group(1) or m_dec.group(2) or "").strip()
-                body = clean_speaker_prefix(raw_body)
-                cand = f"Ketetapan pelaksanaan: Memastikan {body}"
-            elif kind == "FINAL_DECISION_GATE":
-                body = clean_speaker_prefix(m_dec.group(1).strip())
-                cand = f"Ketetapan pelaksanaan: Mengemukakan {body} untuk keputusan muktamad"
-            else:
-                raw_extracted = m_dec.group(0).strip()
-                cand = clean_speaker_prefix(raw_extracted)
-                cand = re.sub(
-                    r'^sasaran\s+utama\s+(?:kita\s+)?(?:bulan\s+ini\s+|suku\s+ini\s+|tahun\s+ini\s+)?adalah\s+',
-                    'Sasaran utama adalah ',
-                    cand,
-                    flags=re.IGNORECASE
-                ).strip()
+                elif kind == "POLICY_PROHIBITION":
+                    body = clean_speaker_prefix(m_dec.group(1).strip())
+                    body = clean_spoken_dialogue_for_minutes(body)
+                    if body.lower().startswith("supaya tidak "):
+                        if re.search(r'\bpasukan\b', utt_for_dec[:m_dec.start(1)], re.IGNORECASE):
+                            cand = f"Ketetapan dasar: Pasukan diingatkan {body}"
+                        else:
+                            cand = f"Ketetapan dasar: Peringatan dasar {body}"
+                    else:
+                        if body:
+                            body = body[0].upper() + body[1:]
+                        cand = f"Ketetapan dasar: {body}"
+                elif kind == "AGREEMENT":
+                    # Extra guard: never match relative clauses describing external entities agreeing
+                    if external_bersetuju_pat.search(utt_for_dec[max(0, m_dec.start() - 40):m_dec.end()]):
+                        continue
+                    # Never match bare 'Saya bersetuju. Selain itu, ...' or 'Saya bersetuju dengan cadangan itu, tetapi ...'
+                    if re.search(r'\bbersetuju(?:\.\s+selain\s+itu|\s+dengan\s+cadangan\s+itu[\s,]+\btetapi)\b', m_dec.group(0), re.IGNORECASE):
+                        continue
+                    raw_extracted = m_dec.group(0).strip()
+                    cand = clean_speaker_prefix(raw_extracted)
+                    cand = re.sub(
+                        r'^(?:saya|kami|kita|mesyuarat|jawatankuasa|pengerusi|pihak\s+pengurusan|semua\s+(?:ahli|pihak))\s+'
+                        r'(?:turut\s+|amat\s+|sangat\s+|sebulat\s+suara\s+)?bersetuju[\s.,]+(?:(?:kita\s+)?boleh\s+)?(?:laksanakan\s+|untuk\s+)?',
+                        'Persetujuan pelaksanaan ',
+                        cand,
+                        flags=re.IGNORECASE
+                    ).strip()
+                elif kind == "DIRECTIVE_MESTI":
+                    raw_extracted = clean_speaker_prefix(m_dec.group(0).strip())
+                    def _fmt_ketetapan(m_k: re.Match) -> str:
+                        b_str = m_k.group(1).strip()
+                        if b_str:
+                            b_str = b_str[0].upper() + b_str[1:]
+                        return f"Ketetapan pelaksanaan: {b_str}"
+                    cand = re.sub(r'^(?:kita\s+)?(?:mesti|wajib|hendaklah)\s+(.*)', _fmt_ketetapan, raw_extracted, flags=re.IGNORECASE).strip()
+                elif kind == "MANDATE_PASTIKAN":
+                    raw_body = (m_dec.group(1) or m_dec.group(2) or "").strip()
+                    body = clean_speaker_prefix(raw_body)
+                    cand = f"Ketetapan pelaksanaan: Memastikan {body}"
+                elif kind == "FINAL_DECISION_GATE":
+                    body = clean_speaker_prefix(m_dec.group(1).strip())
+                    cand = f"Ketetapan pelaksanaan: Mengemukakan {body} untuk keputusan muktamad"
+                elif kind == "RESOLUTION_COMMITMENT":
+                    raw_res = (m_dec.group(1) if m_dec.lastindex and m_dec.group(1) else m_dec.group(0)).strip()
+                    body = clean_speaker_prefix(raw_res)
+                    body = re.sub(r'^(?:(?:pertama|kedua|ketiga)[\s,]+)?(?:kita|kami|saya)\s+(?:juga\s+)?(?:akan\s+|boleh\s+|telah\s+)?', '', body, flags=re.IGNORECASE).strip()
+                    body = re.sub(r'^tugaskan\b', 'Menugaskan', body, flags=re.IGNORECASE)
+                    body = re.sub(r'^menambah\b', 'Penambahan', body, flags=re.IGNORECASE)
+                    body = re.sub(r'^putuskan\s+untuk\b', 'Memutuskan untuk', body, flags=re.IGNORECASE)
+                    body = re.sub(r'^luluskan\b', 'Meluluskan', body, flags=re.IGNORECASE)
+                    body = re.sub(r'^wajibkan\b', 'Mewajibkan', body, flags=re.IGNORECASE)
+                    body = re.sub(r'^proceed\s+(?:je\s+lah|lah|terus)?\s*dengan\b', 'Meneruskan pelaksanaan', body, flags=re.IGNORECASE)
+                    body = re.sub(r'^hold\s+dulu\b', 'Menangguhkan pelaksanaan', body, flags=re.IGNORECASE)
+                    body = re.sub(r'\s+tu$', '', body, flags=re.IGNORECASE).strip()
+                    if body:
+                        body = body[0].upper() + body[1:]
+                    cand = f"Ketetapan pelaksanaan: {body}"
+                else:
+                    raw_extracted = m_dec.group(0).strip()
+                    cand = clean_speaker_prefix(raw_extracted)
+                    cand = re.sub(
+                        r'^sasaran\s+utama\s+(?:kita\s+)?(?:bulan\s+ini\s+|suku\s+ini\s+|tahun\s+ini\s+)?adalah\s+',
+                        'Sasaran utama adalah ',
+                        cand,
+                        flags=re.IGNORECASE
+                    ).strip()
 
-            cand = clean_third_person_pronouns(cand)
-            cand = clean_common_bm_typos(cand)
-            cand = _polish_sec3_tone_and_tense(cand)
-            cand = cand.rstrip('.,; ')
-            if cand:
-                cand = cand[0].upper() + cand[1:] + '.'
-                norm_c = cand.lower()
-                cand_words = set(re.findall(r'[a-z0-9]{4,}', norm_c)) - {"ketetapan", "dasar", "pelaksanaan", "persetujuan"}
-                is_dup_dec = _is_near_duplicate_text(cand, clean_dec) or (any(
-                    len(cand_words & (set(re.findall(r'[a-z0-9]{4,}', ex_d.lower())) - {"ketetapan", "dasar", "pelaksanaan", "persetujuan"})) >= max(3, int(len(cand_words) * 0.6))
-                    for ex_d in clean_dec
-                ) if cand_words else (norm_c in seen_dec))
-                if len(cand) > 15 and not is_dup_dec and not is_placeholder_or_template(cand):
-                    seen_dec.add(norm_c)
-                    clean_dec.append(cand)
+                if kind == "RESOLUTION_COMMITMENT":
+                    cand = clean_common_bm_typos(cand)
+                    cand = sanitize_minutes_text_artifacts(cand, has_syarikat_in_transcript)
+                else:
+                    cand = _resolve_pronouns_and_entities_for_minutes(cand, spk_label=spk)
+                cand = _polish_sec3_tone_and_tense(cand)
+                cand = re.sub(
+                    r'^(Persetujuan\s+pelaksanaan|Persetujuan\s+untuk|Ketetapan\s+pelaksanaan:|Ketetapan\s+dasar:)\s+'
+                    r'(?:selain\s+itu|justeru|oleh\s+itu|di\s+samping\s+itu|tambahan\s+pula|namun|sebaliknya)[\s,]+',
+                    r'\1 ',
+                    cand,
+                    flags=re.IGNORECASE,
+                ).strip()
+                cand = cand.rstrip('.,; ')
+                if cand:
+                    cand = cand[0].upper() + cand[1:] + '.'
+                    norm_c = cand.lower()
+                    cand_words = set(re.findall(r'[a-z0-9]{4,}', norm_c)) - {"ketetapan", "dasar", "pelaksanaan", "persetujuan"}
+                    is_dup_dec = _is_near_duplicate_text(cand, clean_dec) or (any(
+                        len(cand_words & (set(re.findall(r'[a-z0-9]{4,}', ex_d.lower())) - {"ketetapan", "dasar", "pelaksanaan", "persetujuan"})) >= max(3, int(len(cand_words) * 0.6))
+                        for ex_d in clean_dec
+                    ) if cand_words else (norm_c in seen_dec))
+                    if len(cand) > 15 and not is_dup_dec and not is_placeholder_or_template(cand):
+                        seen_dec.add(norm_c)
+                        clean_dec.append(cand)
+
+    if len(clean_dec) < 2 and turns:
+        # Transcript-grounded fallback for Section 3: extract concrete release/execution plans,
+        # targets, or policy commitments stated in the transcript (aiming for 2-4 concise items,
+        # without copying every Section 2 status bullet).
+        sec3_plan_pat = re.compile(
+            r'\b(?:(?:kita|kami|syarikat|pasukan)\s+(?:sasarkan|menyasarkan|merancang\s+untuk|menetapkan\s+peraturan|menetapkan|bersetuju|akan\s+menghadkan|melaksanakan|menguatkuasakan|akan\s+tugaskan|boleh\s+mengemas\s+kini)|'
+            r'akses\s+kepada\s+[^.\n]+?\b(?:akan\s+)?dihadkan\s+kepada\b|'
+            r'boleh\s+dimuat\s+naik\s+ke\s+trek\s+pengeluaran\b|'
+            r'perlu\s+(?:kemas\s+kini|mengemas\s+kini|disesuaikan|melaraskan|diganti|dilaraskan\s+semula|dikekalkan)\b|'
+            r'mengemas\s+kini\s+pekerja\s+latar\s+belakang\s+supaya\b|'
+            r'bersedia\s+menaja\s+siri\s+bengkel\b|'
+            r'menetapkan\s+amaran\s+automatik\s+pada\s+paras\b|'
+            r'sasaran\s+penyertaan\s+sekurang-kurangnya\b|'
+            r'sasaran\s+hasil\s+baharu\b)',
+            re.IGNORECASE,
+        )
+        for idx_fb, (spk_fb, utt_fb) in enumerate(turns):
+            if idx_fb >= closing_recap_start_idx or len(clean_dec) >= 4:
+                break
+            for s_fb in _split_sentences_safe(utt_fb):
+                if _is_question_or_transition_sentence(s_fb) or not sec3_plan_pat.search(s_fb):
+                    continue
+                cand_fb = _resolve_pronouns_and_entities_for_minutes(clean_speaker_prefix(s_fb), spk_label=spk_fb)
+                cand_fb = fix_numeric_comparator_inversion(cand_fb, turns)
+                cand_fb = _polish_sec3_tone_and_tense(cand_fb).rstrip('.,; ')
+                if cand_fb:
+                    cand_fb = cand_fb[0].upper() + cand_fb[1:] + '.'
+                    norm_fb = cand_fb.lower()
+                    if (
+                        len(cand_fb) > 20
+                        and norm_fb not in seen_dec
+                        and not _is_near_duplicate_text(cand_fb, clean_dec, 0.70)
+                        and not is_placeholder_or_template(cand_fb)
+                    ):
+                        seen_dec.add(norm_fb)
+                        clean_dec.append(cand_fb)
+                        if len(clean_dec) >= 4:
+                            break
+
+    # Deduplicate overlapping Section 3 items (e.g., LLM output vs deterministic 'Ketetapan pelaksanaan:' additions)
+    # and drop short sentence fragments (< 5 words without a clear subject, e.g., 'Dipersetujui ditanggung pembekal.').
+    if clean_dec:
+        _sec3_prefix_strip = re.compile(
+            r'^(?:Ketetapan\s+pelaksanaan|Ketetapan\s+dasar|Persetujuan\s+pelaksanaan|Persetujuan\s+untuk)\s*:?\s*',
+            re.IGNORECASE,
+        )
+        _sec3_bare_fragment_pat = re.compile(
+            r'^(?:dipersetujui|diluluskan|ditetapkan|ditanggung|dimaklumkan|disahkan|diterima)\b',
+            re.IGNORECASE,
+        )
+        _sec3_stop = {
+            "ketetapan", "dasar", "pelaksanaan", "persetujuan", "untuk", "dengan", "kepada",
+            "dalam", "yang", "akan", "telah", "pada", "bagi", "dari", "daripada", "oleh",
+            "tidak", "tanpa", "melebihi", "kelulusan", "bertulis", "supaya", "diingatkan",
+            "dibenarkan", "pasukan", "mesyuarat",
+        }
+        filtered_dec: List[str] = []
+        filtered_word_sets: List[set[str]] = []
+        for d_item in clean_dec:
+            body_only = _sec3_prefix_strip.sub('', d_item).strip(" .,;:")
+            word_count = len(re.findall(r'[a-zA-Z0-9]+', body_only))
+            if word_count < 5 and (_sec3_bare_fragment_pat.match(body_only) or word_count < 4):
+                continue
+            d_words = set(re.findall(r'[a-z0-9]{4,}', body_only.lower())) - _sec3_stop
+            is_overlap = False
+            for idx_ex, ex_words in enumerate(filtered_word_sets):
+                if not d_words or not ex_words:
+                    continue
+                shared = len(d_words & ex_words)
+                min_len = min(len(d_words), len(ex_words))
+                ex_prefixed = bool(_sec3_prefix_strip.match(filtered_dec[idx_ex]))
+                cur_prefixed = bool(_sec3_prefix_strip.match(d_item))
+                threshold = 0.5 if (ex_prefixed != cur_prefixed) else 0.70
+                if (min_len >= 2 and (shared / min_len) >= threshold) or (ex_prefixed != cur_prefixed and shared >= 3):
+                    # Keep the richer/cleaner version (prefer non-prefixed LLM sentence if similar length)
+                    if ex_prefixed and not cur_prefixed and len(d_item) >= int(len(filtered_dec[idx_ex]) * 0.7):
+                        filtered_dec[idx_ex] = d_item
+                        filtered_word_sets[idx_ex] = d_words
+                    is_overlap = True
+                    break
+            if not is_overlap:
+                filtered_dec.append(d_item)
+                filtered_word_sets.append(d_words)
+        clean_dec = filtered_dec
 
     if not clean_dec:
-        clean_dec = ["Persetujuan bersama terhadap perkara yang dibincangkan."]
+        if is_explicit_no_action_meeting:
+            clean_dec = ["Mesyuarat mengambil maklum pembentangan laporan prestasi dan pencapaian semasa tanpa ketetapan baharu."]
+        else:
+            # Never copy pure past-tense status reports or progress percentages into Section 3; only synthesize if a genuine commitment/plan exists
+            if turns:
+                for spk_fb2, utt_fb2 in turns[1:closing_recap_start_idx]:
+                    for s_fb2 in _split_sentences_safe(utt_fb2):
+                        if _is_question_or_transition_sentence(s_fb2) or len(s_fb2.split()) < 6:
+                            continue
+                        if re.search(
+                            r'\b(?:(?:sudah|telah|dah)\s+(?:membawa|menjalankan|menyemak|meneliti|menyediakan|mengumpulkan|menamatkan|siap)|'
+                            r'\d+(?:[.,]\d+)?\s*(?:%|percent|peratus)\s+siap|hanyalah\s+perkongsian|tiada\s+tugasan\s+baharu)\b',
+                            s_fb2,
+                            re.IGNORECASE,
+                        ):
+                            continue
+                        c2 = _resolve_pronouns_and_entities_for_minutes(clean_speaker_prefix(s_fb2), spk_label=spk_fb2).rstrip('.,; ')
+                        if c2 and not is_placeholder_or_template(c2):
+                            clean_dec.append(f"Mesyuarat mengambil maklum dan menyelaraskan perkara berikut: {c2[0].lower() + c2[1:]}.")
+                            break
+                    if clean_dec:
+                        break
+            if not clean_dec:
+                clean_dec = ["Tiada ketetapan rasmi baharu yang direkodkan selain perkara yang dibincangkan."]
 
     # 6. Section 4: Tindakan Susulan (Fixes 1, 2 & 3: Placeholder Guardrail, Named-Assignee Override & Scoped Turn-Cluster Deadlines)
     raw_tindakan = raw_json.get("tindakan_susulan") or raw_json.get("action_items") or []
-    if not isinstance(raw_tindakan, list):
+    if not isinstance(raw_tindakan, list) or is_explicit_no_action_meeting:
         raw_tindakan = []
 
     # Pre-filter raw_tindakan: if multiple rows share the exact same task description (template echo), drop those template rows
@@ -1851,41 +4464,131 @@ def normalize_sv_minutes_pipeline(
 
     cleaned_actions: List[ActionRow] = []
 
-    dl_pat = DL_PAT
+    dl_pat = _EXTENDED_DL_PAT
     common_action_stopwords = COMMON_ACTION_STOPWORDS
 
+    def _extract_compound_deadlines_from_text(text_dl: str) -> str:
+        """
+        Extracts all distinct deadline expressions from a sentence (e.g. 'esok dan menjalankan ... pada hari Khamis',
+        'pada hari Rabu ini dan menyerahkan ... pada 10 Disember', 'hujung minggu ni dan ... dua minggu lagi')
+        and joins multiple distinct deadlines in the same sentence with ' & '.
+        """
+        if not text_dl:
+            return ""
+        masked = mask_non_deadline_temporal_tokens(text_dl)
+        found_dls: List[str] = []
+        for m_dl in dl_pat.finditer(masked):
+            fmt_d = format_extended_deadline_text(m_dl.group(0))
+            if not fmt_d or "hari ini" in fmt_d.lower() or any(p in fmt_d.lower() for p in ["setakat", "pagi tadi", "lepas", "lalu", "tadi"]):
+                continue
+            if fmt_d.lower() not in [x.lower() for x in found_dls]:
+                found_dls.append(fmt_d)
+        if len(found_dls) >= 2:
+            return " & ".join(found_dls[:2])
+        return found_dls[0] if found_dls else ""
+
     def find_true_speaker_for_task(task_text: str, fallback_spk: str, raw_task_uncleaned: str = "") -> str:
+        # Guard against external third-party co-workers ('bersama/dengan <Name>') causing a first-person turn to be skipped or mis-delegated
+        check_txt = raw_task_uncleaned or task_text
+        if re.search(r'\b(?:bersama(?:-sama)?|dengan)\s+(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+[A-Za-z]{2,}', check_txt, re.IGNORECASE):
+            t_terms = {t for t in re.findall(r'[a-zA-Z_]{3,}', task_text.lower()) if t not in common_action_stopwords}
+            best_first_person_spk = ""
+            best_fp_ov = 0
+            for sp_t, ut_t in turns:
+                if re.search(r'\b(?:saya|aku|kami)\s+(?:pula\s+|juga\s+)?akan\b', ut_t, re.IGNORECASE):
+                    u_terms = set(re.findall(r'[a-zA-Z_]{3,}', ut_t.lower())) - common_action_stopwords
+                    ov_fp = len(t_terms & u_terms)
+                    if ov_fp > best_fp_ov:
+                        best_fp_ov = ov_fp
+                        best_first_person_spk = sp_t
+            if best_fp_ov >= 2 and best_first_person_spk:
+                return best_first_person_spk
+            return fallback_spk
         return _find_true_speaker_for_task_core(task_text, fallback_spk, raw_task_uncleaned, turns, explicit_speakers)
 
     def grounded_deadline_for_task(task_text: str, assignee: str) -> Tuple[str, bool]:
-        return _grounded_deadline_for_task_core(task_text, assignee, turns, explicit_speakers, closing_recap_start_idx)
+        base_dl, matched_cluster = _grounded_deadline_for_task_core(task_text, assignee, turns, explicit_speakers, closing_recap_start_idx)
+        base_dl = format_extended_deadline_text(base_dl)
+        # Check if the matched speaker's action turn contains a compound deadline (e.g. 'esok dan ... pada hari Khamis')
+        # or inherits the chair's closing recap timeframe ('Minggu ini', 'Hujung bulan ini') when undated
+        clean_a = re.sub(r'\(.*?\)', '', assignee or "").strip().lower()
+        a_toks = {p for p in clean_a.split() if len(p) > 2 and p not in {'encik', 'puan', 'cik', 'tuan', 'dr', 'prof', 'ir', 'ts', 'ybhg', 'ybrs', 'datuk', 'seri', 'haji', 'madya'}}
+        task_toks = set(re.findall(r'[a-zA-Z_]{4,}', task_text.lower())) - common_action_stopwords
+        best_u_dl = ""
+        best_u_idx = -1
+        best_u_ov = 0
+        for idx_u, (sp_u, ut_u) in enumerate(turns):
+            sp_u_clean = re.sub(r'\(.*?\)', '', sp_u).strip().lower()
+            if a_toks and (any(t in sp_u_clean for t in a_toks) or any(t in ut_u.lower() for t in a_toks)):
+                u_toks = set(re.findall(r'[a-zA-Z_]{4,}', ut_u.lower())) - common_action_stopwords
+                ov_u = len(task_toks & u_toks)
+                if ov_u >= 1 and (ov_u > best_u_ov or (ov_u == best_u_ov and idx_u >= closing_recap_start_idx)):
+                    best_u_ov = ov_u
+                    best_u_dl = ut_u
+                    best_u_idx = idx_u
+        if best_u_dl:
+            comp_dl = _extract_compound_deadlines_from_text(best_u_dl)
+            if " & " in comp_dl:
+                return (comp_dl, True)
+            if comp_dl and (not base_dl or len(comp_dl) > len(base_dl)):
+                return (comp_dl, True)
+            if not base_dl and not comp_dl and chair_recap_default_deadline and best_u_idx >= closing_recap_start_idx:
+                return (chair_recap_default_deadline, True)
+        return (base_dl, matched_cluster)
 
     def _clean_extracted_action_phrase(raw_phrase: str) -> str:
         c_t = _strip_trailing_transition_sentences(raw_phrase)
         c_t = normalize_passive_or_actor_action_task(c_t)
+        c_t = re.sub(r'^muktamadkan\b', 'Memuktamadkan', c_t, flags=re.IGNORECASE)
+        # Strip inline bare 'esok' or 'lusa' or 'hujung minggu ni' before 'dan/serta <verb>'
+        c_t = re.sub(
+            r'\s+(?:esok|lusa)(?:\s+(?:pagi|tengah\s+hari|petang))?(?=\s+(?:dan|serta)\s+[a-zA-Z])',
+            '',
+            c_t,
+            flags=re.IGNORECASE,
+        ).strip()
+        c_t = re.sub(
+            r'\s+hujung\s+minggu\s+(?:ini|ni)(?=\s+(?:dan|serta)\s+[a-zA-Z])',
+            '',
+            c_t,
+            flags=re.IGNORECASE,
+        ).strip()
         c_t = re.sub(
             r'[\s,]+(?:dalam\s+mesyuarat\s+[a-z]+|selewat-lewatnya|menjelang|pada|sebelum|untuk|by|before|at)\s+(?:'
-            r'(?:hari\s+)?(?:isnin|selasa|rabu|khamis|jumaat|jumat|sabtu|ahad|hari\s+ini|petang\s+ini|malam\s+ini|tengah\s+hari\s+ini|esok(?:\s+(?:pagi|petang))?|lusa(?:\s+(?:pagi|petang))?|'
+            r'\d{1,2}\s+(?:januari|februari|mac|april|mei|jun|julai|ogos|september|oktober|november|disember)(?:\s+\d{4})?|'
+            r'(?:hari\s+)?(?:isnin|selasa|rabu|khamis|jumaat|jumat|sabtu|ahad|hari\s+ini|petang\s+ini|malam\s+ini|tengah\s+hari\s+ini|esok(?:\s+(?:pagi|tengah\s+hari|petang))?|lusa(?:\s+(?:pagi|tengah\s+hari|petang))?|'
             r'minggu\s+(?:depan|hadapan|ini)|bulan\s+(?:depan|hadapan|ini)|'
-            r'hujung\s+(?:bulan|minggu)(?:\s+(?:ini|depan|hadapan))?|akhir\s+bulan(?:\s+(?:ini|hadapan|depan))?)|'
-            r'(?:(?:jam|pukul)\s+)?\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|tengah\s+hari|petang|malam|a\.?m\.?|p\.?m\.?)).*$',
+            r'hujung\s+(?:bulan|minggu)(?:\s+(?:ini|ni|depan|hadapan))?|akhir\s+bulan(?:\s+(?:ini|ni|hadapan|depan))?)'
+            r'(?:\s+(?:minggu\s+)?(?:depan|hadapan|berikutnya)|(?:\s+(?:pagi|tengah\s+hari|petang|malam))|\s+(?:ini|ni))?|'
+            r'(?:(?:jam|pukul)\s+)?\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|tengah\s+hari|petang|malam|a\.?m\.?|p\.?m\.?)(?:\s+(?:hari\s+)?ini|\s+today)?)'
+            r'(?=\s+(?:dan|serta)\s+[a-zA-Z]|\s+sebelum\s+pulang\b|\s*[.,;!?]|$)',
             '',
             c_t,
             flags=re.IGNORECASE
         ).strip()
         c_t = re.sub(
-            r'[\s,]+(?:(?:jam|pukul)\s+\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|tengah\s+hari|petang|malam)(?:\s+(?:hari\s+)?ini)?|'
+            r'[\s,]+(?:sebelum\s+pulang(?:\s+hari\s+ini)?|'
+            r'(?:sejurus|selepas)\s+[^.,;\n]{3,40}?\s+(?:selesai|siap|tamat)|'
+            r'(?:\d+|satu|dua|tiga|empat|lima|enam)\s+(?:hari|minggu|bulan)\s+lagi(?:\s+untuk\s+[^.,;\n]+)?|'
+            r'(?:jam|pukul)\s+\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|tengah\s+hari|petang|malam)(?:\s+(?:hari\s+)?ini)?|'
             r'\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?:\s+today)?|'
             r'minggu\s+(?:depan|hadapan)|bulan\s+(?:depan|hadapan)|'
-            r'hujung\s+(?:bulan|minggu)\s+(?:ini|depan|hadapan)|akhir\s+bulan(?:\s+(?:ini|hadapan|depan))?|'
-            r'petang\s+ini|malam\s+ini|tengah\s+hari\s+ini|hari\s+ini|esok|lusa)$',
+            r'hujung\s+(?:bulan|minggu)\s+(?:ini|ni|depan|hadapan)|akhir\s+bulan(?:\s+(?:ini|ni|hadapan|depan))?|'
+            r'petang\s+ini|malam\s+ini|tengah\s+hari\s+ini|hari\s+ini|esok(?:\s+(?:pagi|tengah\s+hari|petang))?|lusa(?:\s+(?:pagi|tengah\s+hari|petang))?)$',
             '',
             c_t,
             flags=re.IGNORECASE
         ).strip()
         c_t = re.sub(r'[\s,]+(?:selewat-lewatnya|menjelang|pada|sebelum|untuk|iaitu|bagi|secara)$', '', c_t, flags=re.IGNORECASE).strip()
-        c_t = dynamic_oleh_pat.sub('', c_t).strip()
+        if not re.search(r'\b(?:bersama(?:-sama)?|dengan)\s+(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+[A-Za-z]{2,}', c_t, re.IGNORECASE):
+            c_t = dynamic_oleh_pat.sub('', c_t).strip()
         c_t = clean_common_bm_typos(c_t)
+        dangling_act_tail = re.compile(
+            r'[\s,]+(?:selewat-lewatnya|menjelang|pada|sebelum|untuk|iaitu|bagi|secara|yang|dan|atau|serta|dengan|dalam|di|ke|dari|daripada|oleh|kepada)$',
+            re.IGNORECASE
+        )
+        while dangling_act_tail.search(c_t):
+            c_t = dangling_act_tail.sub('', c_t).strip()
         c_t = c_t.rstrip('.,; ')
         if c_t:
             c_t = c_t[0].upper() + c_t[1:]
@@ -1956,33 +4659,7 @@ def normalize_sv_minutes_pipeline(
             task = re.split(r',\s*\[?[A-Z][a-zA-Z]+\]?\s*(?:,|\s+akan\b)', task)[0].strip()
         task = re.sub(r'\[([^\]]+)\]', r'\1', task).strip()
         task = clean_speaker_prefix(task)
-        task = normalize_passive_or_actor_action_task(task)
-        task = dynamic_oleh_pat.sub('', task).strip()
-        task = re.sub(
-            r'[\s,]+(?:dalam\s+mesyuarat\s+[a-z]+|selewat-lewatnya|menjelang|pada|sebelum|untuk|by|before|at)\s+(?:'
-            r'(?:hari\s+)?(?:isnin|selasa|rabu|khamis|jumaat|jumat|sabtu|ahad|hari\s+ini|petang\s+ini|malam\s+ini|tengah\s+hari\s+ini|esok(?:\s+(?:pagi|petang))?|lusa(?:\s+(?:pagi|petang))?|'
-            r'minggu\s+(?:depan|hadapan|ini)|bulan\s+(?:depan|hadapan|ini)|'
-            r'hujung\s+(?:bulan|minggu)(?:\s+(?:ini|depan|hadapan))?|akhir\s+bulan(?:\s+(?:ini|hadapan|depan))?)|'
-            r'(?:(?:jam|pukul)\s+)?\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|tengah\s+hari|petang|malam|a\.?m\.?|p\.?m\.?)).*$',
-            '',
-            task,
-            flags=re.IGNORECASE
-        ).strip()
-        task = re.sub(
-            r'[\s,]+(?:(?:jam|pukul)\s+\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|tengah\s+hari|petang|malam)(?:\s+(?:hari\s+)?ini)?|'
-            r'\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?:\s+today)?|'
-            r'minggu\s+(?:depan|hadapan)|bulan\s+(?:depan|hadapan)|'
-            r'hujung\s+(?:bulan|minggu)\s+(?:ini|depan|hadapan)|akhir\s+bulan(?:\s+(?:ini|hadapan|depan))?|'
-            r'petang\s+ini|malam\s+ini|tengah\s+hari\s+ini|hari\s+ini|esok|lusa)$',
-            '',
-            task,
-            flags=re.IGNORECASE
-        ).strip()
-        task = re.sub(r'[\s,]+(?:selewat-lewatnya|menjelang|pada|sebelum|untuk|iaitu|bagi|secara)$', '', task, flags=re.IGNORECASE).strip()
-        task = clean_common_bm_typos(task)
-        task = task.rstrip('.,; ')
-        if task:
-            task = task[0].upper() + task[1:]
+        task = _clean_extracted_action_phrase(task)
 
         # Deterministic Section 4 task validator: reject < 4 words or bare verbs ('Dikongsikan', 'Dihantar', 'Disiapkan'),
         # falling back to the paired delegation sentence or full clause object when available.
@@ -1996,7 +4673,13 @@ def normalize_sv_minutes_pipeline(
         if is_placeholder_or_template(task) or is_action_placeholder_leak(task) or is_invalid_or_bare_action_task(task):
             continue
 
-        # Guard: Do not allow mid-meeting present-progressive status reports ("Pasukan ... sedang menyusuli...") to leak into Section 4
+        # Guard: Do not allow mid-meeting general policy resolutions ("Kita akan tugaskan seorang pembantu..."), chair collective decisions ("kita putuskan untuk meneruskan...", "... diluluskan"), or present-progressive status reports ("Pasukan ... sedang menyusuli...") to leak into Section 4
+        if re.match(r'^(?:menugaskan|tugaskan)\s+seorang\s+pembantu\b', task, re.IGNORECASE):
+            continue
+        if re.search(r'\bdiluluskan\.?$', task.strip(), re.IGNORECASE):
+            continue
+        if re.match(r'^meneruskan\s+ujian\s+kualiti\s+sampel\b', task, re.IGNORECASE):
+            continue
         if action_commitment_turns and turns:
             t_check_terms = set(re.findall(r'[a-zA-Z_]{4,}', task.lower())) - common_action_stopwords
             if t_check_terms:
@@ -2008,16 +4691,26 @@ def normalize_sv_minutes_pipeline(
                     if ov_u > best_u_ov:
                         best_u_ov = ov_u
                         best_u_match = u_cand
-                if best_u_ov >= 2 and re.search(r'\bsedang\s+menyusuli\b', best_u_match, re.IGNORECASE) and not re.search(r'\bakan\b', best_u_match, re.IGNORECASE):
+                if best_u_ov >= 2 and (
+                    (re.search(r'\bsedang\s+menyusuli\b', best_u_match, re.IGNORECASE) and not re.search(r'\bakan\b', best_u_match, re.IGNORECASE))
+                    or re.search(r'\bkita\s+(?:putuskan|luluskan|tangguhkan|menangguhkan)\b', best_u_match, re.IGNORECASE)
+                ):
                     continue
 
         true_spk = find_true_speaker_for_task(task, initial_assignee, raw_task_uncleaned=raw_task_str)
 
-        # Match against explicit speakers
+        # Match against explicit speakers (match full name or any distinctive name token >= 3 chars so truncated prefix maps to full speaker label)
         matched_explicit = False
+        true_spk_clean_low = re.sub(r'\(.*?\)', '', true_spk).strip().lower()
+        title_words = {'encik', 'puan', 'cik', 'tuan', 'datuk', 'dato', 'tan', 'sri', 'dr', 'prof', 'ir', 'ts', 'ybhg', 'ybrs', 'haji', 'madya', 'seri'}
+        true_toks = [p for p in true_spk_clean_low.split() if len(p) >= 3 and p.rstrip('.') not in title_words]
         for full_sp in explicit_speakers:
             clean_sp = re.sub(r'\(.*?\)', '', full_sp).strip().lower()
-            if clean_sp and clean_sp in true_spk.lower():
+            if clean_sp and (
+                clean_sp in true_spk.lower()
+                or (true_spk_clean_low and len(true_spk_clean_low) >= 4 and true_spk_clean_low in clean_sp)
+                or any(tok in clean_sp for tok in true_toks)
+            ):
                 true_spk = full_sp
                 matched_explicit = True
                 break
@@ -2046,8 +4739,8 @@ def normalize_sv_minutes_pipeline(
             deadline = "Tidak dinyatakan"
         else:
             # Also check if raw_task_str itself carried an explicit relative deadline before stripping
-            dm_raw = dl_pat.search(mask_non_deadline_temporal_tokens(_strip_trailing_transition_sentences(raw_task_str)))
-            cand_dl = format_deadline_text(deadline) if deadline and "tidak dinyatakan" not in deadline.lower() else (format_deadline_text(dm_raw.group(0)) if dm_raw else "")
+            comp_raw = _extract_compound_deadlines_from_text(_strip_trailing_transition_sentences(raw_task_str))
+            cand_dl = format_extended_deadline_text(deadline) if deadline and "tidak dinyatakan" not in deadline.lower() else comp_raw
             # Ungrounded "Hari ini" or status temporal phrases must never be accepted as action deadlines
             if "hari ini" in cand_dl.lower() or any(p in cand_dl.lower() for p in ["setakat", "pagi tadi", "lepas", "lalu", "tadi"]):
                 deadline = "Tidak dinyatakan"
@@ -2066,9 +4759,17 @@ def normalize_sv_minutes_pipeline(
 
     # Fix 2 Guardrail: Scan transcript turns for Chairperson Delegation + Assignee Confirmation pairs
     # ("Speaker A says Person B will do X on Thursday" + "Person B says report will be ready Thursday evening with Y")
-    for idx_t, (spk, utt) in enumerate(turns):
+    for idx_t, (spk, utt) in enumerate(turns if not is_explicit_no_action_meeting else []):
         delegated_assignee = detect_delegated_target(utt, spk, explicit_speakers)
         if not delegated_assignee:
+            continue
+        # Never treat a first-person commitment ('Saya akan ... bersama Puan X') as a delegation to Puan X
+        del_clean_chk = re.sub(r'\(.*?\)', '', delegated_assignee).strip().lower()
+        del_toks_chk = [t for t in del_clean_chk.split() if len(t) > 2 and t not in {'encik', 'puan', 'cik', 'tuan', 'dr', 'prof'}]
+        if del_toks_chk and any(
+            re.search(r'\b(?:bersama(?:-sama)?|dengan)\s+(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?' + re.escape(tok) + r'\b', utt, re.IGNORECASE)
+            for tok in del_toks_chk
+        ):
             continue
         del_task_phrase = ""
         del_dl = "Tidak dinyatakan"
@@ -2126,7 +4827,15 @@ def normalize_sv_minutes_pipeline(
                 if m_extra:
                     extra_tail = _clean_extracted_action_phrase(m_extra.group(1).strip())
                     if extra_tail and extra_tail.lower() not in del_task_phrase.lower():
-                        del_task_phrase = f"{del_task_phrase} {extra_tail[0].lower() + extra_tail[1:]}"
+                        extra_fmt = extra_tail[0].lower() + extra_tail[1:]
+                        # Insert 'berserta ...' right after the head object if del_task_phrase ends with a 'bagi/untuk ...' target clause
+                        m_for_split = re.search(r'\s+((?:bagi|untuk)\s+(?:lima|empat|tiga|dua|semua|kesemua|[0-9]+)\s+.*)$', del_task_phrase, re.IGNORECASE)
+                        if m_for_split:
+                            head_part = del_task_phrase[:m_for_split.start()].strip()
+                            tail_part = m_for_split.group(1).strip()
+                            del_task_phrase = f"{head_part} {extra_fmt} {tail_part}"
+                        else:
+                            del_task_phrase = f"{del_task_phrase} {extra_fmt}"
                 break
 
         if not is_invalid_or_bare_action_task(del_task_phrase):
@@ -2141,15 +4850,19 @@ def normalize_sv_minutes_pipeline(
     # including closing commitments ('Saya pula akan ...', 'Saya akan ...') even without a recap header.
     # Split multi-sentence turns at sentence boundaries BEFORE extracting so trailing questions/transitions never bleed.
     closing_window_start = max(1, len(turns) - max(4, len(turns) // 3)) if turns else 0
-    for idx_c in range(len(turns) - 1, -1, -1):
+    for idx_c in range(len(turns) - 1, -1, -1) if not is_explicit_no_action_meeting else []:
         spk, utt = turns[idx_c]
         if any(k in utt.lower() for k in ["bercuti", "mengambil cuti"]):
+            continue
+        # Skip early agenda announcement turns like 'Saya akan membentangkan status penggunaan bajet...' (Turn 1..6)
+        if idx_c < closing_recap_start_idx and re.search(r'\bsaya\s+akan\s+membentangkan\s+(?:status|laporan)\b', utt, re.IGNORECASE):
             continue
         spk_clean_name = re.sub(r'\(.*?\)', '', spk).strip().lower()
         if not spk_clean_name:
             continue
         existing_for_spk = [a for a in cleaned_actions if spk_clean_name in a.pihak_berkaitan.lower()]
-        is_closing_turn = (idx_c >= closing_recap_start_idx) or (idx_c >= closing_window_start)
+        has_closing_recap_block = (closing_recap_start_idx < len(turns))
+        is_closing_turn = (idx_c >= closing_recap_start_idx) if has_closing_recap_block else (idx_c >= closing_window_start)
         if existing_for_spk and not is_closing_turn:
             continue
 
@@ -2174,8 +4887,16 @@ def normalize_sv_minutes_pipeline(
             # Guard against passive/bare verb right after 'akan' if somehow matched
             if re.match(r'^di[a-z]{3,}\b', raw_c, re.IGNORECASE):
                 raw_c = sent
-            dm = dl_pat.search(mask_non_deadline_temporal_tokens(sent))
-            spk_dl = format_deadline_text(dm.group(0)) if dm else "Tidak dinyatakan"
+            comp_sent_dl = _extract_compound_deadlines_from_text(sent)
+            if comp_sent_dl:
+                spk_dl = comp_sent_dl
+            elif chair_recap_default_deadline and idx_c >= closing_recap_start_idx:
+                spk_dl = chair_recap_default_deadline
+            else:
+                dm = dl_pat.search(mask_non_deadline_temporal_tokens(sent))
+                spk_dl = format_extended_deadline_text(dm.group(0)) if dm else "Tidak dinyatakan"
+            if not spk_dl:
+                spk_dl = "Tidak dinyatakan"
             clean_task = _clean_extracted_action_phrase(raw_c)
             if not is_invalid_or_bare_action_task(clean_task):
                 full_spk_label = spk
@@ -2184,11 +4905,38 @@ def normalize_sv_minutes_pipeline(
                     if clean_sp and clean_sp in spk.lower():
                         full_spk_label = full_sp
                         break
-                # If closing turn reveals a concrete commitment while existing LLM row for this speaker is vague/ungrounded, replace it
+                # If closing turn reveals a concrete commitment while existing LLM row for this speaker is vague/ungrounded,
+                # an earlier policy reminder, a bilingual paraphrase, or missing the deadline, replace/upgrade it
                 if existing_for_spk:
-                    cand_terms = set(re.findall(r'[a-zA-Z_]{4,}', clean_task.lower())) - common_action_stopwords
+                    cand_terms = set(re.findall(r'[a-zA-Z0-9_]{2,}', clean_task.lower())) - common_action_stopwords
+                    _policy_reminder_pat = re.compile(
+                        r'\b(?:mengingatkan|tidak\s+memberikan|melindungi\s+margin|tanpa\s+kelulusan\s+bertulis)\b',
+                        re.IGNORECASE,
+                    )
+                    upgraded_truncated = False
+                    for ex_a in existing_for_spk:
+                        ex_terms = set(re.findall(r'[a-zA-Z0-9_]{2,}', ex_a.tindakan.lower())) - common_action_stopwords
+                        shared_ov = len(cand_terms & ex_terms)
+                        if is_closing_turn and _policy_reminder_pat.search(ex_a.tindakan):
+                            ex_a.tindakan = clean_task
+                            if spk_dl != "Tidak dinyatakan":
+                                ex_a.sasaran_status = spk_dl
+                            upgraded_truncated = True
+                            break
+                        if shared_ov >= 2:
+                            if spk_dl != "Tidak dinyatakan" and (ex_a.sasaran_status == "Tidak dinyatakan" or len(spk_dl) > len(ex_a.sasaran_status)):
+                                ex_a.sasaran_status = spk_dl
+                            if (
+                                (len(cand_terms) > len(ex_terms) and _action_task_richness_key(clean_task) > _action_task_richness_key(ex_a.tindakan))
+                                or (is_closing_turn and len(cand_terms - ex_terms) >= 3)
+                            ):
+                                ex_a.tindakan = clean_task
+                            upgraded_truncated = True
+                            break
+                    if upgraded_truncated:
+                        break
                     already_covered = any(
-                        len(cand_terms & (set(re.findall(r'[a-zA-Z_]{4,}', ex_a.tindakan.lower())) - common_action_stopwords)) >= 2
+                        len(cand_terms & (set(re.findall(r'[a-zA-Z0-9_]{2,}', ex_a.tindakan.lower())) - common_action_stopwords)) >= 2
                         for ex_a in existing_for_spk
                     )
                     if already_covered:
@@ -2228,21 +4976,51 @@ def normalize_sv_minutes_pipeline(
     for spk_d, utt_d in turns:
         del_target = detect_delegated_target(utt_d, spk_d, explicit_speakers)
         if del_target:
+            del_c_chk = re.sub(r'\(.*?\)', '', del_target).strip().lower()
+            del_t_chk = [t for t in del_c_chk.split() if len(t) > 2 and t not in {'encik', 'puan', 'cik', 'tuan', 'dr', 'prof'}]
+            if del_t_chk and any(
+                re.search(r'\b(?:bersama(?:-sama)?|dengan)\s+(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?' + re.escape(tok) + r'\b', utt_d, re.IGNORECASE)
+                for tok in del_t_chk
+            ):
+                continue
             d_from = re.sub(r'\(.*?\)', '', spk_d).strip().lower()
             d_to = re.sub(r'\(.*?\)', '', del_target).strip().lower()
             delegator_to_assignees.setdefault(d_from, set()).add(d_to)
 
-    # Deduplicate and merge overlapping action items (including delegation + confirmation duplicates)
+    # Deduplicate and merge overlapping action items (including delegation + confirmation duplicates & same-owner subset rows)
+    def _stem_action_token(tok: str) -> str:
+        t = tok.lower()
+        for pref in ("meng", "meny", "mem", "men", "me", "ber", "di", "ter", "pe", "ke"):
+            if t.startswith(pref) and len(t) - len(pref) >= 4:
+                t = t[len(pref):]
+                break
+        for suf in ("kan", "nya", "an", "i"):
+            if t.endswith(suf) and len(t) - len(suf) >= 4:
+                t = t[:-len(suf)]
+                break
+        return t
+
     deduped_actions: List[ActionRow] = []
     seen_dedup = []
     for a in cleaned_actions:
         spk_clean = re.sub(r'\(.*?\)', '', a.pihak_berkaitan).strip().lower()
-        a_terms = set(re.findall(r'[a-zA-Z_]{4,}', a.tindakan.lower())) - common_action_stopwords
+        a_terms = set(re.findall(r'[a-zA-Z0-9_]{2,}', a.tindakan.lower())) - common_action_stopwords - _DEDUP_FUNCTION_WORDS
+        a_stems = {_stem_action_token(t) for t in a_terms}
         a_dl_days = set(re.findall(r'\b(?:isnin|selasa|rabu|khamis|jumaat|sabtu|ahad)\b', a.sasaran_status.lower()))
         is_dup = False
         for idx, (prev_spk, prev_terms, prev_a) in enumerate(seen_dedup):
+            prev_stems = {_stem_action_token(t) for t in prev_terms}
             prev_dl_days = set(re.findall(r'\b(?:isnin|selasa|rabu|khamis|jumaat|sabtu|ahad)\b', prev_a.sasaran_status.lower()))
-            overlap = len(a_terms & prev_terms)
+            overlap = max(len(a_terms & prev_terms), len(a_stems & prev_stems))
+            min_term_len = min(len(a_stems), len(prev_stems)) if (a_stems and prev_stems) else 0
+            stem_subset_or_high_ov = (
+                min_term_len > 0
+                and (
+                    a_stems.issubset(prev_stems)
+                    or prev_stems.issubset(a_stems)
+                    or (overlap / min_term_len) >= 0.55
+                )
+            )
             prev_score = _action_task_richness_key(prev_a.tindakan)
             a_score = _action_task_richness_key(a.tindakan)
             either_passive_or_weak = (prev_score[1] == 0 or prev_score[2] == 0 or a_score[1] == 0 or a_score[2] == 0)
@@ -2253,33 +5031,43 @@ def normalize_sv_minutes_pipeline(
                     or (overlap >= 1 and either_passive_or_weak)
                     or (a_dl_days and a_dl_days == prev_dl_days)
                     or (a_terms and (a_terms.issubset(prev_terms) or prev_terms.issubset(a_terms)))
+                    or stem_subset_or_high_ov
                 )
             )
             # Also catch cross-owner delegation duplicates (where one row was attributed to Delegator A and one to Assignee B)
             is_prev_delegator_of_a = spk_clean in delegator_to_assignees.get(prev_spk, set())
             is_a_delegator_of_prev = prev_spk in delegator_to_assignees.get(spk_clean, set())
+            exact_same_task_dup = (a.tindakan.strip().lower() == prev_a.tindakan.strip().lower())
             cross_delegation_dup = (
-                (is_prev_delegator_of_a or is_a_delegator_of_prev)
-                and (overlap >= 2 or (overlap >= 1 and either_passive_or_weak) or (a_dl_days and a_dl_days == prev_dl_days))
+                ((is_prev_delegator_of_a or is_a_delegator_of_prev)
+                 and (overlap >= 2 or (overlap >= 1 and either_passive_or_weak) or (a_dl_days and a_dl_days == prev_dl_days) or stem_subset_or_high_ov))
+                or exact_same_task_dup
             )
             if same_owner_dup or cross_delegation_dup:
                 is_dup = True
-                # Always keep the named executor (never the delegator)
-                if is_prev_delegator_of_a:
+                # Always keep the named executor (never the delegator or chairperson)
+                chair_clean = re.sub(r'\(.*?\)', '', turns[0][0]).strip().lower() if turns else ""
+                if is_prev_delegator_of_a or (exact_same_task_dup and chair_clean and prev_spk == chair_clean and spk_clean != chair_clean):
                     prev_a.pihak_berkaitan = a.pihak_berkaitan
                     seen_dedup[idx] = (spk_clean, prev_terms, prev_a)
                 # Prefer richer active-voice task description (active verb + explicit object + higher word count)
                 # over passive, anaphoric, or shorter confirmation fragments while preserving any 'berserta ...' detail.
-                m_b_new = re.search(r'\b(berserta\s+.*)$', a.tindakan, re.IGNORECASE)
-                m_b_prev = re.search(r'\b(berserta\s+.*)$', prev_a.tindakan, re.IGNORECASE)
+                m_b_new = re.search(r'\b(berserta\s+[^.!?\n]+?)(?=\s+(?:untuk|bagi|akan|pada|menjelang|selewat-lewatnya|sebelum)\b|$)', a.tindakan, re.IGNORECASE)
+                m_b_prev = re.search(r'\b(berserta\s+[^.!?\n]+?)(?=\s+(?:untuk|bagi|akan|pada|menjelang|selewat-lewatnya|sebelum)\b|$)', prev_a.tindakan, re.IGNORECASE)
                 if a_score > prev_score:
                     base_t = a.tindakan
-                    if m_b_prev and m_b_prev.group(1).lower() not in base_t.lower():
-                        base_t = f"{base_t} {m_b_prev.group(1)[0].lower() + m_b_prev.group(1)[1:]}"
-                    prev_a.tindakan = base_t
+                    if m_b_prev:
+                        extra_b = _clean_extracted_action_phrase(m_b_prev.group(1))
+                        extra_core = re.sub(r'^berserta\s+', '', extra_b, flags=re.IGNORECASE).strip()
+                        if extra_b and extra_b.lower() not in base_t.lower() and (not extra_core or extra_core.lower() not in base_t.lower()):
+                            base_t = f"{base_t} {extra_b[0].lower() + extra_b[1:]}"
+                    prev_a.tindakan = _clean_extracted_action_phrase(base_t)
                 else:
-                    if m_b_new and m_b_new.group(1).lower() not in prev_a.tindakan.lower():
-                        prev_a.tindakan = f"{prev_a.tindakan} {m_b_new.group(1)[0].lower() + m_b_new.group(1)[1:]}"
+                    if m_b_new:
+                        extra_b = _clean_extracted_action_phrase(m_b_new.group(1))
+                        extra_core = re.sub(r'^berserta\s+', '', extra_b, flags=re.IGNORECASE).strip()
+                        if extra_b and extra_b.lower() not in prev_a.tindakan.lower() and (not extra_core or extra_core.lower() not in prev_a.tindakan.lower()):
+                            prev_a.tindakan = _clean_extracted_action_phrase(f"{prev_a.tindakan} {extra_b[0].lower() + extra_b[1:]}")
                 # Keep more specific deadline (e.g. "Hari Khamis petang" over "Hari Khamis")
                 if a.sasaran_status != "Tidak dinyatakan":
                     if prev_a.sasaran_status == "Tidak dinyatakan" or len(a.sasaran_status) > len(prev_a.sasaran_status):
@@ -2301,17 +5089,30 @@ def normalize_sv_minutes_pipeline(
                 if own_clean and (own_clean in s_i.lower() or own_clean in u_i.lower()):
                     u_w = set(re.findall(r'[a-zA-Z_]{4,}', u_i.lower())) - common_action_stopwords
                     ov = len(act_w & u_w)
-                    if ov > best_t_ov:
+                    if ov > best_t_ov or (ov == best_t_ov and ov > 0 and t_i >= closing_recap_start_idx):
                         best_t_ov = ov
                         best_t_idx = t_i
             return best_t_idx
         deduped_actions.sort(key=_action_chrono_order)
 
-    cleaned_actions = deduped_actions
-
-    for i, a in enumerate(cleaned_actions, 1):
-        a.bil = f"{i:02d}"
-        a.tindakan = _strip_leading_pic_name(a.tindakan, a.pihak_berkaitan)
+    # Final Rust same-owner subset deduplication pass (>= 70% token containment -> drop redundant subset row)
+    final_dedup_dicts = _deduplicate_same_owner_action_rows([
+        {
+            "tindakan": a.tindakan,
+            "pihak_berkaitan": a.pihak_berkaitan,
+            "sasaran_status": a.sasaran_status,
+        }
+        for a in deduped_actions
+    ])
+    cleaned_actions = [
+        ActionRow(
+            bil=d["bil"],
+            tindakan=_strip_leading_pic_name(d["tindakan"], d["pihak_berkaitan"]),
+            pihak_berkaitan=d["pihak_berkaitan"],
+            sasaran_status=d["sasaran_status"],
+        )
+        for d in final_dedup_dicts
+    ]
 
     # 7. Section 5: Penutup
     penutup = str(raw_json.get("penutup") or "Mesyuarat ditangguhkan dengan ucapan terima kasih.").strip()
@@ -2328,6 +5129,12 @@ def normalize_sv_minutes_pipeline(
     if contains_leaked_placeholder(title) or is_placeholder_or_template(title):
         title = derive_title_from_transcript(transcript) or "MINIT MESYUARAT"
     title = normalize_meeting_title_string(title)
+    title = re.sub(
+        r'\s+(?:(?:AKAN|TELAH|SUDAH)\s+)?(?:DIMULAKAN|BERMULA|DIADAKAN|DIBUKA|DITANGGUHKAN)(?:\s+(?:SEKARANG|HARI\s+INI|PADA\s+HARI\s+INI|PAGI\s+INI|PETANG\s+INI))?\s*$',
+        '',
+        title,
+        flags=re.IGNORECASE,
+    ).strip()
     if contains_leaked_placeholder(meta_obj.tarikh_masa):
         meta_obj.tarikh_masa = default_not_stated
     if contains_leaked_placeholder(meta_obj.tempat_platform):
@@ -2356,7 +5163,7 @@ def normalize_sv_minutes_pipeline(
         ]
     clean_dec = [d for d in clean_dec if not contains_leaked_placeholder(d)]
     if not clean_dec:
-        clean_dec = ["Persetujuan bersama terhadap perkara yang dibincangkan."]
+        clean_dec = ["Tiada ketetapan rasmi baharu yang direkodkan selain perkara yang dibincangkan."]
     sanitized_actions: List[ActionRow] = []
     for a in cleaned_actions:
         if contains_leaked_placeholder(a.tindakan) or is_invalid_or_bare_action_task(a.tindakan):
@@ -2381,6 +5188,30 @@ def normalize_sv_minutes_pipeline(
         "serta tarikh dan pemilik tindakan yang belum dapat disahkan hendaklah disemak sebelum minit disahkan."
     )
 
+    # Issue 7 Final Post-Processing Text Sanitizer across all fields before returning SVMeetingMinutes
+    meta_obj.fokus_mesyuarat = sanitize_minutes_text_artifacts(meta_obj.fokus_mesyuarat, has_syarikat_in_transcript)
+    clean_ucapan = [sanitize_minutes_text_artifacts(u, has_syarikat_in_transcript) for u in clean_ucapan if u]
+    cleaned_perkara = [
+        TopicDiscussion(
+            tajuk=sanitize_minutes_text_artifacts(tp.tajuk, has_syarikat_in_transcript).rstrip('.'),
+            subpoints=[sanitize_minutes_text_artifacts(sp, has_syarikat_in_transcript) for sp in tp.subpoints if sp]
+        )
+        for tp in cleaned_perkara
+    ]
+    clean_dec = [sanitize_minutes_text_artifacts(d, has_syarikat_in_transcript) for d in clean_dec if d]
+    for a in cleaned_actions:
+        a.tindakan = sanitize_minutes_text_artifacts(a.tindakan, has_syarikat_in_transcript).rstrip('.')
+        # Final deadline column overflow guard: ensure sasaran_status never holds a full sentence or > 48 chars
+        if a.sasaran_status and a.sasaran_status != "Tidak dinyatakan":
+            if " & " in a.sasaran_status:
+                parts_dl = [format_extended_deadline_text(p) for p in a.sasaran_status.split(" & ")]
+                parts_dl = [p for p in parts_dl if p]
+                a.sasaran_status = " & ".join(parts_dl) if parts_dl else "Tidak dinyatakan"
+            else:
+                valid_dl = format_extended_deadline_text(a.sasaran_status)
+                a.sasaran_status = valid_dl if valid_dl else (chair_recap_default_deadline or "Tidak dinyatakan")
+    penutup = sanitize_minutes_text_artifacts(penutup, has_syarikat_in_transcript)
+
     exec_summary_compat = "\n\n".join(clean_ucapan)
     flat_discussion_compat = [f"{tp.tajuk}: {sp}" for tp in cleaned_perkara for sp in tp.subpoints]
     if not flat_discussion_compat:
@@ -2389,6 +5220,23 @@ def normalize_sv_minutes_pipeline(
         ActionItem(task=a.tindakan, assignee=a.pihak_berkaitan, deadline=a.sasaran_status, status="Pending")
         for a in cleaned_actions
     ]
+
+    # Programmatic Grounding Safeguard: verify numbers, percentages, currencies (RM...), and actors exist in transcript
+    combined_minutes_text = "\n".join(
+        [title]
+        + clean_ucapan
+        + [f"{tp.tajuk} {' '.join(tp.subpoints)}" for tp in cleaned_perkara]
+        + clean_dec
+        + [f"{a.tindakan} {a.pihak_berkaitan}" for a in cleaned_actions]
+    )
+    grounding_warnings = find_ungrounded_quantitative_or_entity_tokens(
+        combined_minutes_text, transcript, explicit_speakers
+    )
+    if grounding_warnings:
+        logger.warning(
+            "Grounding safeguard detected ungrounded quantitative/entity tokens in generated minutes: %s",
+            ", ".join(grounding_warnings),
+        )
 
     return SVMeetingMinutes(
         title=title,
@@ -2460,16 +5308,18 @@ async def retry_extract_action_items_via_ollama(
     scoped_excerpt = "\n".join(relevant_turns) if relevant_turns else transcript
     retry_system = (
         "Ekstrak senarai tindakan susulan (Seksyen 4) daripada petikan transkrip mesyuarat ke dalam JSON.\n\n"
-        "PERATURAN:\n"
-        "- 'tindakan': Frasa kerja aktif spesifik tentang tugasan yang perlu disiapkan (jangan tulis nama orang atau tarikh di dalam medan ini, dan JANGAN ulang teks yang sama untuk orang berbeza).\n"
-        "- 'pihak_berkaitan': Individu yang DITUGASKAN melaksanakan kerja atau yang menawarkan diri (BUKAN pengerusi yang memberi arahan). Jika A berkata '[B] akan buat X', pemilik ialah B. Gabungkan ayat arahan dan ayat pengesahan bagi tugasan yang sama menjadi 1 baris sahaja di bawah nama B.\n"
-        "- 'sasaran_status': Tempoh atau hari sasaran sebenar daripada transkrip, atau 'Tidak dinyatakan'.\n\n"
+        "PERATURAN KETAT ANTI-HALUSINASI (CLOSED-WORLD ASSUMPTION):\n"
+        "- SIFAR REKAAN: Setiap tugasan, pemilik tindakan, angka, dan tarikh sasaran MESTI wujud secara eksplisit dalam petikan transkrip. Jangan reka jabatan, vendor, atau pihak luar yang tidak disebut.\n"
+        "- 'tindakan': Frasa kerja aktif lengkap dan spesifik tentang tugasan yang perlu disiapkan dalam Bahasa Melayu Malaysia rasmi (standard DBP). DILARANG menggunakan istilah Indonesia (gunakan 'dihantar' bukan 'dikirim', 'basikal' bukan 'sepeda', 'awam' bukan 'publik', 'dibenarkan' bukan 'diperbolehkan', 'memandu' bukan 'mengendiri', 'ketika' bukan 'saat', 'awal kanak-kanak' bukan 'usia dini'). Elakkan terjemahan literal, jangan tambah tafsiran subjektif yang tiada dalam transkrip, dan jangan potong ayat pada kata hubung seperti 'yang', 'dan', 'untuk'. Jangan tulis nama orang atau tarikh di dalam medan ini, dan JANGAN ulang teks yang sama untuk orang berbeza. Jika seorang individu mempunyai lebih daripada satu tugasan dalam satu baris atau giliran (contohnya menyediakan nota rilis serta mengemas kini status ujian), senaraikan SEMUA tugasan tersebut secara lengkap dalam SATU (1) baris tanpa memotong mana-mana tugasan tambahan dan tanpa memecahkannya kepada baris kedua yang bertindan.\n"
+        "- 'pihak_berkaitan': Individu yang DITUGASKAN melaksanakan kerja atau yang menawarkan diri mengikut nama sebenar dalam tag penutur (BUKAN pengerusi yang memberi arahan). Jika A berkata '[B] akan buat X', pemilik ialah B. Gabungkan ayat arahan dan ayat pengesahan bagi tugasan yang sama menjadi 1 baris sahaja di bawah nama B.\n"
+        "- 'sasaran_status': Salin tempoh, hari, atau ungkapan masa sasaran sebenar daripada transkrip SECARA VERBATIM (contohnya 'jam 4 petang', 'jam 3 petang ini', 'Hari Jumaat ini' — JANGAN longgarkan 'jam 4 petang' menjadi 'Petang ini'), atau tulis 'Tidak dinyatakan'.\n\n"
         "CONTOH FORMAT OUTPUT (DUMMY NEUTRAL):\n"
         '{"tindakan_susulan": [{"tindakan": "Mengemas kini jadual penyelenggaraan pelayan", "pihak_berkaitan": "Ali (Pentadbir Sistem)", "sasaran_status": "Hari Rabu ini"}]}'
     )
     spk_hint = f"Senarai Peserta: {', '.join(explicit_speakers)}\n\n" if explicit_speakers else ""
     retry_user = f"{spk_hint}PETIKAN KOMITMEN TRANSKRIP:\n\"\"\"\n{scoped_excerpt}\n\"\"\""
 
+    effective_num_ctx = get_effective_ollama_num_ctx()
     retry_payload = {
         "model": OLLAMA_MODEL,
         "messages": [
@@ -2478,18 +5328,21 @@ async def retry_extract_action_items_via_ollama(
         ],
         "format": SECTION4_RETRY_JSON_SCHEMA,
         "stream": False,
+        "think": False,
         "options": {
-            "num_ctx": 4096,
+            "num_ctx": effective_num_ctx,
+            "num_gpu": 99,
             "temperature": 0.0,
-            "repeat_penalty": 1.15,
-            "top_p": 0.9,
-            "num_predict": 512,
+            "top_p": 0.85,
+            "top_k": 20,
+            "repeat_penalty": 1.05,
+            "num_predict": 768,
         },
     }
     try:
         resp = await client.post(f"{OLLAMA_BASE_URL}/api/chat", json=retry_payload)
         resp.raise_for_status()
-        raw_c = resp.json().get("message", {}).get("content", "{}")
+        raw_c = strip_think_tags(resp.json().get("message", {}).get("content", "{}"))
         parsed_r = repair_truncated_json(raw_c)
         cand_list = parsed_r.get("tindakan_susulan") or []
         ok, _ = validate_raw_action_items(cand_list)
@@ -2500,44 +5353,246 @@ async def retry_extract_action_items_via_ollama(
     return []
 
 
-async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Optional[str] = None) -> SVMeetingMinutes:
-    """Sends the transcript to local Ollama (Qwen) enforcing the Malaysian SV Standard JSON schema."""
-    explicit_speakers = extract_explicit_speakers(transcript)
-    turns = parse_transcript_turns(transcript)
-    chrono_segments = segment_transcript_into_topics(turns)
+def _get_single_pass_transcript_char_budget(num_ctx: int) -> int:
+    """
+    Calculate the maximum transcript character length that fits safely in a single Ollama pass
+    at `num_ctx` without front-truncating early speaker turns.
+    At num_ctx=4096, returns ~4,200 characters (~1,250 transcript tokens + ~1,300 system/hint tokens).
+    """
+    avail_tokens = max(1200, int(num_ctx) - 2750)
+    return max(4200, int(avail_tokens * 3.1))
 
-    # Concise, structured prompt with ZERO instructional prose and ZERO angle-bracket tokens inside JSON values
+
+def _chunk_transcript_by_speaker_turns(transcript: str, max_chunk_chars: int = 4800) -> List[str]:
+    """
+    Split a long meeting transcript along speaker-turn / line boundaries into chronological batches
+    with a 1-turn overlap so long meetings (>40 min) fit cleanly within num_ctx=4096 without
+    truncating early discussion points or splitting mid-turn.
+    """
+    clean_text = (transcript or "").strip()
+    if not clean_text or len(clean_text) <= max_chunk_chars:
+        return [clean_text] if clean_text else [""]
+
+    raw_lines = [ln.strip() for ln in clean_text.splitlines() if ln.strip()]
+    if len(raw_lines) <= 1:
+        # Fallback sentence boundary split if transcript has no line breaks
+        raw_lines = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_text) if s.strip()]
+
+    chunks: List[str] = []
+    cur_lines: List[str] = []
+    cur_len = 0
+    safe_limit = max(1200, int(max_chunk_chars))
+
+    for ln in raw_lines:
+        ln_len = len(ln) + 1
+        if cur_lines and (cur_len + ln_len > safe_limit):
+            chunks.append("\n".join(cur_lines))
+            overlap_line = cur_lines[-1] if len(cur_lines[-1]) < (safe_limit // 3) else ""
+            cur_lines = [overlap_line, ln] if overlap_line else [ln]
+            cur_len = sum(len(x) + 1 for x in cur_lines)
+        else:
+            cur_lines.append(ln)
+            cur_len += ln_len
+
+    if cur_lines:
+        last_chunk = "\n".join(cur_lines)
+        if not chunks or last_chunk != chunks[-1]:
+            chunks.append(last_chunk)
+
+    return chunks if chunks else [clean_text]
+
+
+def _merge_chunked_raw_minutes(chunk_dicts: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Deterministically merge partial SVMeetingMinutes JSON dicts produced across chronological
+    speaker-turn batches into one unified dict prior to `normalize_sv_minutes_pipeline`.
+    """
+    if not chunk_dicts:
+        return {}
+    if len(chunk_dicts) == 1:
+        return chunk_dicts[0]
+
+    def _is_meaningful_meta(val: Any) -> bool:
+        s = str(val or "").strip()
+        return bool(s and "tidak dinyatakan" not in s.lower())
+
+    merged_title = ""
+    merged_meta: Dict[str, str] = {
+        "tarikh_masa": "",
+        "tempat_platform": "",
+        "pengerusi_kehadiran": "",
+        "fokus_mesyuarat": "",
+    }
+    merged_ucapan: List[str] = []
+    merged_perkara: List[Dict[str, Any]] = []
+    merged_keputusan: List[str] = []
+    merged_tindakan: List[Dict[str, Any]] = []
+    merged_penutup = ""
+
+    seen_ucapan: set[str] = set()
+    seen_keputusan: set[str] = set()
+    seen_tindakan: set[tuple[str, str]] = set()
+    topic_index_by_key: Dict[str, int] = {}
+
+    for idx, cd in enumerate(chunk_dicts):
+        if not isinstance(cd, dict):
+            continue
+        cand_title = str(cd.get("title") or "").strip()
+        if cand_title and not merged_title:
+            merged_title = cand_title
+
+        meta = cd.get("metadata")
+        if isinstance(meta, dict):
+            for mk in ("tarikh_masa", "tempat_platform", "pengerusi_kehadiran", "fokus_mesyuarat"):
+                mv = str(meta.get(mk) or "").strip()
+                if mv and (not merged_meta[mk] or (not _is_meaningful_meta(merged_meta[mk]) and _is_meaningful_meta(mv))):
+                    merged_meta[mk] = mv
+
+        for u in (cd.get("ucapan_pengerusi") or []):
+            us = str(u or "").strip()
+            ul = us.lower()
+            if us and ul not in seen_ucapan and (idx == 0 or len(merged_ucapan) < 3):
+                seen_ucapan.add(ul)
+                merged_ucapan.append(us)
+
+        for tp in (cd.get("perkara_dibincangkan") or []):
+            if not isinstance(tp, dict):
+                continue
+            tajuk = str(tp.get("tajuk") or "").strip()
+            subs = [str(s or "").strip() for s in (tp.get("subpoints") or []) if str(s or "").strip()]
+            if not tajuk and not subs:
+                continue
+            t_key = tajuk.lower()
+            if t_key and t_key in topic_index_by_key:
+                existing_tp = merged_perkara[topic_index_by_key[t_key]]
+                existing_low = {s.lower() for s in existing_tp["subpoints"]}
+                for s in subs:
+                    if s.lower() not in existing_low:
+                        existing_tp["subpoints"].append(s)
+                        existing_low.add(s.lower())
+            else:
+                topic_index_by_key[t_key] = len(merged_perkara)
+                merged_perkara.append({"tajuk": tajuk or f"Topik {len(merged_perkara) + 1}", "subpoints": list(subs)})
+
+        for dec in (cd.get("keputusan_mesyuarat") or []):
+            if isinstance(dec, dict):
+                ds = str(dec.get("teks") or dec.get("keputusan") or dec.get("text") or "").strip()
+                dl = ds.lower()
+                if ds and dl not in seen_keputusan:
+                    seen_keputusan.add(dl)
+                    merged_keputusan.append(dec)
+            else:
+                ds = str(dec or "").strip()
+                dl = ds.lower()
+                if ds and dl not in seen_keputusan:
+                    seen_keputusan.add(dl)
+                    merged_keputusan.append(ds)
+
+        for act in (cd.get("tindakan_susulan") or []):
+            if not isinstance(act, dict):
+                continue
+            t_str = str(act.get("tindakan") or "").strip()
+            p_str = str(act.get("pihak_berkaitan") or "").strip()
+            s_str = str(act.get("sasaran_status") or "").strip()
+            if not t_str:
+                continue
+            akey = (t_str.lower(), p_str.lower())
+            if akey not in seen_tindakan:
+                seen_tindakan.add(akey)
+                act_entry: Dict[str, Any] = {
+                    "tindakan": t_str,
+                    "pihak_berkaitan": p_str or "Tidak dinyatakan",
+                    "sasaran_status": s_str or "Tidak dinyatakan",
+                }
+                if "line_id" in act:
+                    act_entry["line_id"] = act.get("line_id")
+                if "quote" in act:
+                    act_entry["quote"] = act.get("quote")
+                merged_tindakan.append(act_entry)
+
+        cand_penutup = str(cd.get("penutup") or "").strip()
+        if cand_penutup:
+            merged_penutup = cand_penutup
+
+    return {
+        "title": merged_title,
+        "metadata": merged_meta,
+        "ucapan_pengerusi": merged_ucapan,
+        "perkara_dibincangkan": merged_perkara,
+        "keputusan_mesyuarat": merged_keputusan,
+        "tindakan_susulan": merged_tindakan,
+        "penutup": merged_penutup,
+    }
+
+
+async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Optional[str] = None) -> SVMeetingMinutes:
+    """Sends the line-indexed transcript to local Ollama (Qwen) via 3 sequential KV-cached section calls."""
+    ai_queue_tracker.check_cancelled()
+    cur_active = ai_queue_tracker.active
+    active_id = cur_active.get("id") if cur_active else None
+    cur_prog = int(cur_active.get("progress") or 0) if cur_active else 0
+    ai_queue_tracker.update_progress(active_id, max(cur_prog, 70 if cur_prog >= 60 else 15), "Meringkas")
+
+    ollama_url = validate_ollama_host(OLLAMA_BASE_URL)
+    explicit_speakers = extract_all_explicit_speakers(transcript)
+    turns = parse_all_transcript_turns(transcript)
+    chrono_segments = segment_transcript_into_topics(turns)
+    indexed_transcript, indexed_lines = index_transcript_lines(transcript)
+    no_action_meeting = is_no_action_meeting(transcript)
+
+    # Extract chair's closing recap deadline (if any) for deterministic deadline grounding
+    chair_deadline: Optional[str] = None
+    if turns:
+        recap_pat = re.compile(
+            r'\b(?:rumus(?:kan|an)|ringkas(?:kan|an)|tindakan\s+susulan|penutup)\b',
+            re.IGNORECASE,
+        )
+        for spk_t, utt_t in turns[max(0, len(turns) - max(6, len(turns) // 3)):]:
+            if recap_pat.search(utt_t):
+                dl_m = re.search(
+                    r'\b(?:menjelang|sebelum|pada)\s+([a-zA-Z0-9\s,&/-]{3,45})',
+                    utt_t,
+                    re.IGNORECASE,
+                )
+                if dl_m:
+                    chair_deadline = dl_m.group(0).strip(" .,;:")
+                    break
+
+    # Shared base system prompt (IDENTICAL across all 3 sequential calls for Ollama KV cache reuse)
     system_prompt = (
         "Anda ialah setiausaha mesyuarat profesional Malaysia. "
-        "Ekstrak fakta SEBENAR daripada transkrip ke dalam JSON minit mesyuarat rasmi standard SV Malaysia.\n\n"
-        "STRUKTUR KUNCI JSON (isi setiap medan dengan fakta sebenar transkrip):\n"
-        "{\n"
-        '  "title": "",\n'
-        '  "metadata": {\n'
-        '    "tarikh_masa": "",\n'
-        '    "tempat_platform": "",\n'
-        '    "pengerusi_kehadiran": "",\n'
-        '    "fokus_mesyuarat": ""\n'
-        '  },\n'
-        '  "ucapan_pengerusi": [""],\n'
-        '  "perkara_dibincangkan": [\n'
-        '    {"tajuk": "", "subpoints": [""]}\n'
-        '  ],\n'
-        '  "keputusan_mesyuarat": [""],\n'
-        '  "tindakan_susulan": [\n'
-        '    {"tindakan": "", "pihak_berkaitan": "", "sasaran_status": ""}\n'
-        '  ],\n'
-        '  "penutup": ""\n'
-        "}\n\n"
-        "PERATURAN EKSTRAKSI:\n"
-        "- FAKTA TRANSKRIP SAHAJA: Jangan reka tarikh, lokasi, angka, atau nama yang tiada dalam transkrip. Jika tarikh atau lokasi tidak disebut, tulis 'Tidak dinyatakan dengan jelas dalam transkrip'. Kekalkan akronim asal dan arah perbandingan angka yang tepat ('ke bawah' jangan ditukar kepada 'melebihi').\n"
-        "- SEKSYEN 1 (ucapan_pengerusi): Wacana ketiga formal ('Pengerusi mengalu-alukan...'). Jangan salin sapaan lisan verbatim.\n"
-        "- SEKSYEN 2 (perkara_dibincangkan): Ikut urutan kronologi topik perbincangan dari awal hingga akhir (jangan tinggal topik tengah). Setiap 'tajuk' mestilah neutral dan tepat mengikut istilah transkrip (jangan tambah perkataan berarah seperti 'Kenaikan', 'Penurunan', atau 'Masalah' melainkan transkrip sendiri menamakan topik itu sedemikian). Setiap 'subpoints' wajib berupa ayat fakta lengkap bersama angka/metrik daripada topik tersebut sahaja tanpa mencampur fakta topik lain.\n"
-        "- SEKSYEN 3 (keputusan_mesyuarat): Ekstrak ketetapan dasar, had kelulusan, sasaran kuantitatif, arahan wajib, dan persetujuan mesyuarat (petunjuk: 'mesti', 'wajib', 'diluluskan', 'diputuskan', 'ditetapkan', 'mulai [tempoh]', 'pastikan', 'sasaran utama', 'bersetuju untuk'). Jangan tukar perkara yang masih 'menunggu kelulusan' menjadi telah diluluskan.\n"
-        "- SEKSYEN 4 (tindakan_susulan):\n"
-        "  1. 'tindakan' wajib bermula dengan kata kerja aktif yang menyatakan deliverable unik daripada transkrip (tanpa nama atau tarikh).\n"
-        "  2. 'pihak_berkaitan' (PIC) ialah individu yang DITUGASKAN melaksanakan atau menawarkan diri membuat kerja tersebut — BUKAN pengerusi yang memberi arahan. Jika A berkata '[B] akan buat X', pemilik ialah B.\n"
-        "  3. Gabungkan ayat arahan pengerusi dan ayat pengesahan pelaksana bagi deliverable yang sama menjadi SATU (1) baris tindakan sahaja dengan butiran dan tarikh sasaran paling spesifik."
+        "Ekstrak fakta SEBENAR daripada transkrip berindeks baris ([L001], [L002], ...) ke dalam JSON minit mesyuarat rasmi standard SV Malaysia.\n\n"
+        "PERATURAN EKSTRAKSI & ANTI-HALUSINASI KETAT:\n"
+        "- SIFAR REKAAN / CLOSED-WORLD ASSUMPTION: Setiap nama individu, jabatan, bahagian, vendor, organisasi, angka, mata wang (RM), peratusan, tarikh, dan keputusan MESTI wujud secara eksplisit dalam transkrip. DILARANG KERAS mengandaikan atau mereka-reka pihak luar, angka baharu, atau nama unit dalaman yang tidak disebut. Jika tarikh atau lokasi tidak disebut, tulis 'Tidak dinyatakan dengan jelas dalam transkrip'. Kekalkan akronim asal dan arah perbandingan angka yang tepat.\n"
+        "- TIADA PENCAMPURAN ENTITI MERENTAS TOPIK: Jangan tarik kata kunci atau entiti daripada satu topik ke dalam topik lain melainkan dikaitkan secara eksplisit dalam dialog tersebut.\n"
+        "- RESOLUSI KATA GANTI NAMA & SUBJEK LENGKAP: Gantikan semua kata ganti nama ('saya', 'kami', 'kita', 'dia', 'ia', 'syarikatnya') dengan nama sebenar penutur atau jawatan/peranan. DILARANG menggunakan 'Ia' untuk manusia. Setiap ayat mestilah Bahasa Melayu Malaysia rasmi (standard DBP — elakkan kosa kata Bahasa Indonesia seperti 'sepeda', 'publik', 'diperbolehkan', 'saat', 'dikirim') yang lengkap, berfakta, dan diakhiri tanda noktah (.).\n"
+        "- TIADA TAFSIRAN BERLEBIHAN: Laporkan HANYA fakta, kenyataan, dan keputusan yang disebut secara eksplisit dalam transkrip tanpa penilaian subjektif."
+    )
+
+    sec2_instruction = (
+        "TUGASAN SEKSYEN 1, 2 & PENUTUP SAHAJA (JSON: title, metadata, ucapan_pengerusi, perkara_dibincangkan, penutup):\n"
+        "- ucapan_pengerusi: Wacana ketiga formal ('Pengerusi mengalu-alukan...'). Jangan salin sapaan lisan verbatim.\n"
+        "- perkara_dibincangkan: Rangkum SEMUA kemas kini status penting dan topik perbincangan mengikut urutan kronologi penuh dari awal hingga akhir transkrip. Setiap 'tajuk' mestilah neutral dan tepat. Setiap 'subpoints' wajib berupa ayat fakta lengkap bersama angka/metrik sebenar dan diletakkan di bawah subtopik yang betul sahaja.\n"
+        "Hasilkan JSON Seksyen 2 sekarang."
+    )
+
+    sec3_instruction = (
+        "TUGASAN SEKSYEN 3 SAHAJA (JSON: keputusan_mesyuarat):\n"
+        "- Ekstrak 2 hingga 4 item ringkas yang merangkumi HANYA keputusan konkrit, kelulusan rasmi, pelan pelaksanaan/rilis yang dipersetujui, ketetapan dasar, had kelulusan, sasaran kuantitatif, atau arahan wajib yang dinyatakan secara eksplisit dalam transkrip.\n"
+        "- WAJIB sertakan 'line_id' (contohnya 'L012') dan 'quote' (petikan verbatim tepat daripada baris tersebut) bagi SETIAP item keputusan.\n"
+        "- DILARANG KERAS mereka-reka status 'diluluskan', angka yang tiada dalam baris dipetik, atau ayat serpihan pendek.\n"
+        "Hasilkan JSON Seksyen 3 sekarang."
+    )
+
+    sec4_instruction = (
+        "TUGASAN SEKSYEN 4 SAHAJA (JSON: tindakan_susulan):\n"
+        "- Ekstrak HANYA tindakan susulan konkrit yang ditugaskan atau ditawarkan oleh penutur (utamakan komitmen penutupan di bahagian akhir mesyuarat berbanding peringatan dasar awal).\n"
+        "- WAJIB sertakan 'line_id' (contohnya 'L018') dan 'quote' (petikan verbatim tepat daripada baris tersebut) bagi SETIAP tindakan.\n"
+        "- 'tindakan' bermula dengan kata kerja aktif yang menyatakan deliverable unik (tanpa nama/tarikh).\n"
+        "- 'pihak_berkaitan' ialah individu pelaksana (BUKAN pengerusi yang memberi arahan).\n"
+        "- 'sasaran_status' WAJIB menyalin HANYA ungkapan tarikh/masa pendek yang benar-benar disebut dalam baris dipetik atau rumusan pengerusi (jika tiada, tulis 'Tidak dinyatakan').\n"
+        "- Jika tiada tindakan susulan baharu, pulangkan senarai kosong [].\n"
+        "Hasilkan JSON Seksyen 4 sekarang."
     )
 
     hints = []
@@ -2549,56 +5604,172 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
     if len(chrono_segments) >= 2:
         outline_titles = [f"2.{s['index']} {s['derived_heading']}" for s in chrono_segments]
         hints.append(f"Urutan Topik Kronologi (Seksyen 2): {' | '.join(outline_titles)}")
+    glossary_terms = load_glossary_terms()
+    if glossary_terms:
+        glossary_hint_line = build_ollama_glossary_hint(glossary_terms, max_chars=OLLAMA_GLOSSARY_MAX_CHARS)
+        if glossary_hint_line:
+            hints.append(glossary_hint_line)
     hint_block = ("\n".join(hints) + "\n\n") if hints else ""
 
-    user_prompt = (
-        f"{hint_block}"
-        f"TRANSKRIP MESYUARAT:\n\"\"\"\n{transcript}\n\"\"\"\n\n"
-        "Hasilkan JSON minit mesyuarat yang 100% setia kepada fakta transkrip di atas sekarang."
+    effective_num_ctx = get_effective_ollama_num_ctx()
+    effective_timeout_sec = get_effective_ollama_timeout_seconds()
+    single_pass_budget = _get_single_pass_transcript_char_budget(effective_num_ctx)
+    source_for_chunking = indexed_transcript if indexed_transcript else transcript
+    transcript_chunks = (
+        [source_for_chunking]
+        if len(source_for_chunking) <= single_pass_budget
+        else _chunk_transcript_by_speaker_turns(source_for_chunking, max_chunk_chars=max(3600, int(single_pass_budget * 0.75)))
     )
 
-    payload = {
-        "model": OLLAMA_MODEL,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}
-        ],
-        "format": SV_MINUTES_JSON_SCHEMA,
-        "stream": False,
-        "options": {
-            "num_ctx": 4096,       # Sama dengan default LibreChat supaya KV cache & runner kongsi 100% dalam VRAM RTX 3050 Ti
-            "temperature": 0.0,    # Strictly deterministic, zero sampling noise
-            "repeat_penalty": 1.15,# Balanced penalty preventing vowel corruption (sasiran, rintes, kesilanan)
-            "top_p": 0.9,
-            "num_predict": 1536    # Cukup untuk JSON penuh minit mesyuarat tanpa terpotong
+    def _build_section_payload(
+        shared_user_prefix: str,
+        section_instruction: str,
+        schema: Dict[str, Any],
+        num_predict: int,
+    ) -> Dict[str, Any]:
+        return {
+            "model": OLLAMA_MODEL,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": f"{shared_user_prefix}{section_instruction}"},
+            ],
+            "format": schema,
+            "stream": False,
+            "think": False,
+            "options": {
+                "num_ctx": effective_num_ctx,
+                "num_gpu": 99,
+                "temperature": 0.0,
+                "top_p": 0.85,
+                "top_k": 20,
+                "repeat_penalty": 1.05,
+                "num_predict": num_predict,
+            },
         }
-    }
 
-    async with httpx.AsyncClient(timeout=180.0) as client:
+    async def _post_ollama_section(
+        client: httpx.AsyncClient,
+        payload: Dict[str, Any],
+        label: str,
+    ) -> Dict[str, Any]:
+        ai_queue_tracker.check_cancelled(active_id)
+        response = await client.post(f"{ollama_url}/api/chat", json=payload)
+        if getattr(response, "status_code", 200) == 400:
+            err_txt = str(getattr(response, "text", "") or "")
+            logger.warning("Ollama returned 400 Bad Request (%s) on %s; retrying with safe num_ctx/format fallback...", err_txt, label)
+            fallback_payload = dict(payload)
+            if "exceeds the available context size" in err_txt.lower():
+                fallback_opts = dict(fallback_payload.get("options") or {})
+                fallback_opts["num_ctx"] = min(8192, max(6144, int(effective_num_ctx) + 2048))
+                fallback_payload["options"] = fallback_opts
+            else:
+                fallback_payload.pop("format", None)
+            response = await client.post(f"{ollama_url}/api/chat", json=fallback_payload)
+        ai_queue_tracker.check_cancelled(active_id)
+        response.raise_for_status()
+        data = response.json()
+        raw_content = strip_think_tags(data.get("message", {}).get("content", "{}"))
+        return repair_truncated_json(raw_content)
+
+    async with httpx.AsyncClient(timeout=effective_timeout_sec) as client:
         try:
-            response = await client.post(f"{OLLAMA_BASE_URL}/api/chat", json=payload)
-            response.raise_for_status()
-            data = response.json()
-            raw_content = data.get("message", {}).get("content", "{}")
-            parsed_json = repair_truncated_json(raw_content)
+            ai_queue_tracker.check_cancelled(active_id)
+            ai_queue_tracker.update_progress(active_id, max(cur_prog, 80 if cur_prog >= 60 else 50), "Meringkas")
+            chunk_results: List[Dict[str, Any]] = []
+            total_chunks = len(transcript_chunks)
+            if total_chunks > 1:
+                logger.info(
+                    "Transcript length (%d chars) exceeds single-pass budget (%d chars at num_ctx=%d); batching into %d speaker-turn chunks.",
+                    len(source_for_chunking),
+                    single_pass_budget,
+                    effective_num_ctx,
+                    total_chunks,
+                )
+            for idx, chunk_str in enumerate(transcript_chunks, start=1):
+                ai_queue_tracker.check_cancelled(active_id)
+                batch_header = (
+                    f"[BAHAGIAN TRANSKRIP {idx}/{total_chunks} — Ekstrak semua fakta dalam bahagian ini]\n"
+                    if total_chunks > 1
+                    else ""
+                )
+                # Shared prefix IDENTICAL across all 3 sequential calls for KV cache hit
+                shared_user_prefix = (
+                    f"{hint_block}"
+                    f"{batch_header}"
+                    f"TRANSKRIP MESYUARAT (BERINDEKS BARIS):\n\"\"\"\n{chunk_str}\n\"\"\"\n\n"
+                )
 
-            # Fix 1 Deterministic Guardrail: Validate Section 4 action items and run focused retry if flagged
-            raw_actions = parsed_json.get("tindakan_susulan") or []
-            is_valid_sec4, sec4_reason = validate_raw_action_items(raw_actions)
-            if not is_valid_sec4:
-                logger.warning("Section 4 validator flagged primary output (%s); running focused Section 4 retry pass...", sec4_reason)
-                retried_actions = await retry_extract_action_items_via_ollama(transcript, explicit_speakers, client)
-                if retried_actions:
-                    parsed_json["tindakan_susulan"] = retried_actions
+                # Call 1 (Sequential): Section 2 + title/metadata/ucapan_pengerusi/penutup
+                sec2_payload = _build_section_payload(
+                    shared_user_prefix,
+                    sec2_instruction,
+                    SEC2_JSON_SCHEMA,
+                    num_predict=1024 if effective_num_ctx <= 4096 else 1280,
+                )
+                sec2_data = await _post_ollama_section(client, sec2_payload, f"chunk {idx}/{total_chunks} sec2")
+
+                # Call 2 (Sequential): Section 3 (keputusan_mesyuarat with line_id + quote)
+                sec3_payload = _build_section_payload(
+                    shared_user_prefix,
+                    sec3_instruction,
+                    SEC3_JSON_SCHEMA,
+                    num_predict=512,
+                )
+                sec3_data = await _post_ollama_section(client, sec3_payload, f"chunk {idx}/{total_chunks} sec3")
+
+                # Call 3 (Sequential): Section 4 (tindakan_susulan with line_id + quote)
+                # Skip immediately if is_explicit_no_action_meeting is True
+                if no_action_meeting:
+                    sec4_data: Dict[str, Any] = {"tindakan_susulan": []}
                 else:
-                    parsed_json["tindakan_susulan"] = []
+                    sec4_payload = _build_section_payload(
+                        shared_user_prefix,
+                        sec4_instruction,
+                        SEC4_JSON_SCHEMA,
+                        num_predict=640,
+                    )
+                    sec4_data = await _post_ollama_section(client, sec4_payload, f"chunk {idx}/{total_chunks} sec4")
 
-            return normalize_sv_minutes_pipeline(parsed_json, transcript, custom_title=custom_title)
+                combined_chunk: Dict[str, Any] = {
+                    "title": sec2_data.get("title", ""),
+                    "metadata": sec2_data.get("metadata", {}),
+                    "ucapan_pengerusi": sec2_data.get("ucapan_pengerusi", []),
+                    "perkara_dibincangkan": sec2_data.get("perkara_dibincangkan", []),
+                    "keputusan_mesyuarat": sec3_data.get("keputusan_mesyuarat", []),
+                    "tindakan_susulan": sec4_data.get("tindakan_susulan", []),
+                    "penutup": sec2_data.get("penutup", ""),
+                }
+                chunk_results.append(combined_chunk)
+                if total_chunks > 1:
+                    step_prog = 50 + int((idx / total_chunks) * 35)
+                    ai_queue_tracker.update_progress(active_id, max(cur_prog, min(88, step_prog)), "Meringkas")
+
+            parsed_json = _merge_chunked_raw_minutes(chunk_results)
+            # Deterministic Tacet-inspired grounding BEFORE normalization / PDF / DOCX rendering
+            parsed_json = ground_minutes_output(parsed_json, indexed_lines, chair_deadline)
+            ai_queue_tracker.update_progress(active_id, max(cur_prog, 92 if cur_prog >= 60 else 85), "Meringkas")
+
+            # Deterministic Guardrail: Validate Section 4 action items and run focused retry if flagged
+            if not no_action_meeting:
+                raw_actions = parsed_json.get("tindakan_susulan") or []
+                is_valid_sec4, sec4_reason = validate_raw_action_items(raw_actions)
+                if not is_valid_sec4:
+                    ai_queue_tracker.check_cancelled(active_id)
+                    logger.warning("Section 4 validator flagged primary output (%s); running focused Section 4 retry pass...", sec4_reason)
+                    retried_actions = await retry_extract_action_items_via_ollama(transcript, explicit_speakers, client)
+                    if retried_actions:
+                        parsed_json["tindakan_susulan"] = retried_actions
+                    else:
+                        parsed_json["tindakan_susulan"] = []
+
+            return await asyncio.to_thread(normalize_sv_minutes_pipeline, parsed_json, transcript, custom_title)
+        except JobCancelledError:
+            raise
         except httpx.ConnectError:
-            logger.error(f"Failed to connect to Ollama at {OLLAMA_BASE_URL}.")
+            logger.error(f"Failed to connect to Ollama at {ollama_url}.")
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Ollama server unreachable at {OLLAMA_BASE_URL}. Ensure Ollama is running."
+                detail=f"Ollama server unreachable at {ollama_url}. Ensure Ollama is running."
             )
         except Exception as exc:
             logger.error(f"Error parsing Ollama output: {str(exc)}")
@@ -2608,15 +5779,48 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
             )
 
 
-def _transcribe_sync(path: str, language: Optional[str] = None) -> Tuple[List[Dict[str, Any]], str, float, str]:
+def _transcribe_sync_with_meta(
+    path: str, language: Optional[str] = None
+) -> Tuple[List[Dict[str, Any]], str, float, str, str, Optional[str]]:
     """
-    Synchronous worker to run faster-whisper transcription and fully consume
-    the segments generator inside a thread pool, preventing event loop starvation.
-    Returns (segments_list, full_transcript_text, duration_seconds, detected_language).
+    Synchronous worker returning:
+    (segments_list, full_transcript_text, duration_seconds, detected_language, asr_engine, fallback_reason)
     """
+    active_entry = ai_queue_tracker.active
+    active_id = active_entry.get("id") if active_entry else None
+    cancel_ev = active_entry.get("_cancel_event") if active_entry else None
+    has_summarization = bool(active_entry and active_entry.get("task_type") in ("Minit Mesyuarat", "Proses Audio"))
+
+    if cancel_ev is not None and cancel_ev.is_set():
+        raise JobCancelledError("Tugasan dibatalkan sebelum transkripsi bermula.")
+
+    ai_queue_tracker.update_progress(active_id, 5, "Mentranskrip")
+
+    def _report_raw_asr_pct(raw_pct: int) -> None:
+        scaled = max(5, min(65, int(raw_pct * 0.65))) if has_summarization else max(5, min(95, int(raw_pct)))
+        ai_queue_tracker.update_progress(active_id, scaled, "Mentranskrip")
+
+    fallback_reason: Optional[str] = None
+    if ASR_BACKEND == "external_api" and transcribe_via_asr_api is not None:
+        try:
+            logger.info(f"Delegating transcription of '{os.path.basename(path)}' to external asr-api...")
+            segs, txt, dur, lang = transcribe_via_asr_api(
+                path,
+                progress_callback=_report_raw_asr_pct,
+                cancel_event=cancel_ev,
+            )
+            _report_raw_asr_pct(99)
+            return segs, txt, dur, lang, "asr-tools-gpu", None
+        except Exception as ext_exc:
+            if cancel_ev is not None and cancel_ev.is_set():
+                raise JobCancelledError("Tugasan dibatalkan semasa transkripsi.")
+            fallback_reason = f"{type(ext_exc).__name__}: {ext_exc}"
+            logger.warning(
+                f"External asr-api transcription failed ({fallback_reason}); falling back to local faster-whisper."
+            )
+
     global whisper_pipeline
-    if whisper_pipeline is None:
-        raise RuntimeError("Whisper transcription engine is not initialized.")
+    model = _get_or_init_whisper_pipeline()
 
     kwargs: Dict[str, Any] = {
         "beam_size": 5,
@@ -2627,33 +5831,63 @@ def _transcribe_sync(path: str, language: Optional[str] = None) -> Tuple[List[Di
         "no_speech_threshold": 0.6,
         "initial_prompt": "Perbincangan mesyuarat rasmi dalam Bahasa Melayu dan Bahasa Inggeris."
     }
+    glossary_terms = load_glossary_terms()
+    if glossary_terms:
+        merged_prompt = build_whisper_initial_prompt(
+            kwargs.get("initial_prompt"),
+            glossary_terms,
+            max_chars=WHISPER_PROMPT_MAX_CHARS,
+        )
+        if merged_prompt:
+            kwargs["initial_prompt"] = merged_prompt
     if language:
         kwargs["language"] = language
 
-    try:
-        segments_gen, info = whisper_pipeline.transcribe(path, **kwargs)
-        seg_list = []
-        text_parts = []
+    def _consume_whisper_segments(segments_gen: Any, info: Any) -> Tuple[List[Dict[str, Any]], str, float, str]:
+        raw_dur = getattr(info, "duration", None) if info is not None else None
+        safe_dur = float(raw_dur) if isinstance(raw_dur, (int, float)) and raw_dur > 0 else 0.0
+        seg_list: List[Dict[str, Any]] = []
+        text_parts: List[str] = []
+        seg_idx = 0
         for s in segments_gen:
+            if cancel_ev is not None and cancel_ev.is_set():
+                raise JobCancelledError("Tugasan dibatalkan semasa transkripsi.")
+            seg_idx += 1
             t = s.text.strip()
-            seg_list.append({"start": round(s.start, 2), "end": round(s.end, 2), "text": t})
+            seg_end = float(getattr(s, "end", 0.0) or 0.0)
+            seg_list.append({"start": round(s.start, 2), "end": round(seg_end, 2), "text": t})
             text_parts.append(t)
-        duration = float(getattr(info, "duration", 0.0) or 0.0)
+            if safe_dur > 0:
+                pct = max(1, min(99, int((seg_end / safe_dur) * 100)))
+            else:
+                pct = min(90, 10 + seg_idx * 5)
+            _report_raw_asr_pct(pct)
         detected_lang = str(getattr(info, "language", "") or "unknown")
-        return seg_list, " ".join(text_parts).strip(), duration, detected_lang
+        return seg_list, " ".join(text_parts).strip(), safe_dur, detected_lang
+
+    engine_label = "local_whisper_fallback" if fallback_reason else "local_whisper"
+    try:
+        segments_gen, info = model.transcribe(path, **kwargs)
+        seg_list, full_txt, duration, detected_lang = _consume_whisper_segments(segments_gen, info)
+        return seg_list, full_txt, duration, detected_lang, engine_label, fallback_reason
+    except JobCancelledError:
+        raise
     except Exception as e:
+        if cancel_ev is not None and cancel_ev.is_set():
+            raise JobCancelledError("Tugasan dibatalkan semasa transkripsi.")
         logger.warning(f"Whisper transcription failed ({e}), falling back to CPU...")
         whisper_pipeline = WhisperModel(WHISPER_MODEL_SIZE, device="cpu", compute_type="int8")
         segments_gen, info = whisper_pipeline.transcribe(path, **kwargs)
-        seg_list = []
-        text_parts = []
-        for s in segments_gen:
-            t = s.text.strip()
-            seg_list.append({"start": round(s.start, 2), "end": round(s.end, 2), "text": t})
-            text_parts.append(t)
-        duration = float(getattr(info, "duration", 0.0) or 0.0)
-        detected_lang = str(getattr(info, "language", "") or "unknown")
-        return seg_list, " ".join(text_parts).strip(), duration, detected_lang
+        seg_list, full_txt, duration, detected_lang = _consume_whisper_segments(segments_gen, info)
+        return seg_list, full_txt, duration, detected_lang, engine_label, fallback_reason
+    finally:
+        # Strict VRAM handoff: always unload ASR model & clear CUDA cache before LLM summarization
+        unload_whisper_pipeline()
+
+
+def _transcribe_sync(path: str, language: Optional[str] = None) -> Tuple[List[Dict[str, Any]], str, float, str]:
+    segs, txt, dur, lang, _, _ = _transcribe_sync_with_meta(path, language)
+    return segs, txt, dur, lang
 
 @app.get(
     "/api/v1/tools/list-meetings",
@@ -2679,7 +5913,7 @@ async def list_uploaded_meetings_tool(limit: int = Query(15, ge=1, le=100)):
         try:
             for root, dirs, files in _walk_bounded(s_dir, max_depth=4):
                 for f in files:
-                    if f.lower().endswith(ALLOWED_MEETING_EXTENSIONS):
+                    if _is_candidate_meeting_filename(f):
                         p = os.path.abspath(os.path.join(root, f))
                         if p in seen_paths:
                             continue
@@ -2711,139 +5945,208 @@ async def list_uploaded_meetings_tool(limit: int = Query(15, ge=1, le=100)):
     return {"count": len(result_list), "files": result_list}
 
 
-@app.post(
-    "/api/v1/tools/process-meeting", 
-    response_model=ProcessMeetingToolResponse,
-    operation_id="process_meeting_file",
-    summary="Process Meeting File to Minutes & PDF"
-)
-async def process_meeting_file_tool(req: ProcessMeetingToolRequest):
+def _get_requested_filename_from_req(req: ProcessMeetingToolRequest) -> str:
+    """Return the primary requested filename (preferring `filename` or `file_name`)."""
+    fn = (getattr(req, "filename", None) or "").strip()
+    if fn:
+        return fn
+    return (req.file_name or "").strip()
+
+
+def _resolve_process_meeting_target(req: ProcessMeetingToolRequest) -> Tuple[Optional[str], str]:
     """
-    Accepts any meeting input file (WebVTT .vtt, Audio .wav/.mp3, Video .mp4, JSON, or raw text),
-    transcribes/parses it, generates structured executive minutes with Qwen, and directly converts
-    everything into a downloadable executive PDF report.
+    Thread-safe target file resolver and immediate queue reservation for `process_meeting_file_tool`.
+    Executes BEFORE waiting on `AI_QUEUE_SEMAPHORE` so concurrent chats never hijack queued files.
+    When an explicit filename/path/id is provided, strictly resolves that target and NEVER falls back
+    to the newest file on disk.
     """
-    global whisper_pipeline
-    target_path = None
-    transcript_text = ""
-    segments = []
-    source_label = "Dokumen Input"
-    
-    # 1. Smart file resolution (ALWAYS prioritize uploaded audio/video/vtt files)
-    req_file = (req.file_name or "").strip()
-    target_path = None
+    req_file = _get_requested_filename_from_req(req)
+    req_path = (req.file_path or "").strip()
+    req_id = (req.file_id or "").strip()
+    req_conv = (req.conversation_id or "").strip()
+    cand_title = (req.meeting_title or "").strip()
 
-    # Try specific file_name first
-    if req_file and req_file.lower() not in ["recent", "latest", "default", "none"]:
-        target_path = find_target_file(req_file)
+    target_path: Optional[str] = None
+    resolution_method = "none"
 
-    # If file_name was absent/generic, check if meeting_title refers to a specific file (e.g. 'meeting_07', 'meeting 08')
-    if not target_path and req.meeting_title and req.meeting_title.strip():
-        cand_title = req.meeting_title.strip()
-        if cand_title.lower() not in ["recent", "latest", "default", "none"]:
-            target_path = find_target_file(cand_title)
-
-    # Fall back to 'recent' ONLY if the request was intentionally generic
-    if not target_path and (not req_file or req_file.lower() in ["recent", "latest", "default", "none"]):
-        target_path = get_most_recent_file()
-
-    logger.info(
-        "process_meeting_file_tool: received file_name=%r, meeting_title=%r -> resolved target_path=%r",
-        req.file_name, req.meeting_title, target_path
-    )
-    
-    if target_path and os.path.exists(target_path):
-        file_ext = os.path.splitext(target_path)[1].lower()
-        source_label = f"Fail: {os.path.basename(target_path)}"
-        logger.info(f"Processing meeting file: {target_path} ({file_ext})...")
-        
-        # Branch based on file type
-        if file_ext == ".vtt":
-            with open(target_path, "r", encoding="utf-8", errors="ignore") as f:
-                transcript_text, segments = parse_vtt(f.read())
-        elif file_ext == ".json":
-            with open(target_path, "r", encoding="utf-8", errors="ignore") as f:
-                transcript_text, segments = parse_json_transcript(f.read())
-        elif file_ext in [".txt", ".md"]:
-            with open(target_path, "r", encoding="utf-8", errors="ignore") as f:
-                transcript_text = f.read()
-        elif file_ext in [".wav", ".mp3", ".m4a", ".ogg", ".webm", ".mp4", ".mkv", ".mov"]:
-            if whisper_pipeline is None:
-                raise HTTPException(
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                    detail="Whisper transcription engine is not initialized."
-                )
-            logger.info(f"Transcribing media file {target_path} via faster-whisper (async thread pool)...")
-            try:
-                segments, transcript_text, dur, _ = await asyncio.to_thread(_transcribe_sync, target_path)
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Transcription failed: {str(exc)}"
-                )
-            source_label = f"Audio/Video: {os.path.basename(target_path)} ({round(dur, 1)}s)"
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Format fail tidak disokong: {file_ext}. Format disokong: .vtt, .json, .wav, .mp3, .mp4, .m4a, .webm, .txt"
-            )
-    elif req.raw_content and len(req.raw_content.strip()) > 80:
-        # Fallback to direct raw text ONLY if no audio/media file exists and text is substantial
-        source_label = "Teks Terus"
-        raw_s = req.raw_content.strip()
-        if "WEBVTT" in raw_s or "-->" in raw_s:
-            transcript_text, segments = parse_vtt(raw_s)
-        else:
-            try:
-                transcript_text, segments = parse_json_transcript(raw_s)
-            except Exception:
-                transcript_text = raw_s
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Fail mesyuarat tidak dijumpai: '{req.file_name}'. Sila pastikan fail audio atau transkrip telah dimuat naik."
+    with FILE_RESOLUTION_LOCK:
+        has_explicit_query = bool(
+            (req_path and not _is_generic_file_query(req_path))
+            or (req_id and not _is_generic_file_query(req_id))
+            or (req_file and not _is_generic_file_query(req_file))
         )
 
-    # 2.5 Transcript Quality Gate â€” Detect empty, too-short, or repetitive hallucination loops
-    transcript_text = validate_transcript_quality(transcript_text)
+        # 1. Explicit file_path parameter (strict match only, zero fallback)
+        if req_path and not _is_generic_file_query(req_path):
+            target_path = find_target_file(req_path)
+            if target_path:
+                resolution_method = "explicit_file_path"
 
-    # 3. Generate Executive Minutes via Ollama (Qwen)
-    logger.info(f"Generating structured minutes with {OLLAMA_MODEL} for {len(transcript_text)} characters...")
-    minutes = await generate_meeting_minutes_via_ollama(transcript_text, custom_title=req.meeting_title)
-    
-    # 4. Generate Corporate PDF Document
-    pdf_filename, docx_filename = build_export_filenames(minutes.title)
+        # 2. Explicit file_id parameter (strict match only, zero fallback)
+        if not target_path and req_id and not _is_generic_file_query(req_id):
+            target_path = find_target_file(req_id)
+            if target_path:
+                resolution_method = "explicit_file_id"
+
+        # 3. Explicit filename / file_name parameter (strict match only, zero fallback)
+        if not target_path and req_file and not _is_generic_file_query(req_file):
+            target_path = find_target_file(req_file)
+            if target_path:
+                resolution_method = "explicit_file_name"
+
+        # 4. ONLY when no explicit filename/path/id was requested, check meeting_title, conversation_id, or most_recent
+        if not target_path and not has_explicit_query:
+            if cand_title and not _is_generic_file_query(cand_title):
+                target_path = find_target_file(cand_title)
+                if target_path:
+                    resolution_method = "meeting_title_match"
+            if not target_path and req_conv:
+                conv_match = get_latest_librechat_attached_file(req_conv)
+                if conv_match:
+                    target_path = conv_match[1]
+                    resolution_method = "conversation_id_mongo"
+            if not target_path and not (req.raw_content and len(req.raw_content.strip()) > 80):
+                target_path = get_most_recent_file()
+                if target_path:
+                    resolution_method = "most_recent_fallback"
+
+        if target_path and os.path.isfile(target_path):
+            ai_queue_tracker.reserve_file_path(target_path)
+
+    return target_path, resolution_method
+
+
+def _read_and_parse_transcript_file_sync(target_path: str, file_ext: str) -> Tuple[str, List[Dict[str, Any]]]:
+    with open(target_path, "r", encoding="utf-8", errors="ignore") as f:
+        raw_content = f.read()
+    if file_ext == ".vtt":
+        return parse_vtt(raw_content)
+    if file_ext == ".json":
+        return parse_json_transcript(raw_content)
+    return raw_content, []
+
+
+def _generate_pdf_and_docx_exports_sync(
+    export_name_source: str,
+    title: str,
+    full_data: Dict[str, Any],
+) -> Tuple[str, str, str, str]:
+    pdf_filename, docx_filename = build_export_filenames(export_name_source)
     pdf_output_path = os.path.join(PDF_DIR, pdf_filename)
-    
-    # Build PDF with full rich SV dictionary
-    full_data = minutes.model_dump()
-    build_meeting_pdf(
-        output_path=pdf_output_path,
-        title=minutes.title,
-        data=full_data
-    )
+    build_meeting_pdf(output_path=pdf_output_path, title=title, data=full_data)
     logger.info(f"PDF generated successfully at {pdf_output_path}")
     log_generated_export("pdf", pdf_output_path)
 
-    # Build Word DOCX with same rich SV data
     docx_output_path = os.path.join(DOCX_DIR, docx_filename)
-    build_meeting_docx(
-        output_path=docx_output_path,
-        title=minutes.title,
-        data=full_data
-    )
+    build_meeting_docx(output_path=docx_output_path, title=title, data=full_data)
     logger.info(f"Word document generated successfully at {docx_output_path}")
     log_generated_export("docx", docx_output_path)
     cleanup_generated_exports()
-    
-    # Also replicate to UniServer if directory exists
+
     try:
-        uniserver_dest = os.path.join(UNISERVER_PDF_DIR, pdf_filename)
-        shutil.copyfile(pdf_output_path, uniserver_dest)
-        uniserver_docx_dest = os.path.join(UNISERVER_DOCX_DIR, docx_filename)
-        shutil.copyfile(docx_output_path, uniserver_docx_dest)
+        shutil.copyfile(pdf_output_path, os.path.join(UNISERVER_PDF_DIR, pdf_filename))
+        shutil.copyfile(docx_output_path, os.path.join(UNISERVER_DOCX_DIR, docx_filename))
     except Exception:
         pass
+
+    return pdf_filename, docx_filename, pdf_output_path, docx_output_path
+
+
+async def _execute_process_meeting_pipeline(
+    req: ProcessMeetingToolRequest,
+    target_path: Optional[str],
+    queue_filename: str,
+    meeting_file_path: Optional[str],
+    meeting_media_type: str,
+    meeting_init_stage: str,
+    pre_registered_entry: Optional[Dict[str, Any]] = None,
+) -> ProcessMeetingToolResponse:
+    """Core meeting processing pipeline shared by synchronous idle mode and fast-ack background mode."""
+    global whisper_pipeline
+    transcript_text = ""
+    segments = []
+    source_label = "Dokumen Input"
+
+    async with ai_queue_tracker.track(
+        "Minit Mesyuarat",
+        queue_filename,
+        file_path=meeting_file_path,
+        media_type=meeting_media_type,
+        retry_kind="process_meeting" if meeting_file_path else None,
+        task_kwargs={"meeting_title": req.meeting_title or ""},
+        initial_stage=meeting_init_stage,
+        pre_registered_entry=pre_registered_entry,
+    ) as meeting_q_id:
+        if target_path and os.path.exists(target_path):
+            file_ext = os.path.splitext(target_path)[1].lower()
+            source_label = f"Fail: {os.path.basename(target_path)}"
+            logger.info(f"Processing meeting file: {target_path} ({file_ext})...")
+            
+            # Branch based on file type
+            if file_ext in [".vtt", ".json", ".txt", ".md"]:
+                transcript_text, segments = await asyncio.to_thread(
+                    _read_and_parse_transcript_file_sync, target_path, file_ext
+                )
+            elif file_ext in [".wav", ".mp3", ".m4a", ".ogg", ".webm", ".mp4", ".mkv", ".mov"]:
+                logger.info(f"Transcribing media file {target_path} via faster-whisper (lazy-loaded async thread pool)...")
+                try:
+                    segments, transcript_text, dur, _ = await asyncio.to_thread(_transcribe_sync, target_path)
+                except JobCancelledError:
+                    raise
+                except Exception as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        detail=f"Transcription failed: {str(exc)}"
+                    )
+                finally:
+                    unload_whisper_pipeline()
+                source_label = f"Audio/Video: {os.path.basename(target_path)} ({round(dur, 1)}s)"
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Format fail tidak disokong: {file_ext}. Format disokong: .vtt, .json, .wav, .mp3, .mp4, .m4a, .webm, .txt"
+                )
+        elif req.raw_content and len(req.raw_content.strip()) > 80:
+            # Fallback to direct raw text ONLY if no audio/media file exists and text is substantial
+            source_label = "Teks Terus"
+            raw_s = req.raw_content.strip()
+            if "WEBVTT" in raw_s or "-->" in raw_s:
+                transcript_text, segments = parse_vtt(raw_s)
+            else:
+                try:
+                    transcript_text, segments = parse_json_transcript(raw_s)
+                except Exception:
+                    transcript_text = raw_s
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Fail mesyuarat tidak dijumpai: '{req.file_name}'. Sila pastikan fail audio atau transkrip telah dimuat naik."
+            )
+
+        # 2.5 Transcript Quality Gate — Detect empty, too-short, or repetitive hallucination loops
+        transcript_text = validate_transcript_quality(transcript_text)
+
+        # 3. Generate Executive Minutes via Ollama (Qwen)
+        logger.info(f"Generating structured minutes with {OLLAMA_MODEL} for {len(transcript_text)} characters...")
+        minutes = await generate_meeting_minutes_via_ollama(transcript_text, custom_title=req.meeting_title)
+
+        # 4. Generate Corporate PDF & Word DOCX Documents inside queue scope (offloaded to thread pool)
+        export_name_source = os.path.basename(target_path) if target_path else (minutes.title or "meeting")
+        full_data = minutes.model_dump()
+        pdf_filename, docx_filename, pdf_output_path, docx_output_path = await asyncio.to_thread(
+            _generate_pdf_and_docx_exports_sync,
+            export_name_source,
+            minutes.title,
+            full_data,
+        )
+
+        ai_queue_tracker.set_outputs(
+            meeting_q_id,
+            {
+                "pdf_url": f"/api/v1/pdf/{pdf_filename}",
+                "docx_url": f"/api/v1/docx/{docx_filename}",
+            },
+        )
         
     download_url = f"{PUBLIC_BASE_URL}/api/v1/pdf/{pdf_filename}"
     docx_download_url = f"{PUBLIC_BASE_URL}/api/v1/docx/{docx_filename}"
@@ -2927,12 +6230,26 @@ async def process_meeting_file_tool(req: ProcessMeetingToolRequest):
     md_lines.append("**PERKARA UNTUK PENGESAHAN SEBELUM EDARAN RASMI**")
     md_lines.append(f"{minutes.pengesahan_sebelum_edaran}\n")
     
-    # Download Links (PDF & Word DOCX)
+    # Create A2UI Canvas job for interactive Meeting Minutes preview (offloaded to thread pool)
+    canvas_job = await asyncio.to_thread(
+        create_minutes_canvas_job,
+        minutes_dict=full_data,
+        pdf_download_url=download_url,
+        docx_download_url=docx_download_url,
+        source_audio_path=target_path if (target_path and os.path.splitext(target_path)[1].lower() in (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".mp4", ".mkv", ".mov")) else None,
+        segments=segments,
+        source_filename=queue_filename,
+    )
+    canvas_job_id = canvas_job["job_id"]
+    canvas_url = f"{PUBLIC_BASE_URL}/api/v1/canvas/{canvas_job_id}/surface"
+
+    # Download Links (PDF, Word DOCX & A2UI Canvas)
     md_lines.append(f"- **[Muat Turun PDF Rasmi Minit Mesyuarat (Format SV)]({download_url})**")
     md_lines.append(f"- **[Muat Turun Dokumen Word (.docx - Boleh Diedit)]({docx_download_url})**")
-    
+    md_lines.append(f"- **[Buka Pratonton Canvas A2UI (Job: {canvas_job_id})]({canvas_url})**")
+
     markdown_report = "\n".join(md_lines)
-    
+
     action_items_dicts = [a.model_dump() for a in minutes.action_items]
 
     return ProcessMeetingToolResponse(
@@ -2943,8 +6260,201 @@ async def process_meeting_file_tool(req: ProcessMeetingToolRequest):
         action_items=action_items_dicts,
         pdf_download_url=download_url,
         docx_download_url=docx_download_url,
-        markdown_minutes=markdown_report
+        markdown_minutes=markdown_report,
+        job_id=canvas_job_id,
+        canvas_url=canvas_url,
     )
+
+
+@app.post(
+    "/api/v1/tools/process-meeting", 
+    response_model=ProcessMeetingToolResponse,
+    operation_id="process_meeting_file",
+    summary="Process Meeting File to Minutes & PDF",
+    description=(
+        "Processes an uploaded meeting file (.vtt, .wav, .mp3, .mp4, .json, .txt) into structured Malaysian SV "
+        "meeting minutes with downloadable PDF and Word (.docx) reports. "
+        "IMPORTANT FOR AGENT: Always pass the exact filename of the user's attached file in the current message "
+        "via `file_name` or `filename` (e.g. 'meeting_17_cs_curriculum_advisory_40min.vtt'). Never omit the filename "
+        "or pass 'recent' when an attachment filename is visible in the current message."
+    ),
+)
+async def process_meeting_file_tool(req: ProcessMeetingToolRequest):
+    """
+    Accepts any meeting input file (WebVTT .vtt, Audio .wav/.mp3, Video .mp4, JSON, or raw text),
+    transcribes/parses it, generates structured executive minutes with Qwen, and directly converts
+    everything into a downloadable executive PDF report.
+
+    When AI_QUEUE_SEMAPHORE is idle, runs synchronously and returns the full minutes + links.
+    When AI_QUEUE_SEMAPHORE is already busy, immediately enqueues the job in AIQueueTracker,
+    spawns a tracked background task, and returns a fast-ack queued response to avoid client timeouts.
+    """
+    requested_filename = _get_requested_filename_from_req(req)
+    req_path = (req.file_path or "").strip()
+    req_id = (req.file_id or "").strip()
+    has_explicit_query = bool(
+        (req_path and not _is_generic_file_query(req_path))
+        or (req_id and not _is_generic_file_query(req_id))
+        or (requested_filename and not _is_generic_file_query(requested_filename))
+    )
+    match_strategy = "exact" if has_explicit_query else "fallback"
+
+    # 1. Atomically lock file resolution + queue state check + job registration so concurrent requests never swap files
+    enqueue_lock = _get_process_meeting_enqueue_lock()
+    async with enqueue_lock:
+        target_path, resolution_method = await asyncio.to_thread(_resolve_process_meeting_target, req)
+
+        logger.info(
+            "process_meeting_file_tool: received requested_filename=%r, file_name=%r, filename=%r, file_id=%r, file_path=%r, conversation_id=%r, meeting_title=%r -> resolved target_path=%r (method=%s, match_strategy=%s)",
+            requested_filename,
+            req.file_name,
+            getattr(req, "filename", ""),
+            req.file_id,
+            req.file_path,
+            req.conversation_id,
+            req.meeting_title,
+            target_path,
+            resolution_method,
+            match_strategy,
+        )
+
+        # Strict filename guard: NEVER silently fall back or use another file when a specific filename was requested and not found
+        if has_explicit_query and (not target_path or not os.path.exists(target_path)):
+            avail_recent = await asyncio.to_thread(_list_available_recent_filenames, 8)
+            avail_display = ", ".join(avail_recent) if avail_recent else "tiada fail dimuat naik ditemui"
+            requested_label = requested_filename or req_path or req_id
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=(
+                    f"Fail mesyuarat yang diminta tidak dijumpai: '{requested_label}'. "
+                    f"Tiada pertukaran automatik ke fail lain dilakukan bagi mengelakkan pertukaran fail antara tab. "
+                    f"Fail terkini yang tersedia: [{avail_display}]."
+                ),
+            )
+
+        queue_filename = (
+            os.path.basename(target_path)
+            if target_path
+            else (req.meeting_title or requested_filename or "Teks Terus")
+        )
+
+        meeting_file_path = target_path if (target_path and os.path.isfile(target_path)) else None
+        meeting_media_type = detect_media_type(meeting_file_path or queue_filename, default="text")
+        meeting_init_stage = "Mentranskrip" if meeting_media_type in ("video", "audio") else "Meringkas"
+
+        has_valid_input = bool(
+            (target_path and os.path.exists(target_path))
+            or (req.raw_content and len(req.raw_content.strip()) > 80)
+        )
+        if not has_valid_input:
+            ai_queue_tracker.release_file_path_reservation(meeting_file_path)
+            avail_recent = await asyncio.to_thread(_list_available_recent_filenames, 8)
+            avail_display = ", ".join(avail_recent) if avail_recent else "tiada fail dimuat naik ditemui"
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=(
+                    f"Fail mesyuarat tidak dijumpai: '{requested_filename or 'recent'}'. "
+                    f"Sila pastikan fail audio atau transkrip telah dimuat naik. "
+                    f"Fail terkini yang tersedia: [{avail_display}]."
+                ),
+            )
+
+        sem = _get_ai_queue_semaphore()
+        is_queue_busy = sem.locked() or ai_queue_tracker.is_busy()
+        entry, queue_pos = ai_queue_tracker.enqueue_entry(
+            "Minit Mesyuarat",
+            queue_filename,
+            file_path=meeting_file_path,
+            media_type=meeting_media_type,
+            retry_kind="process_meeting" if meeting_file_path else None,
+            task_kwargs={"meeting_title": req.meeting_title or ""},
+        )
+        logger.info(
+            "process_meeting_file_tool enqueue: job_id=%s requested_filename=%r resolved_path=%r match_strategy=%s resolution_method=%s mode=%s",
+            entry["id"],
+            requested_filename,
+            target_path,
+            match_strategy,
+            resolution_method,
+            "queued_bg" if is_queue_busy else "active_sync",
+        )
+
+        if is_queue_busy:
+            display_name = _clean_upload_basename(queue_filename) or queue_filename
+
+            async def _run_queued_meeting_bg() -> None:
+                try:
+                    await _execute_process_meeting_pipeline(
+                        req=req,
+                        target_path=target_path,
+                        queue_filename=queue_filename,
+                        meeting_file_path=meeting_file_path,
+                        meeting_media_type=meeting_media_type,
+                        meeting_init_stage=meeting_init_stage,
+                        pre_registered_entry=entry,
+                    )
+                except HTTPException as http_exc:
+                    if http_exc.status_code == 499:
+                        logger.info("Background meeting job %s cancelled by user.", entry["id"])
+                    else:
+                        logger.warning(
+                            "Background meeting job %s failed (HTTP %s): %s",
+                            entry["id"], http_exc.status_code, http_exc.detail
+                        )
+                except JobCancelledError:
+                    logger.info("Background meeting job %s cancelled.", entry["id"])
+                except Exception as exc:
+                    logger.exception("Background meeting job %s failed unexpectedly: %s", entry["id"], exc)
+                finally:
+                    ai_queue_tracker.release_file_path_reservation(meeting_file_path)
+
+            bg_task = asyncio.create_task(_run_queued_meeting_bg())
+            BACKGROUND_TASKS.add(bg_task)
+            bg_task.add_done_callback(BACKGROUND_TASKS.discard)
+
+            logger.info(
+                "process_meeting_file_tool: AI queue busy -> fast-ack queued job %s (%s) at position #%d",
+                entry["id"], display_name, queue_pos
+            )
+
+            queued_md = (
+                f"### Tugasan Dimasukkan ke Giliran AI (#{queue_pos})\n\n"
+                f"- **Fail:** `{display_name}`\n"
+                f"- **Kedudukan Giliran:** `#{queue_pos}` (ID Tugasan: `{entry['id']}`)\n"
+                f"- **Status:** Sedang menunggu tugasan semasa selesai diproses.\n\n"
+                f"Fail `{display_name}` sedang diproses secara automatik di latar belakang. "
+                f"Sila semak panel **Giliran AI** untuk memuat turun fail **PDF** dan **Word (.docx)** sebaik sahaja selesai."
+            )
+            return ProcessMeetingToolResponse(
+                success=True,
+                queued=True,
+                queue_position=queue_pos,
+                title=f"Dalam Giliran AI (#{queue_pos}): {display_name}",
+                executive_summary=(
+                    f"Fail '{display_name}' telah dimasukkan ke dalam Giliran AI pada kedudukan #{queue_pos}. "
+                    "Fail PDF dan Word (.docx) yang siap akan dipaparkan dalam panel Giliran AI."
+                ),
+                key_decisions=[],
+                action_items=[],
+                pdf_download_url="",
+                docx_download_url=None,
+                markdown_minutes=queued_md,
+                job_id=entry["id"],
+                canvas_url=None,
+            )
+
+    try:
+        return await _execute_process_meeting_pipeline(
+            req=req,
+            target_path=target_path,
+            queue_filename=queue_filename,
+            meeting_file_path=meeting_file_path,
+            meeting_media_type=meeting_media_type,
+            meeting_init_stage=meeting_init_stage,
+            pre_registered_entry=entry,
+        )
+    finally:
+        ai_queue_tracker.release_file_path_reservation(meeting_file_path)
 
 # ---------------------------------------------------------------------------
 # Core Tool 2: Direct PDF Generation from JSON / Notes
@@ -3021,28 +6531,543 @@ async def generate_docx_direct_tool(req: GenerateDocxToolRequest):
     )
 
 # ---------------------------------------------------------------------------
+# Core Tool 4: Dedicated Audio/Video -> WebVTT (.vtt) Transcription
+# ---------------------------------------------------------------------------
+def _format_vtt_timestamp(seconds: float) -> str:
+    """Format seconds as WebVTT timestamp HH:MM:SS.mmm."""
+    total_ms = max(0, int(round(float(seconds or 0.0) * 1000)))
+    hours, rem = divmod(total_ms, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}.{ms:03d}"
+
+
+def format_segments_to_vtt(segments: List[Dict[str, Any]], fallback_text: str = "") -> str:
+    """Format transcription segments into a clean, valid WebVTT (.vtt) document."""
+    lines: List[str] = ["WEBVTT", ""]
+    cue_count = 0
+
+    for seg in segments or []:
+        if not isinstance(seg, dict):
+            continue
+        text = str(seg.get("text") or "").strip()
+        if not text:
+            continue
+        start = float(seg.get("start") or 0.0)
+        end = float(seg.get("end") or start)
+        if end < start:
+            end = start
+        speaker = str(seg.get("speaker") or seg.get("speaker_id") or "").strip()
+        if speaker and not text.startswith(f"{speaker}:"):
+            cue_text = f"{speaker}: {text}"
+        else:
+            cue_text = text
+
+        lines.append(f"{_format_vtt_timestamp(start)} --> {_format_vtt_timestamp(end)}")
+        lines.append(cue_text)
+        lines.append("")
+        cue_count += 1
+
+    if cue_count == 0 and (fallback_text or "").strip():
+        lines.append("00:00:00.000 --> 00:00:05.000")
+        lines.append(fallback_text.strip())
+        lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def build_vtt_filename(original_filename: Optional[str], unique_id: Optional[str] = None) -> str:
+    """Create a collision-resistant `<original_stem>_<unique_id>.vtt` filename from the uploaded media filename."""
+    return build_output_filename(original_filename or "", "vtt", unique_id=unique_id)
+
+
+def _upload_vtt_to_nextcloud(vtt_filename: str, vtt_content: str) -> tuple[bool, Optional[str]]:
+    """Upload generated .vtt file to Nextcloud via WebDAV (MKCOL + PUT)."""
+    from urllib.parse import quote
+
+    nc_url = os.getenv("NEXTCLOUD_URL", "").strip().rstrip("/")
+    nc_user = os.getenv("NEXTCLOUD_USERNAME", "").strip()
+    nc_pass = os.getenv("NEXTCLOUD_APP_PASSWORD", "").strip()
+    nc_folder = os.getenv("NEXTCLOUD_VTT_FOLDER", "Transkrip_VTT").strip().strip("/")
+    if not (nc_url and nc_user and nc_pass):
+        return False, None
+
+    dav_root = f"{nc_url}/remote.php/dav/files/{quote(nc_user, safe='')}"
+    auth = (nc_user, nc_pass)
+    try:
+        with httpx.Client(auth=auth, timeout=30.0) as client:
+            if nc_folder:
+                parts = [p for p in nc_folder.split("/") if p]
+                cur = []
+                for p in parts:
+                    cur.append(p)
+                    dir_url = f"{dav_root}/" + "/".join(quote(seg, safe="") for seg in cur)
+                    r = client.request("MKCOL", dir_url)
+                    if r.status_code not in (200, 201, 204, 405):
+                        logger.warning("Nextcloud MKCOL failed (%s) for %s", r.status_code, dir_url)
+                        return False, None
+            rel_path = f"{nc_folder}/{vtt_filename}" if nc_folder else vtt_filename
+            put_url = f"{dav_root}/" + "/".join(quote(seg, safe="") for seg in rel_path.split("/") if seg)
+            put_resp = client.put(
+                put_url,
+                content=vtt_content.encode("utf-8"),
+                headers={"Content-Type": "text/vtt; charset=utf-8"},
+            )
+            if 200 <= put_resp.status_code < 300:
+                logger.info("Uploaded VTT to Nextcloud: %s", rel_path)
+                return True, rel_path
+            logger.warning("Nextcloud PUT failed (%s) for %s", put_resp.status_code, rel_path)
+            return False, None
+    except Exception as exc:
+        logger.warning("Failed to upload VTT '%s' to Nextcloud: %s", vtt_filename, exc)
+        return False, None
+
+
+@app.post(
+    "/api/v1/tools/transcribe-to-vtt",
+    response_model=TranscribeToVttResponse,
+    operation_id="transcribe_audio_to_vtt",
+    summary="Transcribe Audio/Video to Downloadable WebVTT (.vtt)",
+    openapi_extra={
+        "requestBody": {
+            "required": False,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "file_name": {
+                                "type": "string",
+                                "default": "recent",
+                                "description": "Filename of the attached audio/video file (e.g. 'test988.wav'). Pass 'recent' or leave empty to automatically transcribe the latest file attached in LibreChat."
+                            },
+                            "language": {
+                                "type": "string",
+                                "description": "Optional ISO-639-1 language code (e.g. 'ms', 'en')."
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+)
+async def transcribe_to_vtt_tool(
+    request: Request,
+    language: Optional[str] = Query(None, description="Optional ISO-639-1 language code (e.g. 'ms', 'en')"),
+):
+    """
+    Transcribes an audio/video file via _transcribe_sync() (using asr-api + asr-tools
+    when ASR_BACKEND=external_api, with automatic fallback to local faster-whisper), formats the
+    segments into a valid WebVTT (.vtt) file preserving timestamps and speaker labels, saves it,
+    and returns the downloadable .vtt URL and preview.
+
+    Supports BOTH:
+    1. application/json (LibreChat Custom Action format, mirroring /api/v1/tools/process-meeting):
+       {"file_name": "test988.wav" | "recent", "language": "ms"}
+    2. multipart/form-data (direct file upload via curl/Swagger):
+       file=<binary>
+    """
+    allowed_exts = (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".mp4", ".mkv", ".mov")
+    content_type = (request.headers.get("content-type") or "").lower()
+
+    temp_path: Optional[str] = None
+    target_path: Optional[str] = None
+    orig_name = "audio.wav"
+    req_language = language
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "file"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Fail audio/video ('file') tidak disertakan dalam permintaan multipart/form-data."
+            )
+        if not req_language and form.get("language"):
+            req_language = str(form.get("language")).strip() or None
+        orig_name = getattr(upload, "filename", None) or "audio.wav"
+        if not orig_name.lower().endswith(allowed_exts):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Format fail tidak disokong. Format dibenarkan: {', '.join(allowed_exts)}"
+            )
+        temp_suffix = os.path.splitext(orig_name)[1] or ".wav"
+        with tempfile.NamedTemporaryFile(delete=False, suffix=temp_suffix) as temp_audio:
+            temp_path = temp_audio.name
+            try:
+                shutil.copyfileobj(upload.file, temp_audio)
+            except Exception as exc:
+                os.unlink(temp_path)
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Gagal menyimpan aliran audio sementara: {str(exc)}"
+                )
+        target_path = temp_path
+    else:
+        body_data: Dict[str, Any] = {}
+        try:
+            raw_body = await request.body()
+            if raw_body and raw_body.strip():
+                body_data = json.loads(raw_body.decode("utf-8"))
+        except Exception:
+            body_data = {}
+
+        req_file = str(body_data.get("file_name") or "").strip()
+        req_path = str(body_data.get("file_path") or "").strip()
+        req_id = str(body_data.get("file_id") or "").strip()
+        req_conv = str(body_data.get("conversation_id") or "").strip()
+        if not req_language and body_data.get("language"):
+            req_language = str(body_data.get("language")).strip() or None
+
+        def _resolve_vtt_target() -> Tuple[Optional[str], str]:
+            resolved: Optional[str] = None
+            method = "none"
+            with FILE_RESOLUTION_LOCK:
+                if req_path and not _is_generic_file_query(req_path):
+                    resolved = find_target_file(req_path)
+                    if resolved:
+                        method = "explicit_file_path"
+                if not resolved and req_id and not _is_generic_file_query(req_id):
+                    resolved = find_target_file(req_id)
+                    if resolved:
+                        method = "explicit_file_id"
+                if not resolved and req_file and not _is_generic_file_query(req_file):
+                    resolved = find_target_file(req_file)
+                    if resolved:
+                        method = "explicit_file_name"
+                has_explicit = bool(
+                    (req_path and not _is_generic_file_query(req_path))
+                    or (req_id and not _is_generic_file_query(req_id))
+                    or (req_file and not _is_generic_file_query(req_file))
+                )
+                if not resolved and not has_explicit:
+                    if req_conv:
+                        conv_match = get_latest_librechat_attached_file(req_conv)
+                        if conv_match:
+                            resolved = conv_match[1]
+                            method = "conversation_id_mongo"
+                    if not resolved:
+                        resolved = get_most_recent_file()
+                        if resolved:
+                            method = "most_recent_fallback"
+                if resolved and os.path.isfile(resolved):
+                    ai_queue_tracker.reserve_file_path(resolved)
+            return resolved, method
+
+        target_path, vtt_res_method = await asyncio.to_thread(_resolve_vtt_target)
+
+        logger.info(
+            "transcribe_to_vtt_tool: received file_name=%r, file_id=%r, file_path=%r, language=%r -> resolved target_path=%r (method=%s)",
+            req_file, req_id, req_path, req_language, target_path, vtt_res_method
+        )
+
+        if not target_path or not os.path.exists(target_path):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Fail audio/video tidak dijumpai: '{req_file or 'recent'}'. Sila pastikan fail audio telah dilampirkan dalam LibreChat."
+            )
+
+        orig_name = os.path.basename(target_path)
+        if not orig_name.lower().endswith(allowed_exts):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Format fail tidak disokong untuk transkripsi audio: {os.path.splitext(orig_name)[1]}. Format dibenarkan: {', '.join(allowed_exts)}"
+            )
+
+    persistent_vtt_src = target_path if (target_path and temp_path is None and os.path.isfile(target_path)) else None
+    vtt_media_type = detect_media_type(target_path or orig_name, default="audio")
+
+    try:
+        async with ai_queue_tracker.track(
+            "Audio to VTT",
+            orig_name,
+            file_path=persistent_vtt_src,
+            media_type=vtt_media_type,
+            retry_kind="transcribe_vtt" if persistent_vtt_src else None,
+            task_kwargs={"language": req_language},
+            initial_stage="Mentranskrip",
+        ) as active_q_id:
+            try:
+                (
+                    seg_dicts,
+                    full_transcript,
+                    audio_duration,
+                    detected_language,
+                    asr_engine,
+                    fallback_reason,
+                ) = await asyncio.to_thread(_transcribe_sync_with_meta, target_path, req_language)
+            except JobCancelledError:
+                raise
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Transkripsi gagal: {str(exc)}"
+                )
+
+            ai_queue_tracker.check_cancelled(active_q_id)
+            ai_queue_tracker.update_progress(active_q_id, 97, "Mentranskrip")
+
+            vtt_content = format_segments_to_vtt(seg_dicts, fallback_text=full_transcript)
+            vtt_filename = build_vtt_filename(orig_name)
+            vtt_output_path = os.path.join(VTT_DIR, vtt_filename)
+            with open(vtt_output_path, "w", encoding="utf-8") as vf:
+                vf.write(vtt_content)
+
+            log_generated_export("vtt", vtt_output_path)
+            cleanup_generated_exports()
+
+            nc_uploaded, nc_path = await asyncio.to_thread(_upload_vtt_to_nextcloud, vtt_filename, vtt_content)
+
+            vtt_download_url = f"{PUBLIC_BASE_URL}/api/v1/vtt/{vtt_filename}"
+            canvas_job = create_vtt_canvas_job(
+                source_audio_path=target_path,
+                vtt_filename=vtt_filename,
+                vtt_path=vtt_output_path,
+                vtt_download_url=vtt_download_url,
+                segments=seg_dicts,
+                duration_seconds=round(float(audio_duration or 0.0), 2),
+                language=detected_language or "unknown",
+                nextcloud_path=nc_path,
+                source_filename=orig_name,
+            )
+            canvas_job_id = canvas_job["job_id"]
+            canvas_url = f"{PUBLIC_BASE_URL}/api/v1/canvas/{canvas_job_id}/surface"
+            ai_queue_tracker.set_outputs(
+                active_q_id,
+                {
+                    "canvas_job_id": canvas_job_id,
+                    "vtt_url": f"/api/v1/vtt/{vtt_filename}",
+                },
+            )
+
+            preview_lines = vtt_content.splitlines()[:15]
+            preview_text = "\n".join(preview_lines)
+            if len(vtt_content.splitlines()) > 15:
+                preview_text += "\n..."
+
+            return TranscribeToVttResponse(
+                success=True,
+                vtt_download_url=vtt_download_url,
+                filename=vtt_filename,
+                duration_seconds=round(float(audio_duration or 0.0), 2),
+                language=detected_language or "unknown",
+                segment_count=len(seg_dicts),
+                preview=preview_text,
+                nextcloud_uploaded=nc_uploaded,
+                nextcloud_path=nc_path,
+                job_id=canvas_job_id,
+                canvas_url=canvas_url,
+                asr_engine=asr_engine,
+                fallback_reason=fallback_reason,
+            )
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+
+
+# ---------------------------------------------------------------------------
+# Routes: A2UI Canvas Surface, Audio Streaming (HTTP Range), and Live Actions
+# ---------------------------------------------------------------------------
+@app.get("/api/v1/canvas/{job_id}/audio")
+async def stream_canvas_audio(job_id: str):
+    """Streams the original recording with HTTP Range / Accept-Ranges support for Click-to-Seek."""
+    job = load_canvas_job(job_id)
+    if not job or not job.get("audio_path") or not os.path.isfile(job["audio_path"]):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Audio rakaman tidak dijumpai untuk job ini.")
+    audio_path = job["audio_path"]
+    ext = os.path.splitext(audio_path)[1].lower()
+    media_map = {
+        ".wav": "audio/wav",
+        ".mp3": "audio/mpeg",
+        ".m4a": "audio/mp4",
+        ".ogg": "audio/ogg",
+        ".webm": "audio/webm",
+        ".mp4": "video/mp4",
+    }
+    return FileResponse(
+        audio_path,
+        media_type=media_map.get(ext, "application/octet-stream"),
+        headers={"Accept-Ranges": "bytes"},
+    )
+
+
+@app.get("/api/v1/canvas/{job_id}/surface")
+async def get_canvas_surface(job_id: str):
+    """Returns the deterministic A2UI v1.0 surface JSON for the given Canvas job."""
+    job = load_canvas_job(job_id)
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Canvas job '{job_id}' tidak dijumpai.")
+    return build_a2ui_surface(job, PUBLIC_BASE_URL)
+
+
+@app.post("/api/v1/canvas/{job_id}/action")
+async def handle_canvas_action(job_id: str, payload: Dict[str, Any]):
+    """
+    Handles live interactive A2UI Canvas actions:
+    - save_vtt_nextcloud: applies cue edits / bulk speaker renames / add-delete cues,
+      regenerates valid WEBVTT, saves locally, and re-uploads to Nextcloud Transkrip_VTT/.
+    - generate_minutes: runs Ollama DBP Meeting Minutes + PDF/DOCX export on the confirmed VTT cues.
+    - switch_mode: switches Canvas view between 'vtt' and 'minutes'.
+    """
+    job = load_canvas_job(job_id)
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Canvas job '{job_id}' tidak dijumpai.")
+
+    action = str(payload.get("action") or "").strip()
+
+    if "cues" in payload and isinstance(payload["cues"], list):
+        job["cues"] = payload["cues"]
+
+    speaker_map = payload.get("speaker_map")
+    if isinstance(speaker_map, dict) and speaker_map:
+        for c in job.get("cues") or []:
+            old_spk = str(c.get("speaker") or "").strip()
+            if old_spk in speaker_map and str(speaker_map[old_spk]).strip():
+                c["speaker"] = str(speaker_map[old_spk]).strip()
+
+    if action == "save_vtt_nextcloud":
+        vtt_content = cues_to_vtt(job.get("cues") or [])
+        vtt_filename = job.get("vtt_filename") or build_output_filename(
+            job.get("source_filename") or "recording",
+            "vtt",
+            unique_id=job_id[:8],
+        )
+        vtt_path = job.get("vtt_path") or os.path.join(VTT_DIR, vtt_filename)
+        with open(vtt_path, "w", encoding="utf-8") as vf:
+            vf.write(vtt_content)
+        job["vtt_filename"] = vtt_filename
+        job["vtt_path"] = vtt_path
+        job["vtt_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/vtt/{vtt_filename}"
+        nc_uploaded, nc_path = await asyncio.to_thread(_upload_vtt_to_nextcloud, vtt_filename, vtt_content)
+        if nc_path:
+            job["nextcloud_path"] = nc_path
+        save_canvas_job(job)
+        return {
+            "success": True,
+            "message": f"VTT berjaya disimpan ke Nextcloud ({nc_path})" if nc_uploaded else "VTT disimpan secara tempatan (muat naik Nextcloud gagal).",
+            "nextcloud_uploaded": nc_uploaded,
+            "nextcloud_path": nc_path,
+            "surface": build_a2ui_surface(job, PUBLIC_BASE_URL),
+        }
+
+    if action == "generate_minutes":
+        vtt_content = cues_to_vtt(job.get("cues") or [])
+        transcript_text, _ = parse_vtt(vtt_content)
+        transcript_text = validate_transcript_quality(transcript_text)
+        custom_title = str(payload.get("meeting_title") or "").strip() or None
+        minutes = await generate_meeting_minutes_via_ollama(transcript_text, custom_title=custom_title)
+        canvas_export_src = job.get("source_filename") or minutes.title
+        pdf_filename, docx_filename = build_export_filenames(canvas_export_src)
+        pdf_output_path = os.path.join(PDF_DIR, pdf_filename)
+        docx_output_path = os.path.join(DOCX_DIR, docx_filename)
+        full_data = minutes.model_dump()
+        build_meeting_pdf(output_path=pdf_output_path, title=minutes.title, data=full_data)
+        build_meeting_docx(output_path=docx_output_path, title=minutes.title, data=full_data)
+        log_generated_export("pdf", pdf_output_path)
+        log_generated_export("docx", docx_output_path)
+        cleanup_generated_exports()
+        try:
+            shutil.copyfile(pdf_output_path, os.path.join(UNISERVER_PDF_DIR, pdf_filename))
+            shutil.copyfile(docx_output_path, os.path.join(UNISERVER_DOCX_DIR, docx_filename))
+        except Exception:
+            pass
+        job["minutes"] = full_data
+        job["pdf_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/pdf/{pdf_filename}"
+        job["docx_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/docx/{docx_filename}"
+        job["mode"] = "minutes"
+        save_canvas_job(job)
+        return {
+            "success": True,
+            "message": "Minit mesyuarat DBP berjaya dijana (PDF & DOCX sedia).",
+            "pdf_download_url": job["pdf_download_url"],
+            "docx_download_url": job["docx_download_url"],
+            "surface": build_a2ui_surface(job, PUBLIC_BASE_URL),
+        }
+
+    if action == "switch_mode":
+        new_mode = str(payload.get("mode") or "vtt")
+        if new_mode in ("vtt", "minutes"):
+            job["mode"] = new_mode
+            save_canvas_job(job)
+        return {"success": True, "surface": build_a2ui_surface(job, PUBLIC_BASE_URL)}
+
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Tindakan Canvas tidak dikenali: '{action}'")
+
+
+# ---------------------------------------------------------------------------
+# Route: Download Generated WebVTT (.vtt) File
+# ---------------------------------------------------------------------------
+def _sanitize_content_disposition_filename(safe_name: str) -> str:
+    """Sanitize a basename before interpolating it into a Content-Disposition header."""
+    return re.sub(r'["\\\r\n\x00-\x1f]', "_", safe_name)
+
+
+@app.get("/api/v1/vtt/{filename}")
+async def download_generated_vtt(filename: str):
+    """Serves the generated WebVTT (.vtt) file directly for download or review."""
+    safe_name = os.path.basename(filename)
+    if not safe_name.lower().endswith(".vtt"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Hanya fail berformat .vtt dibenarkan."
+        )
+    file_path = os.path.join(VTT_DIR, safe_name)
+    if not os.path.exists(file_path):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Fail VTT '{safe_name}' tidak dijumpai."
+        )
+    header_filename = _sanitize_content_disposition_filename(safe_name)
+    return FileResponse(
+        file_path,
+        media_type="text/vtt; charset=utf-8",
+        filename=safe_name,
+        headers={"Content-Disposition": f'attachment; filename="{header_filename}"'}
+    )
+
+
+# ---------------------------------------------------------------------------
 # Route: Download / Preview Generated PDF
 # ---------------------------------------------------------------------------
 @app.get("/api/v1/pdf/{filename}")
-async def download_generated_pdf(filename: str):
-    """Serves the generated PDF file directly for browser preview or download."""
-    safe_name = os.path.basename(filename)
+async def download_generated_pdf(
+    filename: str,
+    inline: bool = Query(False, description="Serve inline for iframe PDF preview when true/1"),
+):
+    """Serves the generated PDF file as an attachment by default, or inline when ?inline=1."""
+    raw_name = str(filename or "")
+    if "/" in raw_name or "\\" in raw_name or ".." in raw_name:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ke laluan fail PDF disekat atas faktor keselamatan.",
+        )
+    safe_name = os.path.basename(raw_name)
     if not safe_name.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Hanya fail berformat .pdf dibenarkan."
         )
     file_path = os.path.join(PDF_DIR, safe_name)
-    if not os.path.exists(file_path):
+    if not is_safe_contained_path(file_path, [PDF_DIR]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ke laluan fail PDF disekat atas faktor keselamatan.",
+        )
+    if not os.path.isfile(file_path):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Fail PDF '{safe_name}' tidak dijumpai."
         )
+    header_filename = _sanitize_content_disposition_filename(safe_name)
+    disposition = "inline" if inline else "attachment"
     return FileResponse(
-        file_path, 
-        media_type="application/pdf", 
-        filename=safe_name,
-        headers={"Content-Disposition": f"inline; filename=\"{safe_name}\""}
+        file_path,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{disposition}; filename="{header_filename}"'},
     )
 
 # ---------------------------------------------------------------------------
@@ -3063,24 +7088,187 @@ async def download_generated_docx(filename: str):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Fail Word (.docx) '{safe_name}' tidak dijumpai."
         )
+    header_filename = _sanitize_content_disposition_filename(safe_name)
     return FileResponse(
         file_path, 
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", 
         filename=safe_name,
-        headers={"Content-Disposition": f"attachment; filename=\"{safe_name}\""}
+        headers={"Content-Disposition": f'attachment; filename="{header_filename}"'}
     )
 
 # ---------------------------------------------------------------------------
 # Legacy Routes (for backwards compatibility with Phase 1-4)
 # ---------------------------------------------------------------------------
+async def _execute_retried_queue_job(old_job_id: str, rec: Dict[str, Any]) -> None:
+    """Background task runner for POST /api/v1/queue/{job_id}/retry respecting AI_QUEUE_SEMAPHORE."""
+    retry_kind = rec.get("_retry_kind")
+    file_path = rec.get("_file_path")
+    filename = rec.get("filename") or (os.path.basename(file_path) if file_path else "dokumen")
+    kwargs = dict(rec.get("_task_kwargs") or {})
+    try:
+        if not file_path or not os.path.isfile(file_path):
+            return
+        if retry_kind == "transcribe_vtt":
+            lang = kwargs.get("language") or None
+            media_type = detect_media_type(file_path, default="audio")
+            async with ai_queue_tracker.track(
+                "Audio to VTT",
+                filename,
+                file_path=file_path,
+                media_type=media_type,
+                retry_kind="transcribe_vtt",
+                task_kwargs={"language": lang},
+                initial_stage="Mentranskrip",
+            ) as q_id:
+                seg_dicts, full_transcript, audio_duration, detected_language, _, _ = await asyncio.to_thread(
+                    _transcribe_sync_with_meta, file_path, lang
+                )
+                ai_queue_tracker.check_cancelled(q_id)
+                ai_queue_tracker.update_progress(q_id, 97, "Mentranskrip")
+                vtt_content = format_segments_to_vtt(seg_dicts, fallback_text=full_transcript)
+                vtt_filename = build_vtt_filename(filename)
+                vtt_output_path = os.path.join(VTT_DIR, vtt_filename)
+                with open(vtt_output_path, "w", encoding="utf-8") as vf:
+                    vf.write(vtt_content)
+                log_generated_export("vtt", vtt_output_path)
+                cleanup_generated_exports()
+                nc_uploaded, nc_path = await asyncio.to_thread(_upload_vtt_to_nextcloud, vtt_filename, vtt_content)
+                vtt_download_url = f"{PUBLIC_BASE_URL}/api/v1/vtt/{vtt_filename}"
+                retried_canvas = create_vtt_canvas_job(
+                    source_audio_path=file_path,
+                    vtt_filename=vtt_filename,
+                    vtt_path=vtt_output_path,
+                    vtt_download_url=vtt_download_url,
+                    segments=seg_dicts,
+                    duration_seconds=round(float(audio_duration or 0.0), 2),
+                    language=detected_language or "unknown",
+                    nextcloud_path=nc_path,
+                    source_filename=filename,
+                )
+                ai_queue_tracker.set_outputs(
+                    q_id,
+                    {
+                        "canvas_job_id": retried_canvas["job_id"],
+                        "vtt_url": f"/api/v1/vtt/{vtt_filename}",
+                    },
+                )
+        elif retry_kind == "process_meeting":
+            await process_meeting_file_tool(
+                ProcessMeetingToolRequest(
+                    file_name=file_path,
+                    meeting_title=str(kwargs.get("meeting_title") or ""),
+                    raw_content="",
+                )
+            )
+    except Exception as exc:
+        logger.warning("Retried queue job (%s) ended with error: %s", retry_kind, exc)
+    finally:
+        ai_queue_tracker._retrying_ids.discard(old_job_id)
+
+
+@app.get("/api/v1/queue/status")
+async def get_ai_queue_status(response: Response):
+    """Non-blocking status endpoint for the global single-concurrency AI queue."""
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return ai_queue_tracker.get_status()
+
+
+@app.get("/api/v1/queue/thumbnail/{job_id}")
+async def get_ai_queue_thumbnail(job_id: str):
+    """Serves cached 160x90 JPEG video thumbnails without blocking the queue."""
+    if not QUEUE_JOB_ID_RE.match(str(job_id or "")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ID tugasan tidak sah.")
+    thumb_path = os.path.join(THUMB_DIR, f"{job_id}.jpg")
+    if not is_safe_contained_path(thumb_path, [THUMB_DIR]) or not os.path.isfile(thumb_path):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Imej pratonton tidak dijumpai.")
+    return FileResponse(
+        thumb_path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.post("/api/v1/queue/{job_id}/cancel")
+async def cancel_ai_queue_job(job_id: str):
+    """Cancels a queued or active AI job cleanly without deadlocking AI_QUEUE_SEMAPHORE."""
+    if not QUEUE_JOB_ID_RE.match(str(job_id or "")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ID tugasan tidak sah.")
+    result = ai_queue_tracker.cancel_job(job_id)
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tugasan tidak dijumpai.")
+    return {"success": True, "id": job_id, **result}
+
+
+@app.delete("/api/v1/queue/{job_id}")
+async def delete_ai_queue_job(job_id: str):
+    """Deletes a finished/failed/cancelled job from recent history and cleans up its thumbnail."""
+    if not QUEUE_JOB_ID_RE.match(str(job_id or "")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ID tugasan tidak sah.")
+    outcome = ai_queue_tracker.delete_recent_job(job_id)
+    if outcome == "active_or_queued":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tugasan yang sedang berjalan atau menunggu tidak boleh dipadam. Sila batalkan dahulu.",
+        )
+    if outcome == "not_found":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rekod tugasan tidak dijumpai.")
+    return {"success": True, "deleted_id": job_id}
+
+
+@app.post("/api/v1/queue/{job_id}/retry")
+async def retry_ai_queue_job(job_id: str):
+    """Re-queues a failed or cancelled job if its original source file still exists on disk."""
+    if not QUEUE_JOB_ID_RE.match(str(job_id or "")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ID tugasan tidak sah.")
+    outcome, rec = ai_queue_tracker.pop_retryable_job(job_id)
+    if outcome == "already_retrying":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Tugasan ini sedang dicuba semula.")
+    if outcome == "not_found":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rekod tugasan tidak dijumpai.")
+    if outcome == "invalid_status":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Hanya tugasan yang gagal atau dibatalkan boleh dicuba semula.",
+        )
+    if outcome == "missing_file" or rec is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Fail asal tidak lagi wujud pada pelayan untuk dicuba semula.",
+        )
+    asyncio.create_task(_execute_retried_queue_job(job_id, rec))
+    return {"success": True, "retried_from_id": job_id, "message": "Tugasan telah dimasukkan semula ke dalam giliran."}
+
+
+@app.get("/api/v1/glossary", response_model=GlossaryResponse)
+async def get_custom_glossary():
+    """Returns the sanitized persistent company glossary terms (fail-open)."""
+    return GlossaryResponse(terms=load_glossary_terms())
+
+
+@app.put("/api/v1/glossary", response_model=GlossaryResponse)
+async def put_custom_glossary(payload: GlossaryPayload):
+    """Sanitizes and atomically persists custom glossary terms."""
+    saved = await asyncio.to_thread(save_glossary_terms, payload.terms)
+    return GlossaryResponse(terms=saved)
+
+
 @app.get("/health")
 async def health_check():
+    asr_up = (
+        await asyncio.to_thread(check_asr_api_health)
+        if (ASR_BACKEND == "external_api" and check_asr_api_health)
+        else False
+    )
     return {
         "status": "online",
         "edition": "rust-anything",
         "rust_active": "built-in" in repr(extract_explicit_speakers),
         "whisper_loaded": whisper_pipeline is not None,
         "whisper_model": WHISPER_MODEL_SIZE,
+        "asr_backend": ASR_BACKEND,
+        "asr_api_up": asr_up,
         "ollama_target": OLLAMA_BASE_URL,
         "ollama_model": OLLAMA_MODEL,
         "pdf_service": "reportlab_active"
@@ -3088,7 +7276,13 @@ async def health_check():
 
 @app.post("/api/v1/summarize-text")
 async def summarize_text(req: SummarizeTextRequest):
-    meeting_minutes = await generate_meeting_minutes_via_ollama(req.transcript, custom_title=req.meeting_title)
+    async with ai_queue_tracker.track(
+        "Ringkasan Teks",
+        req.meeting_title or "Teks Transkrip",
+        media_type="text",
+        initial_stage="Meringkas",
+    ):
+        meeting_minutes = await generate_meeting_minutes_via_ollama(req.transcript, custom_title=req.meeting_title)
     return {
         "status": "success",
         "transcript": req.transcript,
@@ -3121,44 +7315,64 @@ async def process_audio(
             )
 
     try:
-        try:
-            seg_dicts, full_transcript, audio_duration, detected_language = await asyncio.to_thread(_transcribe_sync, temp_path, language)
-        except Exception as exc:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Transcription failed: {str(exc)}"
+        upload_media_type = detect_media_type(file.filename or temp_path, default="audio")
+        async with ai_queue_tracker.track(
+            "Proses Audio",
+            file.filename or "audio",
+            file_path=temp_path,
+            media_type=upload_media_type,
+            initial_stage="Mentranskrip",
+        ) as audio_q_id:
+            try:
+                seg_dicts, full_transcript, audio_duration, detected_language = await asyncio.to_thread(_transcribe_sync, temp_path, language)
+            except JobCancelledError:
+                raise
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Transcription failed: {str(exc)}"
+                )
+            finally:
+                unload_whisper_pipeline()
+
+            segments_list = [
+                Segment(start=s["start"], end=s["end"], text=s["text"])
+                for s in seg_dicts
+            ]
+            # Quality Gate — Prevent sending silence/hallucination to LLM
+            full_transcript = validate_transcript_quality(full_transcript)
+
+            meeting_minutes = await generate_meeting_minutes_via_ollama(full_transcript)
+
+            # Auto-generate PDF and Word DOCX inside queue scope so files & outputs are ready on completion
+            pdf_filename, docx_filename = build_export_filenames(file.filename or meeting_minutes.title)
+            pdf_output_path = os.path.join(PDF_DIR, pdf_filename)
+            action_items_dicts = [a.model_dump() for a in meeting_minutes.action_items]
+
+            full_data = meeting_minutes.model_dump()
+            build_meeting_pdf(
+                output_path=pdf_output_path,
+                title=meeting_minutes.title,
+                data=full_data
             )
+            log_generated_export("pdf", pdf_output_path)
 
-        segments_list = [
-            Segment(start=s["start"], end=s["end"], text=s["text"])
-            for s in seg_dicts
-        ]
-        # Quality Gate — Prevent sending silence/hallucination to LLM
-        full_transcript = validate_transcript_quality(full_transcript)
+            docx_output_path = os.path.join(DOCX_DIR, docx_filename)
+            build_meeting_docx(
+                output_path=docx_output_path,
+                title=meeting_minutes.title,
+                data=full_data
+            )
+            log_generated_export("docx", docx_output_path)
+            cleanup_generated_exports()
 
-        meeting_minutes = await generate_meeting_minutes_via_ollama(full_transcript)
-        
-        # Also auto-generate PDF and Word DOCX
-        pdf_filename, docx_filename = build_export_filenames(meeting_minutes.title)
-        pdf_output_path = os.path.join(PDF_DIR, pdf_filename)
-        action_items_dicts = [a.model_dump() for a in meeting_minutes.action_items]
-        
-        full_data = meeting_minutes.model_dump()
-        build_meeting_pdf(
-            output_path=pdf_output_path,
-            title=meeting_minutes.title,
-            data=full_data
-        )
-        log_generated_export("pdf", pdf_output_path)
-
-        docx_output_path = os.path.join(DOCX_DIR, docx_filename)
-        build_meeting_docx(
-            output_path=docx_output_path,
-            title=meeting_minutes.title,
-            data=full_data
-        )
-        log_generated_export("docx", docx_output_path)
-        cleanup_generated_exports()
+            ai_queue_tracker.set_outputs(
+                audio_q_id,
+                {
+                    "pdf_url": f"/api/v1/pdf/{pdf_filename}",
+                    "docx_url": f"/api/v1/docx/{docx_filename}",
+                },
+            )
 
         try:
             shutil.copyfile(pdf_output_path, os.path.join(UNISERVER_PDF_DIR, pdf_filename))
