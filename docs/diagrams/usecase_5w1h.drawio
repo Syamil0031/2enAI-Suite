@@ -1,0 +1,113 @@
+<mxfile host="app.diagrams.net" modified="2026-11-30T06:16:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="usecase-5w1h" name="System Use Case Diagram (5W1H)">
+    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="920" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title Banner -->
+        <mxCell id="uc_title" value="&lt;b style=&quot;font-size:18px;&quot;&gt;AI Minute Meeting — System Use Case Diagram (5W1H Mapped)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;&quot;&gt;Privacy-First Local Pipeline (RTX 3050 4GB | 127.0.0.1 Loopback | Deterministic Grounding &amp; DBP Malay Output)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1b365d;strokeColor=#0f2340;fontColor=#ffffff;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1200" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- System Boundary -->
+        <mxCell id="sys_boundary" value="&lt;b&gt;AI Minute Meeting System (Localhost / 127.0.0.1)&lt;/b&gt;" style="swimlane;whiteSpace=wrap;html=1;startSize=34;fillColor=#f8f9fa;strokeColor=#4a607a;fontColor=#1b365d;strokeWidth=2;rounded=1;arcSize=4;" vertex="1" parent="1">
+          <mxGeometry x="270" y="105" width="700" height="680" as="geometry" />
+        </mxCell>
+
+        <!-- Use Cases inside System Boundary -->
+        <mxCell id="uc_1" value="&lt;b&gt;UC1: Upload Audio / VTT&lt;/b&gt;&lt;br&gt;(.m4a, .mp3, .wav or .vtt)&lt;br&gt;&lt;font color=&quot;#1b365d&quot;&gt;&lt;b&gt;[WHAT / WHEN]&lt;/b&gt;&lt;/font&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=1.5;fontSize=12;" vertex="1" parent="sys_boundary">
+          <mxGeometry x="60" y="65" width="260" height="85" as="geometry" />
+        </mxCell>
+
+        <mxCell id="uc_2" value="&lt;b&gt;UC2: Transcribe Local Malay Audio&lt;/b&gt;&lt;br&gt;(VRAM Handoff + Whisper + ASR Norm)&lt;br&gt;&lt;font color=&quot;#663c00&quot;&gt;&lt;b&gt;[HOW / WHERE]&lt;/b&gt;&lt;/font&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=1.5;fontSize=12;" vertex="1" parent="sys_boundary">
+          <mxGeometry x="380" y="65" width="280" height="85" as="geometry" />
+        </mxCell>
+
+        <mxCell id="uc_3" value="&lt;b&gt;UC3: Generate Grounded Draft Minutes&lt;/b&gt;&lt;br&gt;(Line Index [L001] + 3× qwen3:4b + grounding.py)&lt;br&gt;&lt;font color=&quot;#661414&quot;&gt;&lt;b&gt;[HOW / WHY]&lt;/b&gt;&lt;/font&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;strokeWidth=1.5;fontSize=12;" vertex="1" parent="sys_boundary">
+          <mxGeometry x="195" y="230" width="310" height="95" as="geometry" />
+        </mxCell>
+
+        <mxCell id="uc_4" value="&lt;b&gt;UC4: Verify 5W1H Missing Fields&lt;/b&gt;&lt;br&gt;(Review Auto &quot;Semakan 5W1H&quot; Notice:&lt;br&gt;Missing Who / When)&lt;br&gt;&lt;font color=&quot;#664d00&quot;&gt;&lt;b&gt;[WHO / WHEN / WHY]&lt;/b&gt;&lt;/font&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=1.5;fontSize=12;" vertex="1" parent="sys_boundary">
+          <mxGeometry x="195" y="390" width="310" height="95" as="geometry" />
+        </mxCell>
+
+        <mxCell id="uc_5" value="&lt;b&gt;UC5: Export Final PDF / DOCX&lt;/b&gt;&lt;br&gt;(Formal DBP Malay Minutes)&lt;br&gt;&lt;font color=&quot;#1d4d1d&quot;&gt;&lt;b&gt;[WHAT / WHERE]&lt;/b&gt;&lt;/font&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=1.5;fontSize=12;" vertex="1" parent="sys_boundary">
+          <mxGeometry x="210" y="550" width="280" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Internal UML Relationships (include / extend) -->
+        <mxCell id="rel_uc2_uc1" value="&amp;lt;&amp;lt;extend&amp;gt;&amp;gt;&lt;br&gt;(if Audio)" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#d79b00;strokeWidth=1.5;fontSize=10;fontColor=#663c00;" edge="1" parent="sys_boundary" source="uc_2" target="uc_1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rel_uc1_uc3" value="&amp;lt;&amp;lt;include&amp;gt;&amp;gt;" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;" edge="1" parent="sys_boundary" source="uc_1" target="uc_3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rel_uc4_uc3" value="&amp;lt;&amp;lt;extend&amp;gt;&amp;gt;&lt;br&gt;(if Who/When = Tidak dinyatakan)" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#d6b656;strokeWidth=1.5;fontSize=10;fontColor=#664d00;labelBackgroundColor=#f8f9fa;" edge="1" parent="sys_boundary" source="uc_4" target="uc_3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rel_uc3_uc5" value="&amp;lt;&amp;lt;include&amp;gt;&amp;gt;" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;rounded=1;arcSize=8;labelBackgroundColor=#f8f9fa;" edge="1" parent="sys_boundary" source="uc_3" target="uc_5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="115" y="278" />
+              <mxPoint x="115" y="595" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ==================== ACTORS ==================== -->
+        <!-- Actor 1: Urus Setia / User (Left) -->
+        <mxCell id="actor_user" value="&lt;b&gt;Urus Setia / User&lt;/b&gt;&lt;br&gt;&lt;i&gt;(Primary Actor)&lt;/i&gt;" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#dae8fc;strokeColor=#1b365d;strokeWidth=2;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="95" y="340" width="55" height="105" as="geometry" />
+        </mxCell>
+
+        <!-- Actor 2: Local AI Pipeline (Right Top) -->
+        <mxCell id="actor_ai" value="&lt;b&gt;Local AI Pipeline&lt;/b&gt;&lt;br&gt;(RTX 3050 4GB)&lt;br&gt;&lt;i&gt;(System Actor)&lt;/i&gt;" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#ffe6cc;strokeColor=#b46504;strokeWidth=2;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1095" y="185" width="55" height="105" as="geometry" />
+        </mxCell>
+
+        <!-- Actor 3: Pengerusi / Ahli Mesyuarat (Right Bottom) -->
+        <mxCell id="actor_chair" value="&lt;b&gt;Pengerusi /&lt;/b&gt;&lt;br&gt;&lt;b&gt;Ahli Mesyuarat&lt;/b&gt;&lt;br&gt;&lt;i&gt;(Reviewer &amp; Recipient)&lt;/i&gt;" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#d5e8d4;strokeColor=#2d6a2d;strokeWidth=2;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1095" y="535" width="55" height="105" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== ACTOR-TO-USECASE ASSOCIATIONS ==================== -->
+        <!-- Urus Setia associations -->
+        <mxCell id="assoc_user_uc1" style="endArrow=none;html=1;strokeColor=#1b365d;strokeWidth=1.5;" edge="1" parent="1" source="actor_user" target="uc_1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="assoc_user_uc4" style="endArrow=none;html=1;strokeColor=#1b365d;strokeWidth=1.5;" edge="1" parent="1" source="actor_user" target="uc_4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="assoc_user_uc5" style="endArrow=none;html=1;strokeColor=#1b365d;strokeWidth=1.5;" edge="1" parent="1" source="actor_user" target="uc_5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Local AI Pipeline associations -->
+        <mxCell id="assoc_ai_uc2" style="endArrow=none;html=1;strokeColor=#b46504;strokeWidth=1.5;" edge="1" parent="1" source="actor_ai" target="uc_2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="assoc_ai_uc3" style="endArrow=none;html=1;strokeColor=#b46504;strokeWidth=1.5;" edge="1" parent="1" source="actor_ai" target="uc_3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Pengerusi / Ahli Mesyuarat associations -->
+        <mxCell id="assoc_chair_uc4" style="endArrow=none;html=1;strokeColor=#2d6a2d;strokeWidth=1.5;" edge="1" parent="1" source="actor_chair" target="uc_4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="assoc_chair_uc5" style="endArrow=none;html=1;strokeColor=#2d6a2d;strokeWidth=1.5;" edge="1" parent="1" source="actor_chair" target="uc_5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== 5W1H LEGEND ==================== -->
+        <mxCell id="uc_legend" value="&lt;b&gt;5W1H Use Case Mapping:&lt;/b&gt;  &lt;b&gt;WHAT:&lt;/b&gt; Upload Audio/VTT &amp; Export DBP Malay PDF/DOCX  |  &lt;b&gt;WHO:&lt;/b&gt; Urus Setia, Local AI Pipeline, Pengerusi &amp; Ahli  |  &lt;b&gt;WHY:&lt;/b&gt; Accurate, zero-hallucination minutes with human sign-off  |  &lt;b&gt;WHERE:&lt;/b&gt; 100% Local PC (RTX 3050 4GB, 127.0.0.1)  |  &lt;b&gt;WHEN:&lt;/b&gt; Post-meeting drafting &amp; pre-circulation 5W1H check  |  &lt;b&gt;HOW:&lt;/b&gt; Sequential VRAM handoff, line-indexed grounding, automated Semakan 5W1H" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=11;align=left;spacingLeft=12;spacingRight=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="810" width="1200" height="55" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

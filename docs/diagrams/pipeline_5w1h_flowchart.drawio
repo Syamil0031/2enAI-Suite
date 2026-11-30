@@ -1,0 +1,245 @@
+<mxfile host="app.diagrams.net" modified="2026-11-30T06:15:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="pipeline-5w1h-flowchart" name="End-to-End Pipeline &amp; 4GB VRAM Handoff">
+    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="1820" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title Banner -->
+        <mxCell id="title_banner" value="&lt;b style=&quot;font-size:18px;&quot;&gt;AI Minute Meeting — End-to-End Pipeline &amp; 4GB VRAM Handoff (5W1H Annotated)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#e0e8f5;&quot;&gt;Local RTX 3050 4GB | Faster-Whisper + Qwen3:4B (Ollama 127.0.0.1) + Deterministic Grounding (grounding.py) + Formal DBP Malay PDF/DOCX&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1b365d;strokeColor=#0f2340;fontColor=#ffffff;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1200" height="65" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== STAGE 1: INPUT & ROUTING ==================== -->
+        <mxCell id="lane_1" value="&lt;b&gt;STAGE 1: INPUT &amp; MEDIA ROUTING&lt;/b&gt;  |  &lt;b&gt;WHAT:&lt;/b&gt; Audio/VTT Upload  •  &lt;b&gt;WHO:&lt;/b&gt; Urus Setia / User  •  &lt;b&gt;WHEN:&lt;/b&gt; Single-Concurrency Queue (AI_QUEUE_SEMAPHORE = 1)" style="swimlane;whiteSpace=wrap;html=1;startSize=32;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1b365d;rounded=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="105" width="1200" height="175" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s1_input" value="&lt;b&gt;Meeting Input&lt;/b&gt;&lt;br&gt;Audio (.m4a, .mp3, .wav)&lt;br&gt;or Transcript (.vtt, .txt)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="lane_1">
+          <mxGeometry x="440" y="45" width="320" height="55" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s1_decision" value="&lt;b&gt;Audio / Video?&lt;/b&gt;&lt;br&gt;detect_media_type()" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="lane_1">
+          <mxGeometry x="515" y="112" width="170" height="52" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_s1_in_dec" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#333333;strokeWidth=1.5;" edge="1" parent="lane_1" source="s1_input" target="s1_decision">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== STAGE 2A: AUDIO ASR & VRAM HANDOFF (LEFT) ==================== -->
+        <mxCell id="lane_2a" value="&lt;b&gt;STAGE 2A: AUDIO ASR &amp; 4GB VRAM HANDOFF&lt;/b&gt;  |  &lt;b&gt;HOW:&lt;/b&gt; Sequential GPU Handoff  •  &lt;b&gt;WHERE:&lt;/b&gt; Local RTX 3050 4GB (CUDA)" style="swimlane;whiteSpace=wrap;html=1;startSize=32;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#663c00;rounded=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="305" width="760" height="335" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s2a_unload_ollama" value="&lt;b&gt;1. Unload Ollama VRAM&lt;/b&gt;&lt;br&gt;unload_ollama_vram()&lt;br&gt;POST /api/generate {keep_alive: 0}&lt;br&gt;&lt;i&gt;WHY: Prevent 4GB WDDM VRAM contention&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="lane_2a">
+          <mxGeometry x="30" y="50" width="330" height="75" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s2a_whisper" value="&lt;b&gt;2. Lazy-Load Faster-Whisper&lt;/b&gt;&lt;br&gt;get_whisper_model() / _get_or_init_whisper_pipeline()&lt;br&gt;initial_prompt = DEFAULT_MALAY_WHISPER_PROMPT&lt;br&gt;&lt;i&gt;HOW: VAD + Malay corporate vocabulary bias&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="lane_2a">
+          <mxGeometry x="400" y="50" width="330" height="75" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s2a_norm" value="&lt;b&gt;3. Malay ASR Post-Normalizer&lt;/b&gt;&lt;br&gt;normalize_malay_asr_transcript() (grounding.py)&lt;br&gt;Fixes: hari Kamis, 0.x, staging esok, gerbang pembayaran, e-dompet&lt;br&gt;&lt;i&gt;WHAT: Deterministic high-precision ASR cleanup&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="lane_2a">
+          <mxGeometry x="400" y="160" width="330" height="75" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s2a_unload_whisper" value="&lt;b&gt;4. Unload Whisper &amp; Free CUDA&lt;/b&gt;&lt;br&gt;unload_whisper_pipeline() / unload_whisper_model()&lt;br&gt;gc.collect() + torch.cuda.empty_cache()&lt;br&gt;&lt;i&gt;WHEN: Immediately after ASR; returns full 4GB VRAM to Ollama&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="lane_2a">
+          <mxGeometry x="30" y="160" width="330" height="75" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s2a_vram_note" value="&lt;b&gt;Zero Simultaneous GPU Residency:&lt;/b&gt; Whisper and Ollama NEVER occupy RTX 3050 4GB VRAM at the same time." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="lane_2a">
+          <mxGeometry x="30" y="260" width="700" height="45" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_2a_1_2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#b46504;strokeWidth=1.5;" edge="1" parent="lane_2a" source="s2a_unload_ollama" target="s2a_whisper">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_2a_2_3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#b46504;strokeWidth=1.5;" edge="1" parent="lane_2a" source="s2a_whisper" target="s2a_norm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_2a_3_4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#b46504;strokeWidth=1.5;" edge="1" parent="lane_2a" source="s2a_norm" target="s2a_unload_whisper">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== STAGE 2B: DIRECT VTT BRANCH (RIGHT) ==================== -->
+        <mxCell id="lane_2b" value="&lt;b&gt;STAGE 2B: DIRECT TRANSCRIPT PATH&lt;/b&gt;  |  &lt;b&gt;HOW:&lt;/b&gt; Zero-VRAM Bypass" style="swimlane;whiteSpace=wrap;html=1;startSize=32;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1d4d1d;rounded=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="830" y="305" width="410" height="335" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s2b_vtt" value="&lt;b&gt;Direct .vtt / .txt Ingestion&lt;/b&gt;&lt;br&gt;• Whisper is NEVER loaded (0 MB GPU VRAM)&lt;br&gt;• normalize_malay_asr_transcript() skipped&lt;br&gt;&lt;br&gt;&lt;i&gt;WHY: Preserves clean WebVTT speaker tags&lt;br&gt;(&amp;lt;v Speaker&amp;gt;) &amp; timestamps intact&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12;" vertex="1" parent="lane_2b">
+          <mxGeometry x="35" y="95" width="340" height="145" as="geometry" />
+        </mxCell>
+
+        <!-- Branch Edges from Stage 1 to Stage 2A / 2B -->
+        <mxCell id="e_s1_to_2a" value="Yes (Audio/Video)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=8;html=1;strokeColor=#d79b00;strokeWidth=1.8;fontStyle=1;fontColor=#995500;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="s1_decision" target="s2a_unload_ollama">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="235" y="243" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_s1_to_2b" value="No (.vtt / .txt)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=8;html=1;strokeColor=#82b366;strokeWidth=1.8;fontStyle=1;fontColor=#1d4d1d;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="s1_decision" target="s2b_vtt">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1035" y="243" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ==================== STAGE 3: LINE INDEXING ==================== -->
+        <mxCell id="lane_3" value="&lt;b&gt;STAGE 3: DETERMINISTIC LINE INDEXING &amp; PREPROCESSING&lt;/b&gt;  |  &lt;b&gt;WHAT:&lt;/b&gt; Verifiable Citation Anchors  •  &lt;b&gt;HOW:&lt;/b&gt; Pure Python / Rust-Ready Core" style="swimlane;whiteSpace=wrap;html=1;startSize=32;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#3d1f4d;rounded=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="670" width="1200" height="140" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s3_index" value="&lt;b&gt;index_transcript_lines()&lt;/b&gt; (grounding.py)&lt;br&gt;Prefixes every speaker turn with sequential IDs: &lt;b&gt;[L001], [L002], [L003]...&lt;/b&gt;&lt;br&gt;Builds lookup_dict[line_id] = {speaker, text, timestamp}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=12;" vertex="1" parent="lane_3">
+          <mxGeometry x="40" y="45" width="540" height="75" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s3_core" value="&lt;b&gt;minutes_core.py Helpers&lt;/b&gt;&lt;br&gt;extract_explicit_speakers() • parse_transcript_turns()&lt;br&gt;mask_non_deadline_temporal_tokens() • is_no_action_meeting()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=12;" vertex="1" parent="lane_3">
+          <mxGeometry x="620" y="45" width="540" height="75" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_3_idx_core" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#9673a6;strokeWidth=1.5;" edge="1" parent="lane_3" source="s3_index" target="s3_core">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Merge Edges from Stage 2A & 2B into Stage 3 -->
+        <mxCell id="e_2a_to_3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=8;html=1;strokeColor=#333333;strokeWidth=1.5;" edge="1" parent="1" source="s2a_unload_whisper" target="s3_index">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="235" y="655" />
+              <mxPoint x="350" y="655" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_2b_to_3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=8;html=1;strokeColor=#333333;strokeWidth=1.5;" edge="1" parent="1" source="s2b_vtt" target="s3_index">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1035" y="655" />
+              <mxPoint x="350" y="655" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ==================== STAGE 4: 3 SEQUENTIAL OLLAMA CALLS ==================== -->
+        <mxCell id="lane_4" value="&lt;b&gt;STAGE 4: 3 SEQUENTIAL KV-CACHE-OPTIMIZED OLLAMA CALLS&lt;/b&gt;  |  &lt;b&gt;WHERE:&lt;/b&gt; 127.0.0.1 Loopback-Only  •  &lt;b&gt;HOW:&lt;/b&gt; qwen3:4b | OLLAMA_NUM_PARALLEL=1 | num_ctx=4096" style="swimlane;whiteSpace=wrap;html=1;startSize=32;fillColor=#f8cecc;strokeColor=#b85450;fontColor=#661414;rounded=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="840" width="1200" height="225" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s4_guard" value="&lt;b&gt;Security &amp; 4GB VRAM Guardrails:&lt;/b&gt; validate_ollama_host() enforces loopback-only (127.0.0.1 / localhost / ::1)  •  resolve_ollama_num_ctx() clamps &lt;= 8192 (default 4096)  •  Shared transcript prefix maximizes KV-cache reuse across Calls 1→2→3" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff5f5;strokeColor=#b85450;fontSize=11;" vertex="1" parent="lane_4">
+          <mxGeometry x="30" y="42" width="1140" height="36" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s4_call1" value="&lt;b&gt;Call 1 (Sequential)&lt;/b&gt;&lt;br&gt;Section 2 + Metadata&lt;br&gt;• Tajuk, Tarikh, Masa, Tempat&lt;br&gt;• Ucapan Pengerusi &amp; Penutup&lt;br&gt;• Perbincangan / Agenda" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11;" vertex="1" parent="lane_4">
+          <mxGeometry x="30" y="95" width="340" height="105" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s4_call2" value="&lt;b&gt;Call 2 (Sequential)&lt;/b&gt;&lt;br&gt;Section 3: Keputusan Mesyuarat&lt;br&gt;• Extracts decisions with&lt;br&gt;  exact &lt;b&gt;line_id&lt;/b&gt; + verbatim &lt;b&gt;quote&lt;/b&gt;&lt;br&gt;• Reuses Call 1 KV-cache prefix" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11;" vertex="1" parent="lane_4">
+          <mxGeometry x="430" y="95" width="340" height="105" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s4_call3" value="&lt;b&gt;Call 3 (Sequential)&lt;/b&gt;&lt;br&gt;Section 4: Tindakan Susulan (5W1H)&lt;br&gt;• Extracts &lt;b&gt;what, who, when, where, how, why&lt;/b&gt;&lt;br&gt;• Requires exact &lt;b&gt;line_id&lt;/b&gt; + verbatim &lt;b&gt;quote&lt;/b&gt;&lt;br&gt;• Reuses Call 1+2 KV-cache prefix" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11;" vertex="1" parent="lane_4">
+          <mxGeometry x="830" y="95" width="340" height="105" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_4_c1_c2" value="KV Reuse" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#b85450;strokeWidth=1.5;" edge="1" parent="lane_4" source="s4_call1" target="s4_call2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_4_c2_c3" value="KV Reuse" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#b85450;strokeWidth=1.5;" edge="1" parent="lane_4" source="s4_call2" target="s4_call3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_3_to_4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=8;html=1;strokeColor=#333333;strokeWidth=1.5;" edge="1" parent="1" source="s3_core" target="s4_call1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="930" y="825" />
+              <mxPoint x="240" y="825" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ==================== STAGE 5: DETERMINISTIC GROUNDING ==================== -->
+        <mxCell id="lane_5" value="&lt;b&gt;STAGE 5: DETERMINISTIC GROUNDING GATE (grounding.py)&lt;/b&gt;  |  &lt;b&gt;WHY:&lt;/b&gt; Zero Hallucination Before Rendering  •  &lt;b&gt;WHAT:&lt;/b&gt; ground_minutes_output()" style="swimlane;whiteSpace=wrap;html=1;startSize=32;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#664d00;rounded=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1095" width="1200" height="230" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s5_quote" value="&lt;b&gt;Gate 1: Verbatim Quote Check&lt;/b&gt;&lt;br&gt;_quote_matches_line()&lt;br&gt;• Verifies line_id exists in indexed_lines&lt;br&gt;• Normalized substring match or&lt;br&gt;  &amp;gt;= 0.85 token overlap&lt;br&gt;• Drops ungrounded items" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="lane_5">
+          <mxGeometry x="25" y="50" width="265" height="150" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s5_num" value="&lt;b&gt;Gate 2: Numeric Grounding&lt;/b&gt;&lt;br&gt;_has_hallucinated_numbers()&lt;br&gt;• Extracts all numbers/units (RM, %, GB)&lt;br&gt;• Rejects any item with numbers&lt;br&gt;  absent from cited transcript line&lt;br&gt;• Blocks fabricated metrics/dates" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="lane_5">
+          <mxGeometry x="320" y="50" width="265" height="150" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s5_sec3" value="&lt;b&gt;Gate 3: Sec. 3 Decision Gate&lt;/b&gt;&lt;br&gt;has_decision_stem()&lt;br&gt;• Requires explicit Malay decision/policy&lt;br&gt;  stem (lulus, setuju, putus, wajib, arah)&lt;br&gt;• Drops plain status updates or&lt;br&gt;  metrics misclassified as decisions" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="lane_5">
+          <mxGeometry x="615" y="50" width="265" height="150" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s5_sec4" value="&lt;b&gt;Gate 4: Sec. 4 Strict 5W1H Filter&lt;/b&gt;&lt;br&gt;• _is_completed_past_action_or_answered_question()&lt;br&gt;• _ground_optional_5w1h_field(where, how, why)&lt;br&gt;• _verify_deadline() → else &quot;Tidak dinyatakan&quot;&lt;br&gt;• compose_5w1h_action_sentence()&lt;br&gt;• Strips line_id &amp; quote for clean output" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="lane_5">
+          <mxGeometry x="910" y="50" width="265" height="150" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_5_1_2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#d6b656;strokeWidth=1.5;" edge="1" parent="lane_5" source="s5_quote" target="s5_num">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_5_2_3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#d6b656;strokeWidth=1.5;" edge="1" parent="lane_5" source="s5_num" target="s5_sec3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_5_3_4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#d6b656;strokeWidth=1.5;" edge="1" parent="lane_5" source="s5_sec3" target="s5_sec4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_4_to_5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=8;html=1;strokeColor=#333333;strokeWidth=1.5;" edge="1" parent="1" source="s4_call3" target="s5_quote">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1040" y="1080" />
+              <mxPoint x="197" y="1080" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ==================== STAGE 6: FORMAL DBP OUTPUT & SEMAKAN 5W1H ==================== -->
+        <mxCell id="lane_6" value="&lt;b&gt;STAGE 6: FORMAL DBP MALAY OUTPUT &amp; SEMAKAN 5W1H NOTICE&lt;/b&gt;  |  &lt;b&gt;WHAT:&lt;/b&gt; PDF &amp; DOCX  •  &lt;b&gt;WHO:&lt;/b&gt; Pengerusi &amp; Ahli Mesyuarat  •  &lt;b&gt;WHY:&lt;/b&gt; Official Distribution" style="swimlane;whiteSpace=wrap;html=1;startSize=32;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1d4d1d;rounded=1;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1355" width="1200" height="205" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s6_format" value="&lt;b&gt;DBP Malay Post-Formatting&lt;/b&gt;&lt;br&gt;(minutes_core.py)&lt;br&gt;• clean_common_bm_typos()&lt;br&gt;• format_deadline_text()&lt;br&gt;• title_case_malay_heading()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="lane_6">
+          <mxGeometry x="30" y="55" width="320" height="115" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s6_notice" value="&lt;b&gt;Automatic Semakan 5W1H Notice&lt;/b&gt;&lt;br&gt;build_5w1h_verification_reminder()&lt;br&gt;• Scans Section 4 for &quot;Tidak dinyatakan&quot;&lt;br&gt;  in owner (Who) or deadline (When)&lt;br&gt;• Flags Bil. XX for human verification&lt;br&gt;  before official circulation" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="lane_6">
+          <mxGeometry x="420" y="55" width="350" height="115" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s6_export" value="&lt;b&gt;Formal DBP Malay Documents&lt;/b&gt;&lt;br&gt;• &lt;b&gt;PDF&lt;/b&gt; (pdf_generator.py → generated_pdfs/)&lt;br&gt;• &lt;b&gt;DOCX&lt;/b&gt; (docx_generator.py → generated_docs/)&lt;br&gt;• 4-column Section 4 table&lt;br&gt;  (Bil | Tindakan/Perkara | Pihak | Sasaran)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;fontStyle=0;" vertex="1" parent="lane_6">
+          <mxGeometry x="840" y="55" width="330" height="115" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_6_1_2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#82b366;strokeWidth=1.5;" edge="1" parent="lane_6" source="s6_format" target="s6_notice">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_6_2_3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#82b366;strokeWidth=1.5;" edge="1" parent="lane_6" source="s6_notice" target="s6_export">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_5_to_6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;arcSize=8;html=1;strokeColor=#333333;strokeWidth=1.5;" edge="1" parent="1" source="s5_sec4" target="s6_format">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1082" y="1340" />
+              <mxPoint x="230" y="1340" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ==================== 5W1H LEGEND ==================== -->
+        <mxCell id="legend_box" value="&lt;b&gt;5W1H Pipeline Summary:&lt;/b&gt;  &lt;b&gt;WHAT:&lt;/b&gt; Grounded DBP Malay Minutes (PDF/DOCX)  |  &lt;b&gt;WHO:&lt;/b&gt; Urus Setia, Local AI Pipeline, Pengerusi &amp; Ahli  |  &lt;b&gt;WHY:&lt;/b&gt; Zero-hallucination, private, 4GB-VRAM-safe automation  |  &lt;b&gt;WHERE:&lt;/b&gt; 100% Local PC (RTX 3050 4GB, 127.0.0.1 loopback)  |  &lt;b&gt;WHEN:&lt;/b&gt; Sequential single-concurrency queue with strict VRAM handoff  |  &lt;b&gt;HOW:&lt;/b&gt; Faster-Whisper + Qwen3:4B (3 KV-cached calls) + grounding.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;fontSize=11;align=left;spacingLeft=12;spacingRight=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1585" width="1200" height="55" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
