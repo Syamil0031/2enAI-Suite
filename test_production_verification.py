@@ -3463,6 +3463,119 @@ console.log('JS_ETA_OK');
         with patch.dict(os.environ, {"OLLAMA_ALLOW_NON_LOOPBACK": "true"}):
             self.assertEqual(main.validate_ollama_host("http://192.168.1.50:11434"), "http://192.168.1.50:11434")
 
+    def test_5w1h_grounding_title_cleanup_and_past_action_rejection(self):
+        """
+        Verify:
+        1. 5W1H optional fields (where, how, why): grounded ones compose cleanly into 'tindakan',
+           while ungrounded ones are stripped without dropping the valid action item.
+        2. Missing owner/deadline triggers the 5W1H verification reminder in pengesahan_sebelum_edaran.
+        3. Leaked prompt/section prefixes ('SEKSYEN 2:', 'PERKARA UTAMA PERBINCANGAN:') are stripped from title
+           and fokus_mesyuarat never defaults to generic 'Perkara Utama Perbincangan'.
+        4. Completed past actions ('sudah menukar', 'telah disiapkan') and answered questions are rejected from Sec 4.
+        5. Bare problem/audit statements ('Ditetapkan tiga kali ganda...') are rejected from Sec 3.
+        """
+        vtt_5w1h = (
+            "WEBVTT\n\n"
+            "00:01:00.000 --> 00:01:12.000\n"
+            "<v Encik Suresh (Pegawai Keselamatan)>Pasukan kami sudah menukar penapis udara di Blok A minggu lepas.\n\n"
+            "00:02:00.000 --> 00:02:10.000\n"
+            "<v Encik Rosdi (Pengurus Kilang)>Adakah semua operator di Zon B sudah menerima taklimat keselamatan?\n\n"
+            "00:02:12.000 --> 00:02:22.000\n"
+            "<v Encik Suresh (Pegawai Keselamatan)>Saya akan mengedarkan 50 set pelindung telinga baharu di Zon B bagi mematuhi piawaian keselamatan.\n\n"
+            "00:02:23.000 --> 00:02:32.000\n"
+            "<v Encik Suresh (Pegawai Keselamatan)>Agihan akan dilakukan melalui penyelia syif sebelum pagi esok.\n"
+        )
+        _, indexed_lines = main.index_transcript_lines(vtt_5w1h)
+
+        raw_5w1h = {
+            "tindakan_susulan": [
+                # 1. Valid 5W1H action: 'where' & 'why' grounded in L003, 'how' grounded in adjacent L004 (same speaker),
+                #    'when' grounded in L003? (No -> 'pagi esok' is in L004, so let's test ungrounded 'how' below)
+                {
+                    "who": "Encik Suresh (Pegawai Keselamatan)",
+                    "what": "Mengedarkan 50 set pelindung telinga baharu",
+                    "when": "Tidak dinyatakan",
+                    "where": "di Zon B",
+                    "how": "melalui penyelia syif",
+                    "why": "bagi mematuhi piawaian keselamatan",
+                    "line_id": "L003",
+                    "quote": "Saya akan mengedarkan 50 set pelindung telinga baharu di Zon B bagi mematuhi piawaian keselamatan",
+                },
+                # 2. Valid action with UNGROUNDED where/how/why -> optional fields stripped, core action preserved
+                {
+                    "who": "Encik Suresh (Pegawai Keselamatan)",
+                    "what": "Mengedarkan 50 set pelindung telinga baharu",
+                    "when": "Tidak dinyatakan",
+                    "where": "di Ibu Pejabat Putrajaya",
+                    "how": "melalui sistem ERP Oracle",
+                    "why": "bagi meningkatkan jualan eksport",
+                    "line_id": "L003",
+                    "quote": "Saya akan mengedarkan 50 set pelindung telinga baharu di Zon B bagi mematuhi piawaian keselamatan",
+                },
+                # 3. Completed past action ('sudah menukar') -> MUST BE REJECTED
+                {
+                    "who": "Encik Suresh (Pegawai Keselamatan)",
+                    "what": "Menukar penapis udara di Blok A",
+                    "when": "Minggu lepas",
+                    "where": "di Blok A",
+                    "how": "",
+                    "why": "",
+                    "line_id": "L001",
+                    "quote": "Pasukan kami sudah menukar penapis udara di Blok A minggu lepas",
+                },
+                # 4. Answered question -> MUST BE REJECTED
+                {
+                    "who": "Encik Rosdi (Pengurus Kilang)",
+                    "what": "Menyemak taklimat keselamatan operator di Zon B",
+                    "when": "Tidak dinyatakan",
+                    "where": "di Zon B",
+                    "how": "",
+                    "why": "",
+                    "line_id": "L002",
+                    "quote": "Adakah semua operator di Zon B sudah menerima taklimat keselamatan?",
+                },
+            ]
+        }
+
+        grounded = main.ground_minutes_output(raw_5w1h, indexed_lines, chair_deadline=None)
+        self.assertEqual(len(grounded["tindakan_susulan"]), 2)
+        # Item 1: grounded where/how/why composed cleanly
+        t1 = grounded["tindakan_susulan"][0]["tindakan"]
+        self.assertIn("Zon B", t1)
+        self.assertIn("penyelia syif", t1)
+        self.assertIn("piawaian keselamatan", t1)
+        # Item 2: ungrounded where/how/why stripped, core action preserved
+        t2 = grounded["tindakan_susulan"][1]["tindakan"]
+        self.assertEqual(t2, "Mengedarkan 50 set pelindung telinga baharu")
+        self.assertNotIn("Putrajaya", t2)
+        self.assertNotIn("Oracle", t2)
+        self.assertNotIn("eksport", t2)
+
+        # Title prefix stripping
+        self.assertEqual(main.sanitize_meeting_title("SEKSYEN 2: MESYUARAT OPERASI KILANG"), "MESYUARAT OPERASI KILANG")
+        self.assertEqual(main.sanitize_meeting_title("PERKARA UTAMA PERBINCANGAN: SEMAKAN SUKU KEDUA"), "SEMAKAN SUKU KEDUA")
+
+        # Pipeline integration: fokus_mesyuarat guard, Sec 3 bare problem rejection, and 5W1H reminder
+        tr_5w1h, _ = main.parse_vtt(vtt_5w1h)
+        raw_pipe = {
+            "title": "SEKSYEN 2: MESYUARAT KESELAMATAN KILANG SHAH ALAM",
+            "metadata": {"fokus_mesyuarat": "Perkara Utama Perbincangan"},
+            "perkara_dibincangkan": [
+                {"tajuk": "Keselamatan Zon B", "subpoints": ["Agihan 50 set pelindung telinga baharu di Zon B."]}
+            ],
+            "keputusan_mesyuarat": [
+                "Ditetapkan tiga kali ganda kadar aduan keselamatan di Zon B.",
+                "Semua operator di Zon B diwajibkan memakai pelindung telinga baharu.",
+            ],
+            "tindakan_susulan": [grounded["tindakan_susulan"][0]],
+        }
+        res_pipe = main.normalize_sv_minutes_pipeline(raw_pipe, tr_5w1h)
+        self.assertEqual(res_pipe.title, "MESYUARAT KESELAMATAN KILANG SHAH ALAM")
+        self.assertNotEqual(res_pipe.metadata.fokus_mesyuarat.lower(), "perkara utama perbincangan")
+        self.assertFalse(any("tiga kali ganda" in d.lower() for d in res_pipe.keputusan_mesyuarat))
+        self.assertIn("Semakan 5W1H", res_pipe.pengesahan_sebelum_edaran)
+        self.assertIn("Bil. 01", res_pipe.pengesahan_sebelum_edaran)
+
 
 if __name__ == "__main__":
     unittest.main()

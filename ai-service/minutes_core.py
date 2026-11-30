@@ -18,8 +18,8 @@ def extract_explicit_speakers(transcript: str) -> List[str]:
     }
     speakers: List[str] = []
     seen_lower = set()
-    pattern_colon = re.compile(r'^\s*([A-Z][A-Za-z0-9.\'\-\(\)&/]*(?:\s+[A-Za-z0-9.\'\-\(\)&/]+){0,7})\s*:\s+\S')
-    pattern_vtt = re.compile(r'<\s*v(?:\.[\w\-]+)?\s+([A-Z][A-Za-z0-9.\'\-\(\)&/]*(?:\s+[A-Za-z0-9.\'\-\(\)&/]+){0,7})\s*>')
+    pattern_colon = re.compile(r'^\s*([A-Z][A-Za-z0-9.\'\-\(\)&/]*(?:\s+[A-Za-z0-9.\'\-\(\)&/]+){0,15})\s*:\s+\S')
+    pattern_vtt = re.compile(r'<\s*v(?:\.[\w\-]+)?\s+([A-Z][A-Za-z0-9.\'\-\(\)&/]*(?:\s+[A-Za-z0-9.\'\-\(\)&/]+){0,15})\s*>')
 
     for line in transcript.splitlines():
         m = pattern_colon.match(line) or pattern_vtt.search(line)
@@ -27,7 +27,7 @@ def extract_explicit_speakers(transcript: str) -> List[str]:
             continue
         candidate = re.sub(r'\s+', ' ', m.group(1)).strip()
         low = candidate.lower()
-        if low in ignored_prefixes or len(candidate) < 2 or len(candidate) > 55:
+        if low in ignored_prefixes or len(candidate) < 2 or len(candidate) > 120:
             continue
         # Reject lines that look like timestamps or numbered items
         if re.match(r'^\d', candidate):
@@ -50,7 +50,7 @@ def parse_transcript_turns(transcript: str) -> List[Tuple[str, str]]:
         turns.append((spk, utt))
 
     if not turns:
-        colon_pat = re.compile(r'^\s*([A-Z][A-Za-z0-9.\'\-\(\)&/]*(?:\s+[A-Za-z0-9.\'\-\(\)&/]+){0,7})\s*:\s*(.*)$', re.MULTILINE)
+        colon_pat = re.compile(r'^\s*([A-Z][A-Za-z0-9.\'\-\(\)&/]*(?:\s+[A-Za-z0-9.\'\-\(\)&/]+){0,15})\s*:\s*(.*)$', re.MULTILINE)
         for m in colon_pat.finditer(transcript):
             spk = m.group(1).strip()
             utt = m.group(2).strip()
@@ -131,6 +131,14 @@ _COMMON_BM_TYPOS = (
     (re.compile(r'\bpemintaan\b', re.IGNORECASE), _case_preserve_repl('permintaan')),
     (re.compile(r'\bpembungkasan\b', re.IGNORECASE), _case_preserve_repl('pembungkusan')),
     (re.compile(r'\bmenguatkuasak\b', re.IGNORECASE), _case_preserve_repl('menguatkuasakan')),
+    (re.compile(r'\bmengmuktamadkan\b', re.IGNORECASE), _case_preserve_repl('memuktamadkan')),
+    (re.compile(r'\bmemulai\b', re.IGNORECASE), _case_preserve_repl('memulakan')),
+    (re.compile(r'\bmengongsikan\s+(?=(?:menyediakan|menyiapkan|menghantar|menyerahkan|melengkapkan|mengemas\s+kini|memuktamadkan|melaksanakan|menjalankan|menerbitkan|mengedarkan)\b)', re.IGNORECASE), ''),
+    (re.compile(r'\buntuk\s+menyebabkan\b', re.IGNORECASE), _case_preserve_repl('supaya')),
+    (re.compile(r'^(pengemas\s+kini)\b', re.IGNORECASE), _case_preserve_repl('pengemaskinian')),
+    (re.compile(r'\bdilaksana\b', re.IGNORECASE), _case_preserve_repl('dilaksanakan')),
+    (re.compile(r'\bdikirimkan\b', re.IGNORECASE), _case_preserve_repl('dihantarkan')),
+    (re.compile(r'\bdikirim\b', re.IGNORECASE), _case_preserve_repl('dihantar')),
     (re.compile(r'\b([A-Z]{2,6})\s*\([A-Za-z\s]{3,35}\)'), r'\1'),
 )
 
@@ -168,7 +176,7 @@ def format_deadline_text(dl: str) -> str:
         return 'Hujung minggu hadapan'
     if 'hujung minggu depan' in low:
         return 'Hujung minggu depan'
-    if 'hujung minggu ini' in low:
+    if 'hujung minggu ini' in low or 'hujung minggu ni' in low:
         return 'Hujung minggu ini'
     if 'akhir bulan' in low:
         return 'Akhir bulan'
@@ -177,11 +185,40 @@ def format_deadline_text(dl: str) -> str:
     if 'hujung minggu' in low:
         return 'Hujung minggu'
 
+    m_cal = re.search(
+        r'\b(\d{1,2})\s+(januari|februari|mac|april|mei|jun|julai|ogos|september|oktober|november|disember)(?:\s+(\d{4}))?\b',
+        s,
+        re.IGNORECASE,
+    )
+    if m_cal:
+        day_num = m_cal.group(1)
+        mon_cap = m_cal.group(2)[0].upper() + m_cal.group(2)[1:].lower()
+        yr_part = f" {m_cal.group(3)}" if m_cal.group(3) else ""
+        return f"{day_num} {mon_cap}{yr_part}"
+    m_rel_lag = re.search(
+        r'\b((?:\d+|satu|dua|tiga|empat|lima|enam)\s+(?:hari|minggu|bulan)\s+lagi)\b',
+        low,
+    )
+    if m_rel_lag:
+        rel_s = m_rel_lag.group(1).strip()
+        return rel_s[0].upper() + rel_s[1:]
+    m_sejurus = re.search(
+        r'\b((?:sejurus|selepas)\s+[^.,;\n]{3,40}?\s+(?:selesai|siap|tamat))\b',
+        s,
+        re.IGNORECASE,
+    )
+    if m_sejurus:
+        sej_s = re.sub(r'\s+', ' ', m_sejurus.group(1)).strip()
+        return sej_s[0].upper() + sej_s[1:]
+
     if re.search(r'\b(?:isnin|selasa|rabu|khamis|jumaat|sabtu|ahad)\b', s, re.IGNORECASE):
-        s = re.sub(r'^(?:selewat-lewatnya|menjelang|pada|sebelum)\s+(?:hari\s+)?', 'Hari ', s, flags=re.IGNORECASE)
-        s = re.sub(r'^hari\s+', 'Hari ', s, flags=re.IGNORECASE)
-        if not s.lower().startswith('hari '):
-            s = 'Hari ' + s
+        if re.match(r'^sebelum\s+', s, re.IGNORECASE):
+            s = re.sub(r'^sebelum\s+(?:hari\s+)?', 'Sebelum ', s, flags=re.IGNORECASE)
+        else:
+            s = re.sub(r'^(?:selewat-lewatnya|menjelang|pada|sebelum|by)\s+(?:hari\s+)?', 'Hari ', s, flags=re.IGNORECASE)
+            s = re.sub(r'^hari\s+', 'Hari ', s, flags=re.IGNORECASE)
+            if not s.lower().startswith('hari '):
+                s = 'Hari ' + s
         for d_name in ["Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu", "Ahad"]:
             s = re.sub(r'\b' + d_name + r'\b', d_name, s, flags=re.IGNORECASE)
     elif 'minggu hadapan' in low:
@@ -193,9 +230,9 @@ def format_deadline_text(dl: str) -> str:
     elif 'bulan depan' in low:
         s = 'Bulan depan'
     elif re.search(r'\blusa\b', low):
-        s = 'Lusa pagi' if 'pagi' in low else ('Lusa petang' if 'petang' in low else 'Lusa')
+        s = 'Lusa pagi' if 'pagi' in low else ('Lusa tengah hari' if 'tengah hari' in low else ('Lusa petang' if 'petang' in low else 'Lusa'))
     elif re.search(r'\besok\b', low):
-        s = 'Esok pagi' if 'pagi' in low else ('Esok petang' if 'petang' in low else 'Esok')
+        s = 'Esok pagi' if 'pagi' in low else ('Esok tengah hari' if 'tengah hari' in low else ('Esok petang' if 'petang' in low else 'Esok'))
     elif re.search(r'\b(?:jam|pukul)\s+\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|tengah\s+hari|petang|malam)\b', low):
         m_my_clk = re.search(
             r'\b((?:jam|pukul)\s+\d{1,2}(?:[.:]\d{2})?\s*(?:pagi|tengah\s+hari|petang|malam))(?:\s+(hari\s+ini|ini))?\b',
@@ -392,6 +429,12 @@ def normalize_meeting_title_string(raw_title: Optional[str], prepend_mesyuarat: 
         s = f"MESYUARAT {s}"
     s = collapse_consecutive_duplicate_words(s)
     s = re.sub(r'^(?:MESYUARAT\s+)+(MINIT\b)', r'\1', s, flags=re.IGNORECASE)
+    s = re.sub(
+        r'\s+(?:(?:akan|telah|sudah)\s+)?(?:dimulakan|bermula|diadakan|dibuka|ditangguhkan)(?:\s+(?:sekarang|hari\s+ini|pada\s+hari\s+ini|pagi\s+ini|petang\s+ini))?\s*$',
+        '',
+        s,
+        flags=re.IGNORECASE,
+    ).strip()
     s = collapse_consecutive_duplicate_words(s)
     s = trim_dangling_heading_tail(s)
     return s.upper().strip()
@@ -417,6 +460,14 @@ def sanitize_meeting_title(t: Optional[str]) -> str:
     if not t:
         return ""
     s = collapse_consecutive_duplicate_words(t.strip())
+    # Strip leaked prompt/section prefixes such as 'SEKSYEN 2:' or 'PERKARA UTAMA PERBINCANGAN:'
+    s = re.sub(
+        r'^(?:SEKSYEN\s+\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:DI)?BINCANGKAN\s*[:\-–—]?\s*|'
+        r'PERKARA\s+(?:DI)?BINCANGKAN\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*)+',
+        '',
+        s,
+        flags=re.IGNORECASE,
+    ).strip(" :-–—")
     if len(s) < 4 or "_" in s:
         return ""
     banned_patterns = [
@@ -638,7 +689,7 @@ def split_sentences(text: str) -> List[str]:
     if not text:
         return []
     parts = re.split(
-        r'(?<!\bDr)(?<!\bProf)(?<!\bEn)(?<!\bPn)(?<!\bTn)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\d)(?<=[.!?])\s+',
+        r'(?<!\bDr)(?<!\bProf)(?<!\bIr)(?<!\bTs)(?<!\bHj)(?<!\bHjh)(?<!\bEn)(?<!\bPn)(?<!\bTn)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\d)(?<=[.!?])\s+',
         text.strip(),
     )
     return [p.strip() for p in parts if p and p.strip()]
@@ -754,6 +805,12 @@ def normalize_passive_or_actor_action_task(task: str) -> str:
         s,
         flags=re.IGNORECASE,
     ).strip()
+    s = re.sub(
+        r'^(?:mengongsikan|menyediakan|menghantar|menyiapkan|melaksanakan|menjalankan)\s+((?:menyediakan|menyiapkan|menghantar|menyerahkan|melengkapkan|mengemas\s+kini|memuktamadkan|melaksanakan|menjalankan|menerbitkan|mengedarkan)\b)',
+        lambda m: m.group(1)[0].upper() + m.group(1)[1:],
+        s,
+        flags=re.IGNORECASE,
+    ).strip()
     return s
 
 
@@ -799,6 +856,87 @@ def is_near_duplicate_text(candidate: str, existing_items: List[str], threshold:
         if min_len >= 3 and (overlap / min_len) >= threshold:
             return True
     return False
+
+
+_MALAY_NUM_WORDS_MAP = {
+    "satu": "1", "dua": "2", "tiga": "3", "empat": "4", "lima": "5",
+    "enam": "6", "tujuh": "7", "lapan": "8", "sembilan": "9", "sepuluh": "10",
+    "sebelas": "11", "dua belas": "12", "tiga belas": "13", "empat belas": "14",
+    "lima belas": "15", "enam belas": "16", "tujuh belas": "17", "lapan belas": "18",
+    "sembilan belas": "19", "dua puluh": "20", "tiga puluh": "30",
+    "empat puluh": "40", "empat puluh lima": "45", "lima puluh": "50",
+    "enam puluh": "60", "tujuh puluh": "70", "lapan puluh": "80",
+    "sembilan puluh": "90", "seratus": "100",
+}
+
+
+def find_ungrounded_quantitative_or_entity_tokens(
+    generated_text: str,
+    transcript: str,
+    explicit_speakers: List[str],
+) -> List[str]:
+    """
+    Lightweight programmatic grounding safeguard:
+    Checks that extracted currencies (RM...), percentages, numbers (>= 2 digits or decimals),
+    and speaker/actor names in `generated_text` actually exist in `transcript`.
+    Returns a list of warning strings for any ungrounded values detected.
+    """
+    if not generated_text or not transcript:
+        return []
+    warnings: List[str] = []
+    tr_low = transcript.lower()
+    tr_digits = {re.sub(r'[,]', '', m) for m in re.findall(r'\b\d+(?:[.,]\d+)?\b', tr_low)}
+    for word_phrase, digit_eq in _MALAY_NUM_WORDS_MAP.items():
+        if re.search(r'\b' + re.escape(word_phrase) + r'\b', tr_low):
+            tr_digits.add(digit_eq)
+
+    # 1. Check currencies (RM...)
+    for m_rm in re.finditer(r'\brm\s*(\d+(?:[.,]\d+)?(?:\s*(?:juta|ribu|bilion))?)\b', generated_text, re.IGNORECASE):
+        full_rm = re.sub(r'\s+', ' ', m_rm.group(0).strip())
+        num_part = re.sub(r'[,]', '', re.findall(r'\d+(?:[.,]\d+)?', m_rm.group(1))[0])
+        if num_part not in tr_digits and full_rm.lower() not in tr_low:
+            warnings.append(f"ungrounded_currency:{full_rm}")
+
+    # 2. Check percentages
+    for m_pct in re.finditer(r'\b(\d+(?:[.,]\d+)?)\s*(?:%|peratus)\b', generated_text, re.IGNORECASE):
+        num_p = re.sub(r'[,]', '', m_pct.group(1))
+        if num_p not in tr_digits:
+            warnings.append(f"ungrounded_percentage:{m_pct.group(0).strip()}")
+
+    # 3. Check standalone numbers (exclude single-digit section/list indices like 1, 2, 3, 01, 02 and standard 72-hour / 256-bit boilerplate only if absent)
+    for m_num in re.finditer(r'(?<![.\d])\b(\d{2,}(?:[.,]\d+)?|\d+[.,]\d+)\b(?![.\d])', generated_text):
+        raw_n = m_num.group(1)
+        if re.fullmatch(r'0\d', raw_n):
+            continue
+        clean_n = re.sub(r'[,]', '', raw_n)
+        if clean_n not in tr_digits and raw_n not in tr_low:
+            warnings.append(f"ungrounded_number:{raw_n}")
+
+    # 4. Check explicit speaker / actor attributions ("oleh <Actor>")
+    honorifics = {"encik", "puan", "cik", "tuan", "dr", "prof", "datuk", "dato", "tan", "sri"}
+    known_spk_tokens = set()
+    for sp in explicit_speakers:
+        clean_s = re.sub(r'\(.*?\)', '', sp).strip().lower()
+        for tok in clean_s.split():
+            if len(tok) > 2 and tok.rstrip('.') not in honorifics:
+                known_spk_tokens.add(tok)
+
+    for m_act in re.finditer(
+        r'\boleh\s+((?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+[A-Z][a-zA-Z]+|\bpihak\s+pembekal\b|\bunit\s+[a-zA-Z]+(?:\s+[a-zA-Z]+)?)',
+        generated_text,
+        re.IGNORECASE,
+    ):
+        actor = m_act.group(1).strip()
+        actor_low = actor.lower()
+        if actor_low.startswith(("pihak pembekal", "unit ")):
+            if actor_low not in tr_low:
+                warnings.append(f"ungrounded_actor:{actor}")
+        else:
+            toks = [t.lower().rstrip('.') for t in actor.split() if len(t) > 2 and t.lower().rstrip('.') not in honorifics]
+            if toks and not any(t in tr_low or t in known_spk_tokens for t in toks):
+                warnings.append(f"ungrounded_speaker:{actor}")
+
+    return warnings
 # >>> rust-anything: minutes-core-rs is on. `rust-anything disable ./rust/minutes-core-rs` removes this block.
 def _rust_anything_minutes_core_rs():
     import importlib, os, sys
@@ -815,7 +953,7 @@ def _rust_anything_minutes_core_rs():
         return
     finally:
         sys.path.remove(at)
-    globals().update({name: getattr(native, name) for name in ["extract_explicit_speakers", "parse_transcript_turns", "mask_non_deadline_temporal_tokens", "clean_common_bm_typos", "format_deadline_text", "normalize_duration_words", "collapse_consecutive_duplicate_words", "trim_dangling_heading_tail", "title_case_malay_heading", "normalize_meeting_title_string", "count_meaningful_title_words", "sanitize_meeting_title", "contains_leaked_placeholder", "fix_numeric_comparator_inversion", "is_action_placeholder_leak", "split_sentences", "is_question_or_transition_sentence", "strip_trailing_transition_sentences", "is_invalid_or_bare_action_task", "normalize_passive_or_actor_action_task", "is_near_duplicate_text"]})
+    globals().update({name: getattr(native, name) for name in ["extract_explicit_speakers", "parse_transcript_turns", "mask_non_deadline_temporal_tokens", "clean_common_bm_typos", "format_deadline_text", "normalize_duration_words", "collapse_consecutive_duplicate_words", "trim_dangling_heading_tail", "title_case_malay_heading", "normalize_meeting_title_string", "count_meaningful_title_words", "sanitize_meeting_title", "contains_leaked_placeholder", "fix_numeric_comparator_inversion", "is_action_placeholder_leak", "split_sentences", "is_question_or_transition_sentence", "strip_trailing_transition_sentences", "is_invalid_or_bare_action_task", "normalize_passive_or_actor_action_task", "is_near_duplicate_text", "find_ungrounded_quantitative_or_entity_tokens"] if hasattr(native, name)})
 
 
 _rust_anything_minutes_core_rs()

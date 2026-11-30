@@ -48,6 +48,27 @@ _DAY_MONTH_KEYWORDS: Set[str] = {
     "q1", "q2", "q3", "q4", "suku",
 }
 
+_PAST_COMPLETED_PAT = re.compile(
+    r'\b(?:sudah|telah)\s+(?:menukar|ditukar|disiapkan|menyiapkan|dihantar|menghantar|'
+    r'selesai|diselesaikan|dilaksanakan|melaksanakan|dikemas\s+kini|mengemas\s+kini|'
+    r'memasang|dipasang|dibuat|disemak|menyemak|dibaiki|membaiki|dilakukan|berjaya)\b',
+    re.IGNORECASE,
+)
+_FUTURE_COMMITMENT_PAT = re.compile(
+    r'\b(?:akan|perlu|mesti|wajib|hendaklah|boleh\s+siapkan|saya\s+(?:handle|check|fix|hantar|semak|siapkan|update|prepare|send))\b',
+    re.IGNORECASE,
+)
+_QUESTION_START_PAT = re.compile(
+    r'^(?:adakah|apakah|bagaimana|bilakah|siapakah|kenapa|mengapa|bolehkah|sudahkah|macam\s+mana)\b',
+    re.IGNORECASE,
+)
+_5W1H_OPT_STOPWORDS: Set[str] = {
+    "untuk", "bagi", "dalam", "pada", "dengan", "melalui", "supaya", "agar",
+    "yang", "dan", "atau", "di", "ke", "dari", "daripada", "oleh", "secara",
+    "serta", "ini", "itu", "tersebut", "mereka", "kita", "kami", "saya",
+    "sistem", "pihak", "pasukan", "sebagai", "kerana", "demi",
+}
+
 
 def validate_ollama_host(url: str, allow_non_loopback: Optional[bool] = None) -> str:
     """
@@ -267,6 +288,167 @@ def _normalize_line_id(raw_id: Any) -> str:
     return s
 
 
+def _get_adjacent_same_speaker_context(
+    line_id: str,
+    indexed_lines: Dict[str, Dict[str, Any]],
+) -> str:
+    """Return text of the cited line plus ±1 adjacent line from the same speaker."""
+    entry = indexed_lines.get(line_id)
+    if not entry:
+        return ""
+    speaker = str(entry.get("speaker") or "").strip().lower()
+    parts = [str(entry.get("text") or "")]
+    m = re.match(r'^L(\d+)$', line_id)
+    if m and speaker:
+        num = int(m.group(1))
+        for adj_num in (num - 1, num + 1):
+            if adj_num < 1:
+                continue
+            adj_id = f"L{adj_num:03d}"
+            adj_entry = indexed_lines.get(adj_id)
+            if adj_entry and str(adj_entry.get("speaker") or "").strip().lower() == speaker:
+                parts.append(str(adj_entry.get("text") or ""))
+    return " ".join(p for p in parts if p)
+
+
+def _is_completed_past_action_or_answered_question(
+    quote: str,
+    line_id: str,
+    indexed_lines: Dict[str, Dict[str, Any]],
+) -> bool:
+    """
+    Reject Section 4 candidates whose cited quote describes already-completed past work
+    (e.g., 'sudah menukar', 'telah disiapkan') without a future commitment,
+    or is a question (especially one answered in the next turn).
+    """
+    q = (quote or "").strip()
+    if not q:
+        return False
+    # 1. Completed past action without future commitment
+    if _PAST_COMPLETED_PAT.search(q) and not _FUTURE_COMMITMENT_PAT.search(q):
+        return True
+    # 2. Pure question (ends with '?' or starts with interrogative word)
+    if q.endswith("?") or _QUESTION_START_PAT.match(q):
+        return True
+    # Also check if the full cited line itself is purely a question
+    entry = indexed_lines.get(line_id)
+    if entry:
+        full_line = str(entry.get("text") or "").strip()
+        if full_line.endswith("?") and not _FUTURE_COMMITMENT_PAT.search(q):
+            return True
+    return False
+
+
+def _ground_optional_5w1h_field(value: str, context_text: str) -> str:
+    """
+    Deterministically verify an optional 5W1H field (where, how, why) against the cited line
+    and ±1 adjacent line from the same speaker. Returns "" if ungrounded.
+    """
+    val = (value or "").strip()
+    if not val or val.lower() in {"tidak dinyatakan", "-", "n/a", "tiada", "none"}:
+        return ""
+    if _has_hallucinated_numbers(val, context_text):
+        return ""
+    norm_val = _normalize_for_quote_match(val)
+    norm_ctx = _normalize_for_quote_match(context_text)
+    if not norm_val or not norm_ctx:
+        return ""
+    if norm_val in norm_ctx:
+        return val
+    val_tokens = [t for t in norm_val.split() if len(t) >= 3 and t not in _5W1H_OPT_STOPWORDS]
+    if not val_tokens:
+        return ""
+    ctx_tokens = set(norm_ctx.split())
+    matched = sum(1 for t in val_tokens if t in ctx_tokens)
+    if matched >= 1 and (matched / len(val_tokens)) >= 0.5:
+        return val
+    return ""
+
+
+def compose_5w1h_action_sentence(
+    what: str,
+    where: str = "",
+    how: str = "",
+    why: str = "",
+) -> str:
+    """
+    Compose 5W1H fields (what + grounded where/how/why) into one clean, formal Malay sentence
+    suitable for the existing 4-column PDF/DOCX layout ('Tindakan / Perkara').
+    """
+    base = (what or "").strip().rstrip(".,; ")
+    if not base:
+        return ""
+    base_norm = _normalize_for_quote_match(base)
+
+    def _already_in_base(fragment: str) -> bool:
+        frag_norm = _normalize_for_quote_match(fragment)
+        if not frag_norm:
+            return True
+        if frag_norm in base_norm:
+            return True
+        f_toks = [t for t in frag_norm.split() if len(t) >= 3 and t not in _5W1H_OPT_STOPWORDS]
+        if not f_toks:
+            return True
+        b_set = set(base_norm.split())
+        return (sum(1 for t in f_toks if t in b_set) / len(f_toks)) >= 0.75
+
+    parts = [base]
+    w_where = (where or "").strip().rstrip(".,; ")
+    if w_where and not _already_in_base(w_where):
+        if re.match(r'^(?:di|dalam|pada)\b', w_where, re.IGNORECASE):
+            parts.append(w_where)
+        else:
+            parts.append(f"di {w_where}")
+
+    w_how = (how or "").strip().rstrip(".,; ")
+    if w_how and not _already_in_base(w_how):
+        if re.match(r'^(?:melalui|dengan|menggunakan|bersama|secara)\b', w_how, re.IGNORECASE):
+            parts.append(w_how)
+        else:
+            parts.append(f"melalui {w_how}")
+
+    w_why = (why or "").strip().rstrip(".,; ")
+    if w_why and not _already_in_base(w_why):
+        if re.match(r'^(?:untuk|bagi|supaya|agar|demi)\b', w_why, re.IGNORECASE):
+            parts.append(w_why)
+        else:
+            parts.append(f"bagi {w_why}")
+
+    return re.sub(r'\s+', ' ', ' '.join(parts)).strip()
+
+
+def build_5w1h_verification_reminder(actions: List[Any]) -> str:
+    """
+    Inspect grounded action items; if any item has 'Tidak dinyatakan' for owner (who)
+    or deadline (when), return a concise Malay reminder listing those item numbers.
+    """
+    missing_who: List[str] = []
+    missing_when: List[str] = []
+    for idx, act in enumerate(actions or [], start=1):
+        if isinstance(act, dict):
+            bil = str(act.get("bil") or f"{idx:02d}")
+            who = str(act.get("pihak_berkaitan") or "").strip()
+            when = str(act.get("sasaran_status") or "").strip()
+        else:
+            bil = str(getattr(act, "bil", None) or f"{idx:02d}")
+            who = str(getattr(act, "pihak_berkaitan", "") or "").strip()
+            when = str(getattr(act, "sasaran_status", "") or "").strip()
+
+        if not who or "tidak dinyatakan" in who.lower():
+            missing_who.append(f"Bil. {bil}")
+        if not when or "tidak dinyatakan" in when.lower():
+            missing_when.append(f"Bil. {bil}")
+
+    clauses: List[str] = []
+    if missing_who:
+        clauses.append(f"pemilik tindakan ({', '.join(missing_who)})")
+    if missing_when:
+        clauses.append(f"tarikh sasaran ({', '.join(missing_when)})")
+    if not clauses:
+        return ""
+    return f"Semakan 5W1H: Sila sahkan {' serta '.join(clauses)} sebelum edaran rasmi."
+
+
 def ground_minutes_output(
     parsed_json: Dict[str, Any],
     indexed_lines: Dict[str, Dict[str, Any]],
@@ -317,40 +499,52 @@ def ground_minutes_output(
                     logger.debug("Grounding dropped unindexed plain-string decision: %s", item[:80])
         result["keputusan_mesyuarat"] = grounded_decisions
 
-    # --- Section 4: tindakan_susulan ---
+    # --- Section 4: tindakan_susulan (5W1H + legacy compatible) ---
     raw_actions = result.get("tindakan_susulan")
     if isinstance(raw_actions, list):
         grounded_actions: List[Dict[str, str]] = []
         for item in raw_actions:
             if not isinstance(item, dict):
                 continue
-            tindakan = str(item.get("tindakan") or "").strip()
-            pihak = str(item.get("pihak_berkaitan") or "").strip()
-            sasaran = str(item.get("sasaran_status") or "").strip()
-            if not tindakan:
+            what = str(item.get("what") or item.get("tindakan") or "").strip()
+            who = str(item.get("who") or item.get("pihak_berkaitan") or "").strip() or "Tidak dinyatakan"
+            when = str(item.get("when") or item.get("sasaran_status") or "").strip()
+            where = str(item.get("where") or "").strip()
+            how = str(item.get("how") or "").strip()
+            why = str(item.get("why") or "").strip()
+            if not what:
                 continue
 
             if indexed_lines:
                 line_id = _normalize_line_id(item.get("line_id"))
                 quote = str(item.get("quote") or "").strip()
                 if not line_id or line_id not in indexed_lines:
-                    logger.debug("Grounding dropped action (invalid line_id=%r): %s", line_id, tindakan[:80])
+                    logger.debug("Grounding dropped action (invalid line_id=%r): %s", line_id, what[:80])
                     continue
                 line_entry = indexed_lines[line_id]
                 line_text = str(line_entry.get("text") or "")
                 if not _quote_matches_line(quote, line_text):
-                    logger.debug("Grounding dropped action (quote mismatch on %s): %s", line_id, tindakan[:80])
+                    logger.debug("Grounding dropped action (quote mismatch on %s): %s", line_id, what[:80])
                     continue
-                if _has_hallucinated_numbers(tindakan, line_text):
-                    logger.debug("Grounding dropped action (hallucinated number on %s): %s", line_id, tindakan[:80])
+                if _is_completed_past_action_or_answered_question(quote, line_id, indexed_lines):
+                    logger.debug("Grounding dropped past/question action on %s: %s", line_id, what[:80])
                     continue
-                verified_deadline = _verify_deadline(sasaran, line_text, chair_deadline)
+                if _has_hallucinated_numbers(what, line_text):
+                    logger.debug("Grounding dropped action (hallucinated number on %s): %s", line_id, what[:80])
+                    continue
+                adj_context = _get_adjacent_same_speaker_context(line_id, indexed_lines)
+                grounded_where = _ground_optional_5w1h_field(where, adj_context)
+                grounded_how = _ground_optional_5w1h_field(how, adj_context)
+                grounded_why = _ground_optional_5w1h_field(why, adj_context)
+                composed_tindakan = compose_5w1h_action_sentence(what, grounded_where, grounded_how, grounded_why)
+                verified_deadline = _verify_deadline(when, line_text, chair_deadline)
             else:
-                verified_deadline = sasaran or "Tidak dinyatakan"
+                composed_tindakan = compose_5w1h_action_sentence(what, where, how, why)
+                verified_deadline = when or "Tidak dinyatakan"
 
             grounded_actions.append({
-                "tindakan": tindakan,
-                "pihak_berkaitan": pihak,
+                "tindakan": composed_tindakan,
+                "pihak_berkaitan": who,
                 "sasaran_status": verified_deadline,
             })
         result["tindakan_susulan"] = grounded_actions

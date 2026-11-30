@@ -164,6 +164,7 @@ def resolve_ollama_timeout_seconds(raw_val: Optional[Any] = None) -> float:
 
 
 from grounding import (
+    build_5w1h_verification_reminder,
     ground_minutes_output,
     index_transcript_lines,
     is_no_action_meeting,
@@ -2351,13 +2352,16 @@ SEC4_JSON_SCHEMA: Dict[str, Any] = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "tindakan": {"type": "string"},
-                    "pihak_berkaitan": {"type": "string"},
-                    "sasaran_status": {"type": "string"},
+                    "who": {"type": "string"},
+                    "what": {"type": "string"},
+                    "when": {"type": "string"},
+                    "where": {"type": "string"},
+                    "how": {"type": "string"},
+                    "why": {"type": "string"},
                     "line_id": {"type": "string"},
                     "quote": {"type": "string"},
                 },
-                "required": ["tindakan", "pihak_berkaitan", "sasaran_status", "line_id", "quote"],
+                "required": ["who", "what", "when", "line_id", "quote"],
             },
         }
     },
@@ -2385,12 +2389,26 @@ from minutes_core import (
     normalize_meeting_title_string,
     normalize_passive_or_actor_action_task,
     parse_transcript_turns,
-    sanitize_meeting_title,
+    sanitize_meeting_title as _core_sanitize_meeting_title,
     split_sentences as _split_sentences,
     strip_trailing_transition_sentences as _strip_trailing_transition_sentences,
     title_case_malay_heading as _title_case_malay_heading,
     trim_dangling_heading_tail as _trim_dangling_heading_tail,
 )
+
+
+def sanitize_meeting_title(t: Optional[str]) -> str:
+    """Strip leaked prompt/section prefixes before delegating to minutes_core.sanitize_meeting_title."""
+    if not t:
+        return ""
+    cleaned = re.sub(
+        r'^(?:SEKSYEN\s+\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|'
+        r'PERKARA\s+(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*)+',
+        '',
+        str(t).strip(),
+        flags=re.IGNORECASE,
+    ).strip(" :-–—")
+    return _core_sanitize_meeting_title(cleaned)
 
 
 from dialogue_pronouns import (
@@ -4387,6 +4405,10 @@ def normalize_sv_minutes_pipeline(
             r'^(?:dipersetujui|diluluskan|ditetapkan|ditanggung|dimaklumkan|disahkan|diterima)\b',
             re.IGNORECASE,
         )
+        _sec3_bare_quant_problem_pat = re.compile(
+            r'^(?:ditetapkan|didapati|direkodkan|dikesan)\s+(?:tiga|dua|empat|lima|\d+)\s+(?:kali\s+ganda|peratus|isu|masalah)\b',
+            re.IGNORECASE,
+        )
         _sec3_stop = {
             "ketetapan", "dasar", "pelaksanaan", "persetujuan", "untuk", "dengan", "kepada",
             "dalam", "yang", "akan", "telah", "pada", "bagi", "dari", "daripada", "oleh",
@@ -4399,6 +4421,8 @@ def normalize_sv_minutes_pipeline(
             body_only = _sec3_prefix_strip.sub('', d_item).strip(" .,;:")
             word_count = len(re.findall(r'[a-zA-Z0-9]+', body_only))
             if word_count < 5 and (_sec3_bare_fragment_pat.match(body_only) or word_count < 4):
+                continue
+            if _sec3_bare_quant_problem_pat.match(body_only):
                 continue
             d_words = set(re.findall(r'[a-z0-9]{4,}', body_only.lower())) - _sec3_stop
             is_overlap = False
@@ -5190,6 +5214,12 @@ def normalize_sv_minutes_pipeline(
 
     # Issue 7 Final Post-Processing Text Sanitizer across all fields before returning SVMeetingMinutes
     meta_obj.fokus_mesyuarat = sanitize_minutes_text_artifacts(meta_obj.fokus_mesyuarat, has_syarikat_in_transcript)
+    if re.match(r'^perkara\s+utama\s+(?:yang\s+)?(?:perbincangan|(?:di)?bincangkan)\.?$', (meta_obj.fokus_mesyuarat or "").strip(), re.IGNORECASE):
+        topic_titles = [tp.tajuk for tp in cleaned_perkara if tp.tajuk and not re.match(r'^perkara\s+utama', tp.tajuk, re.IGNORECASE)]
+        if topic_titles:
+            meta_obj.fokus_mesyuarat = "; ".join(topic_titles[:2])
+        else:
+            meta_obj.fokus_mesyuarat = "Kemajuan perbincangan, ketetapan serahan dan perancangan tindakan susulan"
     clean_ucapan = [sanitize_minutes_text_artifacts(u, has_syarikat_in_transcript) for u in clean_ucapan if u]
     cleaned_perkara = [
         TopicDiscussion(
@@ -5237,6 +5267,10 @@ def normalize_sv_minutes_pipeline(
             "Grounding safeguard detected ungrounded quantitative/entity tokens in generated minutes: %s",
             ", ".join(grounding_warnings),
         )
+
+    _reminder_5w1h = build_5w1h_verification_reminder(cleaned_actions)
+    if _reminder_5w1h and _reminder_5w1h not in pengesahan_str:
+        pengesahan_str = f"{pengesahan_str.rstrip()} {_reminder_5w1h}".strip()
 
     return SVMeetingMinutes(
         title=title,
@@ -5491,23 +5525,21 @@ def _merge_chunked_raw_minutes(chunk_dicts: List[Dict[str, Any]]) -> Dict[str, A
         for act in (cd.get("tindakan_susulan") or []):
             if not isinstance(act, dict):
                 continue
-            t_str = str(act.get("tindakan") or "").strip()
-            p_str = str(act.get("pihak_berkaitan") or "").strip()
-            s_str = str(act.get("sasaran_status") or "").strip()
+            t_str = str(act.get("what") or act.get("tindakan") or "").strip()
+            p_str = str(act.get("who") or act.get("pihak_berkaitan") or "").strip()
+            s_str = str(act.get("when") or act.get("sasaran_status") or "").strip()
             if not t_str:
                 continue
             akey = (t_str.lower(), p_str.lower())
             if akey not in seen_tindakan:
                 seen_tindakan.add(akey)
-                act_entry: Dict[str, Any] = {
-                    "tindakan": t_str,
-                    "pihak_berkaitan": p_str or "Tidak dinyatakan",
-                    "sasaran_status": s_str or "Tidak dinyatakan",
-                }
-                if "line_id" in act:
-                    act_entry["line_id"] = act.get("line_id")
-                if "quote" in act:
-                    act_entry["quote"] = act.get("quote")
+                act_entry: Dict[str, Any] = dict(act)
+                if "what" not in act_entry:
+                    act_entry["tindakan"] = t_str
+                if "who" not in act_entry:
+                    act_entry["pihak_berkaitan"] = p_str or "Tidak dinyatakan"
+                if "when" not in act_entry:
+                    act_entry["sasaran_status"] = s_str or "Tidak dinyatakan"
                 merged_tindakan.append(act_entry)
 
         cand_penutup = str(cd.get("penutup") or "").strip()
@@ -5585,12 +5617,11 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
     )
 
     sec4_instruction = (
-        "TUGASAN SEKSYEN 4 SAHAJA (JSON: tindakan_susulan):\n"
-        "- Ekstrak HANYA tindakan susulan konkrit yang ditugaskan atau ditawarkan oleh penutur (utamakan komitmen penutupan di bahagian akhir mesyuarat berbanding peringatan dasar awal).\n"
-        "- WAJIB sertakan 'line_id' (contohnya 'L018') dan 'quote' (petikan verbatim tepat daripada baris tersebut) bagi SETIAP tindakan.\n"
-        "- 'tindakan' bermula dengan kata kerja aktif yang menyatakan deliverable unik (tanpa nama/tarikh).\n"
-        "- 'pihak_berkaitan' ialah individu pelaksana (BUKAN pengerusi yang memberi arahan).\n"
-        "- 'sasaran_status' WAJIB menyalin HANYA ungkapan tarikh/masa pendek yang benar-benar disebut dalam baris dipetik atau rumusan pengerusi (jika tiada, tulis 'Tidak dinyatakan').\n"
+        "TUGASAN SEKSYEN 4 SAHAJA (JSON 5W1H: tindakan_susulan):\n"
+        "- Ekstrak HANYA tindakan susulan masa hadapan yang konkrit yang ditugaskan atau ditawarkan oleh penutur (utamakan komitmen penutupan di bahagian akhir mesyuarat berbanding peringatan dasar awal).\n"
+        "- DILARANG KERAS mengekstrak kerja yang SUDAH selesai ('sudah menukar', 'telah disiapkan') atau soalan yang sudah dijawab.\n"
+        "- WAJIB isi medan teras bagi SETIAP item: 'who' (individu pelaksana, BUKAN pengerusi), 'what' (kata kerja aktif + deliverable jelas tanpa nama/tarikh), 'when' (ungkapan tarikh/masa pendek sebenar atau 'Tidak dinyatakan'), 'line_id' (contohnya 'L018'), dan 'quote' (petikan verbatim tepat daripada baris tersebut).\n"
+        "- Medan konteks pilihan ('where' = sistem/lokasi/persekitaran, 'how' = kaedah/alat/rakan kerjasama, 'why' = tujuan/matlamat): isi HANYA jika disebut secara eksplisit dalam baris dipetik atau baris bersebelahan oleh penutur sama; jika tidak disebut, pulangkan string kosong \"\".\n"
         "- Jika tiada tindakan susulan baharu, pulangkan senarai kosong [].\n"
         "Hasilkan JSON Seksyen 4 sekarang."
     )
