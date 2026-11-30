@@ -92,6 +92,7 @@ derive_title_from_transcript = _native.derive_title_from_transcript
 clean_spoken_dialogue_for_minutes = _native.clean_spoken_dialogue_for_minutes
 clean_third_person_pronouns = _native.clean_third_person_pronouns
 convert_to_third_person_minutes = _native.convert_to_third_person_minutes
+strip_think_tags = _native.strip_think_tags
 repair_truncated_json = _native.repair_truncated_json
 
-__all__ = ['clean_speaker_prefix', 'derive_title_from_transcript', 'clean_spoken_dialogue_for_minutes', 'clean_third_person_pronouns', 'convert_to_third_person_minutes', 'repair_truncated_json']
+__all__ = ['clean_speaker_prefix', 'derive_title_from_transcript', 'clean_spoken_dialogue_for_minutes', 'clean_third_person_pronouns', 'convert_to_third_person_minutes', 'strip_think_tags', 'repair_truncated_json']

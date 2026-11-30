@@ -365,6 +365,26 @@ pub fn classify_transcript_turn(
             r"^(?:selamat\s+(?:pagi|petang|tengah\s+hari|malam)|assalamualaikum|salam\s+sejahtera|hai\s+semua)\b",
         )
     });
+    static RE_LEAD_GREET: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(?:(?:ok(?:ey|ay)?|baik(?:lah)?|alright|so|jadi|bismillah(?:irrahmanirrahim)?|assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|salam\s+sejahtera|selamat\s+(?:pagi|petang|tengah\s+hari|malam)|good\s+(?:morning|afternoon|evening)|hai|hello)(?:\s+(?:semua|guys|team|rakan-rakan|kawan-kawan|ahli\s+mesyuarat|tuan-tuan\s+dan\s+puan-puan|(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?|datuk|dato'?)\s+)?[A-Z][a-zA-Z]{1,25}))?[\s,.!]+)+",
+        )
+    });
+    static RE_PURE_WELCOME: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(?:terima\s+kasih\s+(?:semua|kerana\s+(?:menyertai|hadir|meluangkan|mengaturkan))|apa\s+khabar|selamat\s+datang|mari(?:lah)?\s+kita\s+mulakan\s+(?:mesyuarat|sesi)|tujuan\s+(?:mesyuarat|sesi)\s+(?:hari\s+ini\s+)?adalah|sebagai\s+peringatan[\s,]+tujuan\s+(?:mesyuarat|sesi)|saya\s+[A-Z][a-zA-Z]+[\s,]+(?:arkitek|pengurus|ketua|jurutera|pegawai)|turut\s+serta\s+bersama\s+saya)\b",
+        )
+    });
+    static RE_ROLLCALL_PREP: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(?:(?:bagi\s+pihak\s+[^,.\n]+,\s*)?(?:saya|kami|pasukan\s+[a-zA-Z]+)(?:\s+(?:pula|juga))?\s+(?:(?:sudah|telah)\s+)?(?:menyediakan|sediakan|menyusun|menyemak|membawa|bawa|menyiapkan|mengumpulkan|bersedia\s+dengan)\s+(?:laporan|penyata|senarai|statistik|data|pecahan|analisis|katalog|rangka|kemas\s+kini|garis\s+masa|status\s+terkini|status\s+pemindahan|audit|polisi|klausa|beberapa\s+papan\s+cerita)\b|(?:papan\s+pemuka|laporan|prototaip)\s+[^.\n]+?\b(?:sudah|telah)\s+(?:dikemas\s+kini|sedia|siap)\s+untuk\s+(?:semakan|dibentangkan)(?:\s+hari\s+ini)?|saya\s+turut\s+serta\s+hari\s+ini\s+untuk\s+menyemak\b)",
+        )
+    });
+    static RE_CONCRETE_TECH: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)\b(?:\d+(?:[.,]\d+)?\s*(?:%|peratus|kes\s+ujian|ujian\s+regresi|ms|milisaat|mb|gb|tb)\b|testflight\b|aab\b|android\s+\d+\b|ios\b|tanpa\s+(?:ralat|pepijat)\s+kritikal\b|migrasi\s+pangkalan\s+data\b)",
+        )
+    });
 
     let low_u = py_strip(&utt_text.to_lowercase()).to_string();
     if re(&RE_WRAP)?.is_match(&low_u) {
@@ -392,7 +412,25 @@ pub fn classify_transcript_turn(
         return Ok("ACTION_PASSIVE_DL".to_string());
     }
     if re(&RE_OPENING)?.is_match(&low_u) {
-        return Ok("OPENING_INTRO".to_string());
+        // Strip leading greeting phrase(s) and check if substantive discussion remains;
+        // never drop/hide an early technical status report just because it starts with "Selamat pagi".
+        let mut rem = py_strip(&utt_text).to_string();
+        let lead_re = re(&RE_LEAD_GREET)?;
+        for _ in 0..3 {
+            let next = py_strip(&lead_re.replace(&rem, "")).to_string();
+            if next == rem {
+                break;
+            }
+            rem = next;
+        }
+        let rem_words = py_split_ws(&rem).len();
+        let has_concrete_tech = re(&RE_CONCRETE_TECH)?.is_match(&low_u);
+        if rem_words < 5
+            || re(&RE_PURE_WELCOME)?.is_match(&rem)
+            || (re(&RE_ROLLCALL_PREP)?.is_match(&rem) && !has_concrete_tech)
+        {
+            return Ok("OPENING_INTRO".to_string());
+        }
     }
     Ok("SUBSTANTIVE_DISCUSSION".to_string())
 }
@@ -992,5 +1030,36 @@ mod tests {
             )
             .unwrap_or(false)
         );
+    }
+
+    #[test]
+    fn test_greeting_with_technical_report_is_substantive() {
+        let pure_greet = classify_transcript_turn(
+            "Selamat pagi semua, terima kasih kerana menyertai mesyuarat pagi ini.".into(),
+            vec!["Pengerusi".into()],
+        )
+        .unwrap_or_default();
+        assert_eq!(pure_greet, "OPENING_INTRO");
+
+        let tech_report = classify_transcript_turn(
+            "Selamat pagi semua. Bagi modul iOS versi 3.2, ujian regresi sudah mencapai 98% dan tiada pepijat kritikal.".into(),
+            vec!["Nadia".into()],
+        )
+        .unwrap_or_default();
+        assert_eq!(tech_report, "SUBSTANTIVE_DISCUSSION");
+
+        let hai_report = classify_transcript_turn(
+            "Hai semua, status pelayan backend stabil dengan masa tindak balas 120ms.".into(),
+            vec!["Farid".into()],
+        )
+        .unwrap_or_default();
+        assert_eq!(hai_report, "SUBSTANTIVE_DISCUSSION");
+
+        let rollcall_prep = classify_transcript_turn(
+            "Selamat pagi Puan Marina. Saya sudah menyediakan laporan ketersediaan pelayan bagi suku ketiga.".into(),
+            vec!["Kamal".into()],
+        )
+        .unwrap_or_default();
+        assert_eq!(rollcall_prep, "OPENING_INTRO");
     }
 }

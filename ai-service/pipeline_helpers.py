@@ -40,15 +40,20 @@ COMMON_ACTION_STOPWORDS = {
 
 DL_PAT = re.compile(
     r'\b(?:'
-    r'(?:(?:pada|menjelang|selewat-lewatnya|sebelum)\s+)?(?:hari\s+)?'
+    r'(?:(?:pada|menjelang|selewat-lewatnya|sebelum|by)\s+)?(?:hari\s+)?'
     r'(?:isnin|selasa|rabu|khamis|jumaat|jumat|sabtu|ahad|'
-    r'esok(?:\s+(?:pagi|petang))?|lusa(?:\s+(?:pagi|petang))?|'
+    r'esok(?:\s+(?:pagi|tengah\s+hari|petang|malam))?|lusa(?:\s+(?:pagi|tengah\s+hari|petang|malam))?|'
     r'minggu\s+pertama\s+bulan\s+(?:hadapan|depan)|'
-    r'akhir\s+bulan(?:\s+(?:hadapan|depan|ini))?|'
-    r'hujung\s+(?:bulan|minggu)(?:\s+(?:ini|depan|hadapan))?|'
+    r'akhir\s+bulan(?:\s+(?:hadapan|depan|ini|ni))?|'
+    r'hujung\s+(?:bulan|minggu)(?:\s+(?:ini|ni|depan|hadapan))?|'
     r'minggu\s+(?:depan|hadapan)|'
-    r'bulan\s+(?:depan|hadapan))'
-    r'(?:\s+(?:minggu\s+)?(?:depan|hadapan|berikutnya)|(?:\s+(?:pagi|tengah\s+hari|petang|malam))|\s+ini)?'
+    r'bulan\s+(?:depan|hadapan)|'
+    r'(?:\d+|satu|dua|tiga|empat|lima|enam)\s+(?:hari|minggu|bulan)\s+lagi)'
+    r'(?:\s+(?:minggu\s+)?(?:depan|hadapan|berikutnya)|(?:\s+(?:pagi|tengah\s+hari|petang|malam))|\s+(?:ini|ni))?'
+    r'|'
+    r'(?:(?:pada|menjelang|selewat-lewatnya|sebelum|by)\s+)?\d{1,2}\s+(?:januari|februari|mac|april|mei|jun|julai|ogos|september|oktober|november|disember)(?:\s+\d{4})?'
+    r'|'
+    r'(?:(?:sejurus|selepas)\s+[^.,;\n]{3,40}?\s+(?:selesai|siap|tamat))'
     r'|'
     r'(?:(?:pada|menjelang|selewat-lewatnya|sebelum|dalam)\s+(?:minggu\s+ini|bulan\s+ini))'
     r'|'
@@ -133,7 +138,41 @@ def classify_transcript_turn(utt_text: str, explicit_speakers: List[str]) -> str
         r'^(?:selamat\s+(?:pagi|petang|tengah\s+hari|malam)|assalamualaikum|salam\s+sejahtera|hai\s+semua)\b',
         low_u,
     ):
-        return "OPENING_INTRO"
+        lead_greet_re = re.compile(
+            r'^(?:(?:ok(?:ey|ay)?|baik(?:lah)?|alright|so|jadi|bismillah(?:irrahmanirrahim)?|assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|salam\s+sejahtera|selamat\s+(?:pagi|petang|tengah\s+hari|malam)|good\s+(?:morning|afternoon|evening)|hai|hello)'
+            r'(?:\s+(?:semua|guys|team|rakan-rakan|kawan-kawan|ahli\s+mesyuarat|tuan-tuan\s+dan\s+puan-puan|(?:(?:encik|puan|cik|tuan|dr\.?|ir\.?|ts\.?|hj\.?|hjh\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|datuk|dato\'?)\s+)?[A-Z][a-zA-Z]{1,25}(?!\.)))?[\s,.!]+)+',
+            re.IGNORECASE,
+        )
+        pure_welcome_re = re.compile(
+            r'^(?:terima\s+kasih\s+(?:semua|kerana\s+(?:menyertai|hadir|meluangkan|mengaturkan))|apa\s+khabar|selamat\s+datang|mari(?:lah)?\s+kita\s+mulakan\s+(?:mesyuarat|sesi)|tujuan\s+(?:mesyuarat|sesi)\s+(?:hari\s+ini\s+)?adalah|sebagai\s+peringatan[\s,]+tujuan\s+(?:mesyuarat|sesi)|saya\s+[A-Z][a-zA-Z]+[\s,]+(?:arkitek|pengurus|ketua|jurutera|pegawai)|turut\s+serta\s+bersama\s+saya)\b',
+            re.IGNORECASE,
+        )
+        rollcall_prep_re = re.compile(
+            r'^(?:(?:bagi\s+pihak\s+[^,.\n]+,\s*)?(?:saya|kami|pasukan\s+[a-zA-Z]+)(?:\s+(?:pula|juga))?\s+'
+            r'(?:(?:sudah|telah)\s+)?(?:menyediakan|sediakan|menyusun|menyemak|membawa|bawa|menyiapkan|mengumpulkan|bersedia\s+dengan)\s+'
+            r'(?:laporan|penyata|senarai|statistik|data|pecahan|analisis|katalog|rangka|kemas\s+kini|garis\s+masa|status\s+terkini|status\s+pemindahan|audit|polisi|klausa|beberapa\s+papan\s+cerita)\b|'
+            r'(?:papan\s+pemuka|laporan|prototaip)\s+[^.\n]+?\b(?:sudah|telah)\s+(?:dikemas\s+kini|sedia|siap)\s+untuk\s+(?:semakan|dibentangkan)(?:\s+hari\s+ini)?|'
+            r'saya\s+turut\s+serta\s+hari\s+ini\s+untuk\s+menyemak\b)',
+            re.IGNORECASE,
+        )
+        has_concrete_tech_update = bool(re.search(
+            r'\b(?:\d+(?:[.,]\d+)?\s*(?:%|peratus|kes\s+ujian|ujian\s+regresi|ms|milisaat|mb|gb|tb)\b|testflight\b|aab\b|android\s+\d+\b|ios\b|tanpa\s+(?:ralat|pepijat)\s+kritikal\b|migrasi\s+pangkalan\s+data\b)',
+            low_u,
+            re.IGNORECASE,
+        ))
+        rem = utt_text.strip()
+        for _ in range(3):
+            nxt = lead_greet_re.sub('', rem).strip()
+            if nxt == rem:
+                break
+            rem = nxt
+        rem_sents = split_sentences(rem)
+        if (
+            len(rem.split()) < 5
+            or pure_welcome_re.match(rem)
+            or (rollcall_prep_re.match(rem) and not has_concrete_tech_update)
+        ):
+            return "OPENING_INTRO"
     return "SUBSTANTIVE_DISCUSSION"
 
 

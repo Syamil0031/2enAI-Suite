@@ -12,6 +12,7 @@ from doc_text_utils import (
     clean_doc_action_deadline,
     clean_doc_action_task,
     clean_doc_decision_text,
+    clean_doc_subpoint_text,
     dedup_doc_heading,
 )
 
@@ -394,14 +395,8 @@ def build_meeting_pdf(
         
         subpoints = top.get("subpoints") or []
         for sub_idx, sub in enumerate(subpoints, 1):
-            clean_sub = sub.strip()
             num_prefix = f"2.{top_idx}.{sub_idx}"
-            if clean_sub.startswith(num_prefix):
-                clean_sub = clean_sub[len(num_prefix):].strip()
-            clean_sub = clean_speaker_prefix(clean_sub)
-            clean_sub = clean_sub.lstrip('*-• ').strip()
-            if clean_sub:
-                clean_sub = clean_sub[0].upper() + clean_sub[1:]
+            clean_sub = clean_doc_subpoint_text(str(sub), num_prefix)
             story.append(Paragraph(f"<b>{num_prefix}</b> {escape_xml(clean_sub)}", body_point))
         story.append(Spacer(1, 4))
         

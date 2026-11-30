@@ -91,5 +91,7 @@ dedup_doc_heading = _native.dedup_doc_heading
 clean_doc_action_task = _native.clean_doc_action_task
 clean_doc_action_deadline = _native.clean_doc_action_deadline
 clean_doc_decision_text = _native.clean_doc_decision_text
+if hasattr(_native, 'clean_doc_subpoint_text'):
+    clean_doc_subpoint_text = _native.clean_doc_subpoint_text
 
-__all__ = ['dedup_doc_heading', 'clean_doc_action_task', 'clean_doc_action_deadline', 'clean_doc_decision_text']
+__all__ = ['dedup_doc_heading', 'clean_doc_action_task', 'clean_doc_action_deadline', 'clean_doc_subpoint_text', 'clean_doc_decision_text']

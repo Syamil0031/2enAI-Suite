@@ -62,11 +62,20 @@ if ($method === 'GET') {
         $delStmt = $db->prepare("DELETE FROM meetings WHERE id = :id");
         $delStmt->execute([':id' => $meetingId]);
 
-        // Padam fail audio fizikal jika wujud dan merupakan fail sebenar
+        // Padam fail audio fizikal jika wujud dan merupakan fail sebenar dalam uploads/audio/
         if (!empty($meeting['audio_path'])) {
-            $audioFullPath = __DIR__ . '/../' . $meeting['audio_path'];
-            if (is_file($audioFullPath)) {
-                unlink($audioFullPath);
+            $normalizedAudioPath = str_replace('\\', '/', trim((string)$meeting['audio_path']));
+            if (strpos($normalizedAudioPath, '..') === false && strpos($normalizedAudioPath, 'uploads/audio/') === 0) {
+                $baseDir = realpath(__DIR__ . '/../uploads/audio');
+                $audioFullPath = realpath(__DIR__ . '/../' . $normalizedAudioPath);
+                if (
+                    $baseDir !== false
+                    && $audioFullPath !== false
+                    && strpos($audioFullPath, $baseDir . DIRECTORY_SEPARATOR) === 0
+                    && is_file($audioFullPath)
+                ) {
+                    unlink($audioFullPath);
+                }
             }
         }
 

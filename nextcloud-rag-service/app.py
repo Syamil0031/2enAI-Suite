@@ -39,9 +39,10 @@ NEXTCLOUD_PASSWORD = os.getenv("NEXTCLOUD_PASSWORD", "AdminNextcloud123!")
 NEXTCLOUD_TARGET_FOLDER = os.getenv("NEXTCLOUD_TARGET_FOLDER", "/Minit_Mesyuarat")
 NEXTCLOUD_VERIFY_TLS = os.getenv("NEXTCLOUD_VERIFY_TLS", "true").strip().lower() not in ("0", "false", "no")
 
+REPO_ROOT = os.path.dirname(BASE_DIR)
 WATCH_PDF_DIR = os.getenv(
     "WATCH_PDF_DIR",
-    r"c:\UniServerZ\www\AI Minute Meeting pdf\ai-service\generated_pdfs",
+    os.path.join(REPO_ROOT, "ai-service", "generated_pdfs"),
 )
 POLL_INTERVAL_SECONDS = max(3, int(os.getenv("POLL_INTERVAL_SECONDS", "10")))
 

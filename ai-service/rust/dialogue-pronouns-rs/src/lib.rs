@@ -128,6 +128,18 @@ fn convert_to_third_person_minutes(text: String, chair_title: String) -> PyResul
     convert_to_third_person_minutes_inner(text, chair_title).map_err(error)
 }
 
+fn strip_think_tags_inner(raw: String) -> Result<String, String> {
+    let out = port::strip_think_tags(raw)?;
+    Ok(out)
+}
+
+/// `strip_think_tags`.
+#[pyfunction]
+#[pyo3(name = "strip_think_tags", signature = (raw))]
+fn strip_think_tags(raw: String) -> PyResult<String> {
+    strip_think_tags_inner(raw).map_err(error)
+}
+
 fn repair_truncated_json_inner(raw: String) -> Result<serde_json::Value, String> {
     let out = port::repair_truncated_json(raw)?;
     Ok(out)
@@ -150,6 +162,7 @@ fn native_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(clean_spoken_dialogue_for_minutes, m)?)?;
     m.add_function(wrap_pyfunction!(clean_third_person_pronouns, m)?)?;
     m.add_function(wrap_pyfunction!(convert_to_third_person_minutes, m)?)?;
+    m.add_function(wrap_pyfunction!(strip_think_tags, m)?)?;
     m.add_function(wrap_pyfunction!(repair_truncated_json, m)?)?;
     Ok(())
 }

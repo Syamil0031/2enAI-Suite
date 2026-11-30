@@ -12,5 +12,4 @@ crate-type = ["rlib"]
 [dependencies]
 fancy-regex = "0.14"
 regex = "1"
-serde = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }

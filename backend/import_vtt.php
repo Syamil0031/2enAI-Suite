@@ -28,7 +28,7 @@ echo "      Jumlah segmen dikesan: {$totalSegs}\n";
 echo "      Anggaran durasi: {$duration} saat\n";
 echo "      Panjang teks: " . strlen($vttData['transcript']) . " aksara\n\n";
 
-echo "[2/4] Menghantar transkrip ke Ollama (Qwen 2.5) untuk dijana rumusan...\n";
+echo "[2/4] Menghantar transkrip ke Ollama (Qwen 3) untuk dijana rumusan...\n";
 $aiClient = new AIServiceClient();
 
 try {

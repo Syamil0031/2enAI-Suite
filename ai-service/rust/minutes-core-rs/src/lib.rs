@@ -343,6 +343,38 @@ fn is_near_duplicate_text(
     is_near_duplicate_text_inner(candidate, existing_items, threshold).map_err(error)
 }
 
+fn find_ungrounded_quantitative_or_entity_tokens_inner(
+    generated_text: String,
+    transcript: String,
+    explicit_speakers: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let out = port::find_ungrounded_quantitative_or_entity_tokens(
+        generated_text,
+        transcript,
+        explicit_speakers,
+    )?;
+    Ok(out)
+}
+
+/// `find_ungrounded_quantitative_or_entity_tokens`.
+#[pyfunction]
+#[pyo3(
+    name = "find_ungrounded_quantitative_or_entity_tokens",
+    signature = (generated_text, transcript, explicit_speakers)
+)]
+fn find_ungrounded_quantitative_or_entity_tokens(
+    generated_text: String,
+    transcript: String,
+    explicit_speakers: Vec<String>,
+) -> PyResult<Vec<String>> {
+    find_ungrounded_quantitative_or_entity_tokens_inner(
+        generated_text,
+        transcript,
+        explicit_speakers,
+    )
+    .map_err(error)
+}
+
 #[pymodule]
 #[pyo3(name = "_native")]
 fn native_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -367,5 +399,9 @@ fn native_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_invalid_or_bare_action_task, m)?)?;
     m.add_function(wrap_pyfunction!(normalize_passive_or_actor_action_task, m)?)?;
     m.add_function(wrap_pyfunction!(is_near_duplicate_text, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        find_ungrounded_quantitative_or_entity_tokens,
+        m
+    )?)?;
     Ok(())
 }

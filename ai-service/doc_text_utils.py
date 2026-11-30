@@ -27,23 +27,29 @@ def clean_doc_action_task(tindakan: str) -> str:
         flags=re.IGNORECASE,
     ).strip()
     s = re.sub(
-        r'[\s,]+oleh\s+[A-Za-z\s()]+?(?:menjelang|pada|sebelum|hari|dalam|untuk|$).*$',
+        r'^(?:mengongsikan|menyediakan|menghantar|menyiapkan|melaksanakan|menjalankan)\s+((?:menyediakan|menyiapkan|menghantar|menyerahkan|melengkapkan|mengemas\s+kini|memuktamadkan|melaksanakan|menjalankan|menerbitkan|mengedarkan)\b)',
+        lambda m: m.group(1)[0].upper() + m.group(1)[1:],
+        s,
+        flags=re.IGNORECASE,
+    ).strip()
+    s = re.sub(
+        r'[\s,]+(?:oleh\s+[A-Za-z\s()]+?(?=\s+(?:menjelang|pada|sebelum|hari|dalam|untuk)\b|$)|oleh$)',
         '',
         s,
         flags=re.IGNORECASE,
     ).strip()
     s = re.sub(
-        r'[\s,]+(?:dalam\s+mesyuarat\s+[a-z]+|selewat-lewatnya|menjelang|pada|sebelum)\s+(?:hari\s+)?(?:isnin|selasa|rabu|khamis|jumaat|jumat|sabtu|ahad|hari\s+ini|esok).*$',
+        r'[\s,]+(?:dalam\s+mesyuarat\s+[a-z]+|selewat-lewatnya|menjelang|pada|sebelum)\s+(?:hari\s+)?(?:isnin|selasa|rabu|khamis|jumaat|jumat|sabtu|ahad|hari\s+ini|esok)(?:\s+(?:pagi|tengah\s+hari|petang|malam|ini|depan|hadapan))?(?=\s*[.,;!?]|$)',
         '',
         s,
         flags=re.IGNORECASE,
     ).strip()
-    s = re.sub(
-        r'[\s,]+(?:selewat-lewatnya|menjelang|pada|sebelum|untuk|iaitu|bagi)$',
-        '',
-        s,
-        flags=re.IGNORECASE,
-    ).strip()
+    _dangling_tail = re.compile(
+        r'[\s,]+(?:selewat-lewatnya|menjelang|pada|sebelum|untuk|iaitu|bagi|secara|yang|dan|atau|serta|dengan|dalam|di|ke|dari|daripada|oleh|kepada)$',
+        re.IGNORECASE,
+    )
+    while _dangling_tail.search(s):
+        s = _dangling_tail.sub('', s).strip()
     s = s.rstrip('.,; ')
     if s:
         s = s[0].upper() + s[1:]
@@ -51,22 +57,73 @@ def clean_doc_action_task(tindakan: str) -> str:
 
 
 def clean_doc_action_deadline(sasaran: str) -> str:
-    """Standardizes Section 4 deadline typos ('Jumat' -> 'Jumaat', 'saksiran' -> 'Segera / TBD')."""
-    s = re.sub(r'\bjumat\b', 'Jumaat', str(sasaran), flags=re.IGNORECASE)
+    """Standardizes Section 4 deadline typos and prevents full action sentences from overflowing the deadline column."""
+    s = re.sub(r'\bjumat\b', 'Jumaat', str(sasaran or "").strip(), flags=re.IGNORECASE)
     s = re.sub(r'\b(?:hari\s+)?saksiran\b', 'Segera / TBD', s, flags=re.IGNORECASE)
+    if len(s) > 45 or len(s.split()) > 7:
+        return "Tidak dinyatakan"
     return s
+
+
+_DECIMAL_UNIT_RE = re.compile(
+    r'^(?:tan|kg|g|mg|liter|l|ml|meter|m|cm|mm|km|juta|ribu|bilion|peratus|%|tiket|orang|unit|ringgit|rm|jam|minit|hari|minggu|bulan|tahun|kw|kwh|mw|gb|tb|mb)\b',
+    re.IGNORECASE,
+)
+_MULTI_LIST_MARK_RE = re.compile(r'^\s*\d+(?:\.\d+)+[.)]\s+')
+_SINGLE_LIST_MARK_RE = re.compile(r'^\s*\d+[.)]\s+')
+
+
+def _strip_list_numbering(text: str, section_prefix: str = None) -> str:
+    trimmed = text.strip()
+    after_multi = _MULTI_LIST_MARK_RE.sub('', trimmed)
+    if len(after_multi) != len(trimmed):
+        return after_multi.strip()
+    if section_prefix and trimmed.startswith(section_prefix):
+        rest = trimmed[len(section_prefix):]
+        if rest:
+            first_ch = rest[0]
+            if first_ch in '.)':
+                after_punct = rest[1:]
+                if after_punct and after_punct[0].isspace():
+                    return after_punct.strip()
+            elif first_ch.isspace():
+                after_ws = rest.strip()
+                if after_ws.startswith(('-', '–', '—', '•', '*')) or not _DECIMAL_UNIT_RE.match(after_ws):
+                    return after_ws
+    return _SINGLE_LIST_MARK_RE.sub('', trimmed).strip()
+
+
+def _ensure_trailing_period(text: str) -> str:
+    trimmed = text.strip()
+    if not trimmed:
+        return ""
+    if trimmed[-1] in '.?!':
+        return trimmed
+    return f"{trimmed}."
+
+
+def clean_doc_subpoint_text(raw_sub: str, num_prefix: str = "") -> str:
+    """Cleans Section 2 subpoint text for PDF/DOCX rendering with automatic trailing period."""
+    prefix = num_prefix.strip() or None
+    clean_sub = _strip_list_numbering(str(raw_sub), prefix)
+    clean_sub = clean_speaker_prefix(clean_sub)
+    clean_sub = clean_sub.lstrip('*-• ').strip()
+    if clean_sub:
+        clean_sub = clean_sub[0].upper() + clean_sub[1:]
+        clean_sub = _ensure_trailing_period(clean_sub)
+    return clean_sub
 
 
 def clean_doc_decision_text(raw_dec: str, dec_idx: int) -> str:
     """Cleans Section 3 decision text for PDF/DOCX rendering."""
     clean_dec = re.sub(r'''^\{['"][^'"]+['"]\s*:\s*['"]?''', '', raw_dec.strip()).strip().rstrip('\'"} ')
     prefix = f"3.{dec_idx}"
-    if clean_dec.startswith(prefix):
-        clean_dec = clean_dec[len(prefix):].strip()
+    clean_dec = _strip_list_numbering(clean_dec, prefix)
     clean_dec = clean_speaker_prefix(clean_dec)
     clean_dec = clean_dec.lstrip('*-• ').strip()
     if clean_dec:
         clean_dec = clean_dec[0].upper() + clean_dec[1:]
+        clean_dec = _ensure_trailing_period(clean_dec)
     return clean_dec
 # >>> rust-anything: doc-text-utils-rs is on. `rust-anything disable ./rust/doc-text-utils-rs` removes this block.
 def _rust_anything_doc_text_utils_rs():
@@ -84,7 +141,11 @@ def _rust_anything_doc_text_utils_rs():
         return
     finally:
         sys.path.remove(at)
-    globals().update({name: getattr(native, name) for name in ["dedup_doc_heading", "clean_doc_action_task", "clean_doc_action_deadline", "clean_doc_decision_text"]})
+    globals().update({
+        name: getattr(native, name)
+        for name in ["dedup_doc_heading", "clean_doc_action_task", "clean_doc_action_deadline", "clean_doc_subpoint_text", "clean_doc_decision_text"]
+        if hasattr(native, name)
+    })
 
 
 _rust_anything_doc_text_utils_rs()

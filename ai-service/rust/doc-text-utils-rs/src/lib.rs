@@ -95,6 +95,18 @@ fn clean_doc_action_deadline(sasaran: String) -> PyResult<String> {
     clean_doc_action_deadline_inner(sasaran).map_err(error)
 }
 
+fn clean_doc_subpoint_text_inner(raw_sub: String, num_prefix: String) -> Result<String, String> {
+    let out = port::clean_doc_subpoint_text(raw_sub, num_prefix)?;
+    Ok(out)
+}
+
+/// `clean_doc_subpoint_text`.
+#[pyfunction]
+#[pyo3(name = "clean_doc_subpoint_text", signature = (raw_sub, num_prefix))]
+fn clean_doc_subpoint_text(raw_sub: String, num_prefix: String) -> PyResult<String> {
+    clean_doc_subpoint_text_inner(raw_sub, num_prefix).map_err(error)
+}
+
 fn clean_doc_decision_text_inner(raw_dec: String, dec_idx: i64) -> Result<String, String> {
     let out = port::clean_doc_decision_text(raw_dec, dec_idx)?;
     Ok(out)
@@ -113,6 +125,7 @@ fn native_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dedup_doc_heading, m)?)?;
     m.add_function(wrap_pyfunction!(clean_doc_action_task, m)?)?;
     m.add_function(wrap_pyfunction!(clean_doc_action_deadline, m)?)?;
+    m.add_function(wrap_pyfunction!(clean_doc_subpoint_text, m)?)?;
     m.add_function(wrap_pyfunction!(clean_doc_decision_text, m)?)?;
     Ok(())
 }

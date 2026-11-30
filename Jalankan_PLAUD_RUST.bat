@@ -55,9 +55,17 @@ echo       [OK] Folder storan dokumen sedia.
 "%PHP_BIN%" "%PROJECT_DIR%backend\setup_db.php" >nul 2>&1
 echo       [OK] Pangkalan data 'plaud_db' sedia.
 
-:: 3. Semak & Lancarkan Ollama (Qwen 2.5)
+:: 3. Semak & Lancarkan Ollama (Qwen 3)
 echo.
-echo [3/7] Memeriksa servis Ollama [LLM Qwen 2.5]...
+echo [3/7] Memeriksa servis Ollama [LLM Qwen 3]...
+if not defined CUDA_VISIBLE_DEVICES set "CUDA_VISIBLE_DEVICES=0"
+set "OLLAMA_CONTEXT_LENGTH=4096"
+set "OLLAMA_NUM_CTX=4096"
+if not defined OLLAMA_NUM_PARALLEL set "OLLAMA_NUM_PARALLEL=2"
+if not defined OLLAMA_TIMEOUT_SECONDS set "OLLAMA_TIMEOUT_SECONDS=900"
+if not defined OLLAMA_FLASH_ATTENTION set "OLLAMA_FLASH_ATTENTION=1"
+if not defined OLLAMA_KV_CACHE_TYPE set "OLLAMA_KV_CACHE_TYPE=q4_0"
+if not defined OLLAMA_MAX_LOADED_MODELS set "OLLAMA_MAX_LOADED_MODELS=2"
 curl.exe -s -m 2 http://localhost:11434 >nul 2>&1
 if "%ERRORLEVEL%"=="0" (
     echo       [OK] Ollama aktif pada port 11434.
@@ -71,10 +79,9 @@ if errorlevel 1 (
     goto OLLAMA_DONE
 )
 
-set "CUDA_VISIBLE_DEVICES=0"
 start "" /b ollama serve >nul 2>&1
 ping 127.0.0.1 -n 3 >nul 2>&1
-echo       [OK] Servis Ollama dimulakan [NVIDIA GPU aktif].
+echo       [OK] Servis Ollama dimulakan [NVIDIA GPU 4GB-Safe: OLLAMA_NUM_CTX=4096, KV=q4_0, FlashAttn=1].
 
 :OLLAMA_DONE
 
@@ -265,6 +272,101 @@ goto WAIT_FOR_RAG
 
 :RAG_DONE
 
+:: 8. Semak & Lancarkan ASR Stack (PostgreSQL, MinIO, Temporal, asr-api :8081, asr-tools :8082)
+echo.
+echo [8/8] Memeriksa ASR Stack [Postgres, MinIO, Temporal, asr-api :8081, asr-tools :8082]...
+
+:: 8a. PostgreSQL & MinIO (Docker Compose)
+if not exist "%PROJECT_DIR%services\docker-compose.yml" goto ASR_DOCKER_DONE
+docker ps --filter "name=asr-postgres" --filter "status=running" --format "{{.Names}}" 2>nul | find /I "asr-postgres" >nul
+if not errorlevel 1 (
+    echo       [OK] Kontena ASR [asr-postgres ^& asr-minio] sedang berjalan.
+    goto ASR_DOCKER_DONE
+)
+echo       Memulakan kontena ASR [asr-postgres ^& asr-minio]...
+docker compose -f "%PROJECT_DIR%services\docker-compose.yml" up -d >nul 2>&1
+echo       [OK] Kontena ASR dimulakan.
+:ASR_DOCKER_DONE
+
+:: 8b. Temporal Dev Server (Port 7233)
+netstat -ano | findstr ":7233 " | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 (
+    echo       [OK] Temporal dev server sedang berjalan pada port 7233.
+    goto TEMPORAL_DONE
+)
+where temporal >nul 2>&1
+if errorlevel 1 (
+    echo       [PERINGATAN] 'temporal' CLI tidak ditemui dalam PATH.
+    goto TEMPORAL_DONE
+)
+echo       Memulakan Temporal dev server di tetingkap latar belakang...
+start "PLAUD NOTE - Temporal Server" /min cmd /k "temporal server start-dev"
+ping 127.0.0.1 -n 3 >nul 2>&1
+echo       [OK] Temporal dev server dimulakan [UI: http://localhost:8233].
+:TEMPORAL_DONE
+
+:: 8c. ASR API (Port 8081)
+curl.exe -s -m 2 http://127.0.0.1:8081/actuator/health 2>nul | find /I "UP" >nul
+if not errorlevel 1 (
+    echo       [OK] asr-api sedang berjalan pada port 8081.
+    goto ASR_API_READY
+)
+if not exist "%PROJECT_DIR%services\start_asr_api.ps1" (
+    echo       [PERINGATAN] Fail services\start_asr_api.ps1 tidak ditemui.
+    goto ASR_API_READY
+)
+echo       Memulakan asr-api [Port 8081] di tetingkap latar belakang...
+start "PLAUD NOTE - ASR API [8081]" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_DIR%services\start_asr_api.ps1"
+echo       Menunggu asr-api bersedia [maksimum 25 saat]...
+set "ASR_API_RETRY=0"
+:WAIT_FOR_ASR_API
+ping 127.0.0.1 -n 3 >nul 2>&1
+curl.exe -s -m 2 http://127.0.0.1:8081/actuator/health 2>nul | find /I "UP" >nul
+if not errorlevel 1 (
+    echo       [OK] asr-api sedia digunakan pada port 8081.
+    goto ASR_API_READY
+)
+set /a "ASR_API_RETRY+=1"
+if %ASR_API_RETRY% LSS 12 goto WAIT_FOR_ASR_API
+echo       [PERINGATAN] asr-api masih sedang dimulakan di latar belakang.
+:ASR_API_READY
+
+:: 8d. ASR Tools Worker (Port 8082) - Bersihkan fail .asr-lock basi jika worker belum berjalan
+netstat -ano | findstr ":8082 " | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 (
+    echo       [OK] asr-tools worker sedang berjalan pada port 8082.
+    goto ASR_WORKER_READY
+)
+if exist "%PROJECT_DIR%services\asr-tools\work\.asr-lock" (
+    echo       [INFO] Membersihkan fail kunci basi services\asr-tools\work\.asr-lock...
+    del /f /q "%PROJECT_DIR%services\asr-tools\work\.asr-lock" >nul 2>&1
+)
+if exist "%PROJECT_DIR%services\asr-tools\work\.asr-wait-queue" (
+    echo       [INFO] Membersihkan fail giliran basi services\asr-tools\work\.asr-wait-queue...
+    del /f /q "%PROJECT_DIR%services\asr-tools\work\.asr-wait-queue" >nul 2>&1
+)
+if not exist "%PROJECT_DIR%services\asr-tools\install\start_worker.ps1" (
+    echo       [PERINGATAN] Fail services\asr-tools\install\start_worker.ps1 tidak ditemui.
+    goto ASR_WORKER_READY
+)
+echo       Memulakan asr-tools worker [Port 8082] di tetingkap latar belakang...
+start "PLAUD NOTE - ASR Tools Worker [8082]" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Set-Location -LiteralPath '%PROJECT_DIR%services\asr-tools'; .\install\start_worker.ps1"
+echo       Menunggu asr-tools worker bersedia [maksimum 35 saat]...
+set "ASR_WORKER_RETRY=0"
+:WAIT_FOR_ASR_WORKER
+ping 127.0.0.1 -n 3 >nul 2>&1
+netstat -ano | findstr ":8082 " | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 (
+    echo       [OK] asr-tools worker sedia digunakan pada port 8082.
+    goto ASR_WORKER_READY
+)
+set /a "ASR_WORKER_RETRY+=1"
+if %ASR_WORKER_RETRY% LSS 15 goto WAIT_FOR_ASR_WORKER
+echo       [PERINGATAN] asr-tools worker masih sedang memuatkan model GPU di latar belakang.
+:ASR_WORKER_READY
+
+:ASR_DONE
+
 :: Buka LibreChat Dalam Pelayar Web Secara Automatik
 echo.
 echo ================================================================
@@ -276,10 +378,12 @@ echo.
 echo ================================================================
 echo       SEMUA SERVIS PLAUD AI [VERSI RUST] AKTIF
 echo ================================================================
-echo   [OK] Enjin AI         : RUST (6 PyO3 Crates, RUST_ANYTHING_MODE=new)
+echo   [OK] Enjin AI         : RUST ^(6 PyO3 Crates, RUST_ANYTHING_MODE=new^)
 echo   [OK] UniServer Apache : http://localhost
-echo   [OK] Ollama Qwen 2.5  : http://localhost:11434
+echo   [OK] Ollama Qwen 3    : http://localhost:11434
 echo   [OK] AI Microservice  : http://localhost:8000/health
+echo   [OK] ASR API          : http://127.0.0.1:8081/actuator/health
+echo   [OK] ASR Tools Worker : Port 8082 ^(Temporal UI: http://localhost:8233^)
 echo   [OK] LibreChat Web    : http://localhost:3080 [DIBUKA]
 echo   [OK] Nextcloud Local  : http://localhost:8088
 echo   [OK] Nextcloud RAG API: http://localhost:8001

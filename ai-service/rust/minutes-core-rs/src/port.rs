@@ -315,6 +315,13 @@ pub fn clean_common_bm_typos(mut text: String) -> Result<String, String> {
             (r"(?i)\bpemintaan\b", None, "permintaan"),
             (r"(?i)\bpembungkasan\b", None, "pembungkusan"),
             (r"(?i)\bmenguatkuasak\b", None, "menguatkuasakan"),
+            (r"(?i)\bmengmuktamadkan\b", None, "memuktamadkan"),
+            (r"(?i)\bmemulai\b", None, "memulakan"),
+            (r"(?i)\buntuk\s+menyebabkan\b", None, "supaya"),
+            (r"(?i)^pengemas\s+kini\b", None, "pengemaskinian"),
+            (r"(?i)\bdilaksana\b", None, "dilaksanakan"),
+            (r"(?i)\bdikirimkan\b", None, "dihantarkan"),
+            (r"(?i)\bdikirim\b", None, "dihantar"),
         ];
         let mut out = Vec::with_capacity(specs.len());
         for &(pat, literal, cp) in specs {
@@ -324,6 +331,11 @@ pub fn clean_common_bm_typos(mut text: String) -> Result<String, String> {
     });
     static RE_ACRONYM: ReSlot =
         LazyLock::new(|| Regex::new(r"\b([A-Z]{2,6})[\s\x1c-\x1f]*\([A-Za-z\s\x1c-\x1f]{3,35}\)"));
+    static RE_DOUBLE_VERB: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)\bmengongsikan\s+((?:menyediakan|menyiapkan|menghantar|menyerahkan|melengkapkan|mengemas\s+kini|memuktamadkan|melaksanakan|menjalankan|menerbitkan|mengedarkan)\b)",
+        )
+    });
 
     let rules = RULES.as_ref().map_err(|e| format!("RuntimeError: {e}"))?;
     for (pat, literal, cp) in rules {
@@ -339,6 +351,13 @@ pub fn clean_common_bm_typos(mut text: String) -> Result<String, String> {
                 .into_owned();
         }
     }
+    text = re(&RE_DOUBLE_VERB)?
+        .replace_all(&text, |caps: &Captures<'_>| {
+            let matched = caps.get(0).map(|m| m.as_str()).unwrap_or_default();
+            let second = caps.get(1).map(|m| m.as_str()).unwrap_or_default();
+            case_preserve(matched, second)
+        })
+        .into_owned();
     let acr = re(&RE_ACRONYM)?;
     text = acr.replace_all(&text, "$1").into_owned();
     Ok(text)
@@ -1344,6 +1363,11 @@ pub fn normalize_passive_or_actor_action_task(task: String) -> Result<String, St
             r"(?i)^(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?[A-Za-z]+(?:\s+[A-Za-z]+){0,3}(?:\s*\([^)]*\))?\s+(?:pula\s+|juga\s+)?akan\s+(?!di[a-z]{3,}\b|siap\b|selesai\b)",
         )
     });
+    static RE_LEAD_DBL_VERB: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(?:mengongsikan|menyediakan|menghantar|menyiapkan|melaksanakan|menjalankan)\s+((?:menyediakan|menyiapkan|menghantar|menyerahkan|melengkapkan|mengemas\s+kini|memuktamadkan|melaksanakan|menjalankan|menerbitkan|mengedarkan)\b)",
+        )
+    });
 
     let s = py_strip(&re(&RE_ACK)?.replace(py_strip(&task), "")).to_string();
 
@@ -1385,7 +1409,13 @@ pub fn normalize_passive_or_actor_action_task(task: String) -> Result<String, St
     }
 
     let replaced = fre(&RE_ACTOR)?.replace(&s, "");
-    Ok(py_strip(&replaced).to_string())
+    let trimmed = py_strip(&replaced).to_string();
+    let deduped = re(&RE_LEAD_DBL_VERB)?
+        .replace(&trimmed, |caps: &Captures<'_>| {
+            capitalize_first(caps.get(1).map(|m| m.as_str()).unwrap_or_default())
+        })
+        .into_owned();
+    Ok(py_strip(&deduped).to_string())
 }
 
 /// Port of `is_near_duplicate_text` (`minutes_core.py:770`).
@@ -1501,6 +1531,157 @@ pub fn is_near_duplicate_text(
     Ok(false)
 }
 
+/// Port of `find_ungrounded_quantitative_or_entity_tokens` (`minutes_core.py:831`).
+pub fn find_ungrounded_quantitative_or_entity_tokens(
+    generated_text: String,
+    transcript: String,
+    explicit_speakers: Vec<String>,
+) -> Result<Vec<String>, String> {
+    if generated_text.is_empty() || transcript.is_empty() {
+        return Ok(Vec::new());
+    }
+    static MALAY_NUM_WORDS: &[(&str, &str)] = &[
+        ("satu", "1"),
+        ("dua", "2"),
+        ("tiga", "3"),
+        ("empat", "4"),
+        ("lima", "5"),
+        ("enam", "6"),
+        ("tujuh", "7"),
+        ("lapan", "8"),
+        ("sembilan", "9"),
+        ("sepuluh", "10"),
+        ("sebelas", "11"),
+        ("dua belas", "12"),
+        ("tiga belas", "13"),
+        ("empat belas", "14"),
+        ("lima belas", "15"),
+        ("enam belas", "16"),
+        ("tujuh belas", "17"),
+        ("lapan belas", "18"),
+        ("sembilan belas", "19"),
+        ("dua puluh", "20"),
+        ("tiga puluh", "30"),
+        ("empat puluh", "40"),
+        ("empat puluh lima", "45"),
+        ("lima puluh", "50"),
+        ("enam puluh", "60"),
+        ("tujuh puluh", "70"),
+        ("lapan puluh", "80"),
+        ("sembilan puluh", "90"),
+        ("seratus", "100"),
+    ];
+    static RE_TR_DIGITS: ReSlot = LazyLock::new(|| Regex::new(r"\b\d+(?:[.,]\d+)?\b"));
+    static RE_RM: ReSlot = LazyLock::new(|| {
+        Regex::new(r"(?i)\brm\s*(\d+(?:[.,]\d+)?(?:\s*(?:juta|ribu|bilion))?)\b")
+    });
+    static RE_PCT: ReSlot =
+        LazyLock::new(|| Regex::new(r"(?i)\b(\d+(?:[.,]\d+)?)\s*(?:%|peratus)\b"));
+    static RE_STANDALONE_NUM: FancySlot = LazyLock::new(|| {
+        make_fre(r"(?<![.\d])\b(\d{2,}(?:[.,]\d+)?|\d+[.,]\d+)\b(?![.\d])")
+    });
+    static RE_ZERO_PAD: ReSlot = LazyLock::new(|| Regex::new(r"^0\d$"));
+    static RE_PAREN: ReSlot = LazyLock::new(|| Regex::new(r"\([^\n]*?\)"));
+    static RE_ACTOR_OLEH: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)\boleh\s+((?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+[A-Z][a-zA-Z]+|pihak\s+pembekal\b|unit\s+[a-zA-Z]+(?:\s+[a-zA-Z]+)?)",
+        )
+    });
+    static HONORIFICS: &[&str] = &[
+        "encik", "puan", "cik", "tuan", "dr", "prof", "datuk", "dato", "tan", "sri",
+    ];
+
+    let mut warnings = Vec::new();
+    let tr_low = transcript.to_lowercase();
+    let digit_re = re(&RE_TR_DIGITS)?;
+    let mut tr_digits: HashSet<String> = digit_re
+        .find_iter(&tr_low)
+        .map(|m| m.as_str().replace(',', ""))
+        .collect();
+
+    for &(word_phrase, digit_eq) in MALAY_NUM_WORDS {
+        if tr_low.contains(word_phrase) {
+            tr_digits.insert(digit_eq.to_string());
+        }
+    }
+
+    // 1. Check currencies (RM...)
+    for caps in re(&RE_RM)?.captures_iter(&generated_text) {
+        let full_rm = collapse_ws(caps.get(0).map(|m| m.as_str()).unwrap_or(""));
+        let g1 = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+        if let Some(num_m) = digit_re.find(g1) {
+            let num_part = num_m.as_str().replace(',', "");
+            if !tr_digits.contains(&num_part) && !tr_low.contains(&full_rm.to_lowercase()) {
+                warnings.push(format!("ungrounded_currency:{full_rm}"));
+            }
+        }
+    }
+
+    // 2. Check percentages
+    for caps in re(&RE_PCT)?.captures_iter(&generated_text) {
+        let full_pct = py_strip(caps.get(0).map(|m| m.as_str()).unwrap_or(""));
+        let num_p = caps
+            .get(1)
+            .map(|m| m.as_str().replace(',', ""))
+            .unwrap_or_default();
+        if !num_p.is_empty() && !tr_digits.contains(&num_p) {
+            warnings.push(format!("ungrounded_percentage:{full_pct}"));
+        }
+    }
+
+    // 3. Check standalone numbers (>= 2 digits or decimals)
+    let zero_pad_re = re(&RE_ZERO_PAD)?;
+    for cap_res in fre(&RE_STANDALONE_NUM)?.captures_iter(&generated_text) {
+        let caps = cap_res.map_err(|e| format!("RuntimeError: {e}"))?;
+        let raw_n = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+        if raw_n.is_empty() || zero_pad_re.is_match(raw_n) {
+            continue;
+        }
+        let clean_n = raw_n.replace(',', "");
+        if !tr_digits.contains(&clean_n) && !tr_low.contains(raw_n) {
+            warnings.push(format!("ungrounded_number:{raw_n}"));
+        }
+    }
+
+    // 4. Check explicit speaker / actor attributions ("oleh <Actor>")
+    let paren_re = re(&RE_PAREN)?;
+    let mut known_spk_tokens = HashSet::new();
+    for sp in &explicit_speakers {
+        let clean_s = py_strip(&paren_re.replace_all(sp, "")).to_lowercase();
+        for tok in py_split_ws(&clean_s) {
+            let clean_t = tok.trim_end_matches('.');
+            if clean_t.chars().count() > 2 && !HONORIFICS.contains(&clean_t) {
+                known_spk_tokens.insert(clean_t.to_string());
+            }
+        }
+    }
+
+    for caps in re(&RE_ACTOR_OLEH)?.captures_iter(&generated_text) {
+        let actor = py_strip(caps.get(1).map(|m| m.as_str()).unwrap_or("")).to_string();
+        let actor_low = actor.to_lowercase();
+        if actor_low.starts_with("pihak pembekal") || actor_low.starts_with("unit ") {
+            if !tr_low.contains(&actor_low) {
+                warnings.push(format!("ungrounded_actor:{actor}"));
+            }
+        } else {
+            let toks: Vec<String> = py_split_ws(&actor_low)
+                .into_iter()
+                .map(|t| t.trim_end_matches('.').to_string())
+                .filter(|t| t.chars().count() > 2 && !HONORIFICS.contains(&t.as_str()))
+                .collect();
+            if !toks.is_empty()
+                && !toks
+                    .iter()
+                    .any(|t| tr_low.contains(t.as_str()) || known_spk_tokens.contains(t))
+            {
+                warnings.push(format!("ungrounded_speaker:{actor}"));
+            }
+        }
+    }
+
+    Ok(warnings)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1544,5 +1725,49 @@ mod tests {
             )
             .unwrap_or(false)
         );
+        assert_eq!(
+            clean_common_bm_typos(
+                "Pengemas kini maklumat privasi telah dilaksana semalam.".to_string()
+            )
+            .unwrap_or_default(),
+            "Pengemaskinian maklumat privasi telah dilaksanakan semalam."
+        );
+        assert_eq!(
+            clean_common_bm_typos(
+                "Mengongsikan menyediakan pelan dan mengmuktamadkan jadual.".to_string()
+            )
+            .unwrap_or_default(),
+            "Menyediakan pelan dan memuktamadkan jadual."
+        );
+    }
+
+    #[test]
+    fn test_grounding_safeguard_detects_ungrounded_numbers_and_actors() {
+        let transcript = "Dr. Hakimah: Bil elektrik menurun 14 peratus dan 1.2 tan sisa elektronik dihantar dengan kos RM15,000.";
+        let speakers = vec!["Dr. Hakimah".to_string(), "Faizal".to_string()];
+
+        // Grounded output -> 0 warnings
+        let grounded = "Bil elektrik menurun 14 peratus dan 1.2 tan sisa elektronik dihantar dengan kos RM15,000 oleh Faizal.";
+        let w_ok = find_ungrounded_quantitative_or_entity_tokens(
+            grounded.to_string(),
+            transcript.to_string(),
+            speakers.clone(),
+        )
+        .unwrap_or_default();
+        assert!(w_ok.is_empty(), "Expected no warnings, got: {w_ok:?}");
+
+        // Hallucinated currency, percentage, number, and actor -> warnings emitted
+        let hallucinated = "Penilaian dilaksanakan oleh pihak pembekal dan unit pengurusan kenderaan dengan kos RM99,000 (75 peratus, 450 unit) oleh Encik Halim.";
+        let w_bad = find_ungrounded_quantitative_or_entity_tokens(
+            hallucinated.to_string(),
+            transcript.to_string(),
+            speakers,
+        )
+        .unwrap_or_default();
+        assert!(w_bad.iter().any(|w| w.starts_with("ungrounded_currency:RM99,000")));
+        assert!(w_bad.iter().any(|w| w.starts_with("ungrounded_percentage:75 peratus")));
+        assert!(w_bad.iter().any(|w| w.starts_with("ungrounded_number:450")));
+        assert!(w_bad.iter().any(|w| w.starts_with("ungrounded_actor:pihak pembekal")));
+        assert!(w_bad.iter().any(|w| w.starts_with("ungrounded_speaker:Encik Halim")));
     }
 }

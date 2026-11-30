@@ -160,12 +160,12 @@ pub fn derive_title_from_transcript(transcript: String) -> Result<String, String
         LazyLock::new(|| Regex::new(r"<[\s\x1c-\x1f]*v[\s\x1c-\x1f]+[^>]+>"));
     static RE_M1: FancySlot = LazyLock::new(|| {
         make_fre(
-            r"(?i)\b(?:ke|menyertai|menghadiri|adakan|mengadakan|memulakan|membuka|dalam|untuk|bagi)\s+((?:mesyuarat|sesi|bengkel)\s+[a-zA-Z0-9\s/&-]+?)(?=\s+(?:syarikat|kita|kami|untuk\s+(?:me|ber|di|ke|pe)|pada\s+(?:hari|pagi|petang|bulan|tahun|suku)|yang|membincangkan|berkenaan|hari\s+ini|pagi\s+ini|petang\s+ini)|[.,;?!]|$)",
+            r"(?i)\b(?:ke|menyertai|menghadiri|adakan|mengadakan|memulakan|membuka|dalam|untuk|bagi)\s+((?:mesyuarat|sesi|bengkel)\s+(?:[a-zA-Z0-9\s/&-]|(?<=\d)\.(?=\d))+?)(?=\s+(?:syarikat|kita|kami|untuk\s+(?:me|ber|di|ke|pe)|pada\s+(?:hari|pagi|petang|bulan|tahun|suku)|yang|membincangkan|berkenaan|hari\s+ini|pagi\s+ini|petang\s+ini)|\.(?!\d)|[,;?!]|$)",
         )
     });
-    static RE_M2: ReSlot = LazyLock::new(|| {
-        Regex::new(
-            r"(?i)\b(?:tujuan|agenda|objektif)\s+(?:mesyuarat|sesi)\s+(?:hari\s+ini\s+)?adalah\s+(?:untuk\s+)?(?:menyemak|membincangkan|membincang|menilai|membentangkan|menyelaraskan|merancang|meneliti|mengkaji|memantau)\s+([^.!?\n]+)",
+    static RE_M2: FancySlot = LazyLock::new(|| {
+        make_fre(
+            r"(?i)\b(?:tujuan|agenda|objektif)\s+(?:mesyuarat|sesi)\s+(?:hari\s+ini\s+)?adalah\s+(?:untuk\s+)?(?:menyemak|membincangkan|membincang|menilai|membentangkan|menyelaraskan|merancang|meneliti|mengkaji|memantau)\s+((?:[^.!?\n]|\.(?=\d))+)",
         )
     });
     static RE_M2_DROP_ORG: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\b(?:kita|syarikat|kami)\b"));
@@ -175,7 +175,7 @@ pub fn derive_title_from_transcript(transcript: String) -> Result<String, String
         LazyLock::new(|| Regex::new(r"(?i)^(?:mesyuarat|sesi|bengkel|semakan)\b"));
     static RE_M3: FancySlot = LazyLock::new(|| {
         make_fre(
-            r"(?i)\b((?:mesyuarat|sesi|bengkel)\s+[a-zA-Z0-9\s/&-]{6,80}?)(?=\s+(?:syarikat|kita|kami|hari\s+ini|pagi\s+ini|petang\s+ini|adalah|untuk\s+(?:me|ber|di|ke|pe)|yang)|[.,;?!]|$)",
+            r"(?i)\b((?:mesyuarat|sesi|bengkel)\s+(?:[a-zA-Z0-9\s/&-]|(?<=\d)\.(?=\d)){6,150}?)(?=\s+(?:syarikat|kita|kami|hari\s+ini|pagi\s+ini|petang\s+ini|adalah|untuk\s+(?:me|ber|di|ke|pe)|yang)|\.(?!\d)|[,;?!]|$)",
         )
     });
 
@@ -224,10 +224,11 @@ pub fn derive_title_from_transcript(transcript: String) -> Result<String, String
             .trim_end_matches([' ', ',', '.', ';', ':', '-'])
             .to_string();
         let words = py_split_ws(&t);
-        if words.len() > 12 {
-            let mut cut = 12usize;
-            if DANGLING_HEADING_PREPS.contains(&words[cut - 1].to_lowercase().as_str())
-                && words.len() <= 14
+        if words.len() > 16 {
+            let mut cut = 16usize;
+            if (DANGLING_HEADING_PREPS.contains(&words[cut - 1].to_lowercase().as_str())
+                || DANGLING_HEADING_PREPS.contains(&words[cut].to_lowercase().as_str()))
+                && words.len() <= 18
             {
                 cut = words.len();
             }
@@ -238,7 +239,10 @@ pub fn derive_title_from_transcript(transcript: String) -> Result<String, String
         }
     }
 
-    if let Some(m2) = re(&RE_M2)?.captures(&opening_text) {
+    if let Some(m2) = fre(&RE_M2)?
+        .captures(&opening_text)
+        .map_err(|e| format!("RuntimeError: {e}"))?
+    {
         let raw = m2.get(1).map(|m| m.as_str()).unwrap_or("");
         let mut core_t = collapse_ws(raw)
             .trim_end_matches([' ', ',', '.', ';', ':', '-'])
@@ -247,10 +251,11 @@ pub fn derive_title_from_transcript(transcript: String) -> Result<String, String
         core_t = collapse_ws(&core_t);
         core_t = py_strip(&re(&RE_M2_DROP_LEAD)?.replace(&core_t, "")).to_string();
         let words = py_split_ws(&core_t);
-        if words.len() > 10 {
-            let mut cut = 10usize;
-            if DANGLING_HEADING_PREPS.contains(&words[cut - 1].to_lowercase().as_str())
-                && words.len() <= 12
+        if words.len() > 14 {
+            let mut cut = 14usize;
+            if (DANGLING_HEADING_PREPS.contains(&words[cut - 1].to_lowercase().as_str())
+                || DANGLING_HEADING_PREPS.contains(&words[cut].to_lowercase().as_str()))
+                && words.len() <= 16
             {
                 cut = words.len();
             }
@@ -294,7 +299,7 @@ pub fn clean_spoken_dialogue_for_minutes(text: String) -> Result<String, String>
     }
     static RE_ACK1: ReSlot = LazyLock::new(|| {
         Regex::new(
-            r"(?i)^(?:(?:cadangan\s+yang\s+(?:(?:sangat|amat)\s+)?(?:bernas|bagus|baik|menarik|tepat)|nota\s+diambil|(?:sangat|amat)\s+(?:baik|bagus|membantu|jelas|menarik|tepat)|(?:saya\s+(?:amat\s+|sangat\s+)?)?setuju|difahami|baik(?:lah)?|faham|betul|cemerlang|bagus|cantik|cun|noted|alright|terima\s+kasih)(?:\s+(?:tuan|puan|encik|cik|dr\.?|prof\.?|semua)(?:\s+[A-Z][a-zA-Z]+)?|\s+semua)?[\s.,!]+)+",
+            r"(?i)^(?:(?:cadangan\s+yang\s+(?:(?:sangat|amat)\s+)?(?:bernas|bagus|baik|menarik|tepat)|nota\s+diambil|(?:sangat|amat)\s+(?:baik|bagus|membantu|jelas|menarik|tepat)|(?:saya\s+(?:amat\s+|sangat\s+)?)?setuju|selamat\s+(?:pagi|petang|tengah\s+hari|malam)|assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|salam\s+sejahtera|good\s+(?:morning|afternoon|evening)|hai|hello|difahami|baik(?:lah)?|faham|betul|cemerlang|bagus|cantik|cun|noted|alright|terima\s+kasih)(?:\s+(?:tuan|puan|encik|cik|dr\.?|prof\.?|semua|guys|team)(?:\s+[A-Z][a-zA-Z]+)?|\s+semua|\s+[A-Z][a-zA-Z]{2,20})?[\s.,!]+)+",
         )
     });
     static RE_ACK2: ReSlot = LazyLock::new(|| {
@@ -392,6 +397,16 @@ pub fn clean_third_person_pronouns(text: String) -> Result<String, String> {
     static RE_NEED: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\bkita\s+perlu\s+"));
     static RE_MUST: ReSlot =
         LazyLock::new(|| Regex::new(r"(?i)\bkita\s+(?:mesti|wajib|hendaklah)\s+mempunyai\b"));
+    static RE_BOLEH_BANTU: ReSlot = LazyLock::new(|| {
+        Regex::new(r"(?i)^(?:saya|kami|kita)\s+boleh\s+bantu\s+((?:me|ber|di|ter|pe|ke)[a-z]{3,})\b")
+    });
+    static RE_BARE_BANTU: ReSlot =
+        LazyLock::new(|| Regex::new(r"(?i)^bantu\s+((?:me|ber|di|ter|pe|ke)[a-z]{3,})\b"));
+    static RE_HEADLESS_AUX: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(sedang|telah|akan)\s+((?:me(?:m|n|ng|ny|l|r)?|ber)[a-z]{3,}|kemas\s+kini)\b",
+        )
+    });
     static RE_PREP: ReSlot = LazyLock::new(|| {
         Regex::new(
             r"(?i)^(?:saya|kami|kita)\s+boleh\s+(?:menulis|menyediakan|sediakan|membina|membangunkan)\s+",
@@ -481,6 +496,18 @@ pub fn clean_third_person_pronouns(text: String) -> Result<String, String> {
     s = re(&RE_MUST)?
         .replace_all(&s, "pihak syarikat mesti mempunyai")
         .into_owned();
+    s = re(&RE_BOLEH_BANTU)?
+        .replace_all(&s, |caps: &Captures<'_>| {
+            let v = caps.get(1).map(|m| m.as_str()).unwrap_or("").to_lowercase();
+            format!("Pasukan menawarkan untuk membantu {v}")
+        })
+        .into_owned();
+    s = re(&RE_BARE_BANTU)?
+        .replace_all(&s, |caps: &Captures<'_>| {
+            let v = caps.get(1).map(|m| m.as_str()).unwrap_or("").to_lowercase();
+            format!("Pasukan menawarkan untuk membantu {v}")
+        })
+        .into_owned();
     s = re(&RE_PREP)?.replace_all(&s, "Penyediaan ").into_owned();
     s = re(&RE_RECV)?
         .replace_all(&s, "Penerimaan $1 mendapati ")
@@ -505,6 +532,13 @@ pub fn clean_third_person_pronouns(text: String) -> Result<String, String> {
     s = re(&RE_PIHAK_KAMI)?.replace_all(&s, "pasukan").into_owned();
     s = re(&RE_SAYA_KAMI)?.replace_all(&s, "pasukan").into_owned();
     s = re(&RE_PIHAKNYA)?.replace_all(&s, "Pasukan").into_owned();
+    s = re(&RE_HEADLESS_AUX)?
+        .replace(&s, |caps: &Captures<'_>| {
+            let aux = caps.get(1).map(|m| m.as_str()).unwrap_or("").to_lowercase();
+            let verb = caps.get(2).map(|m| m.as_str()).unwrap_or("").to_lowercase();
+            format!("Pasukan {aux} {verb}")
+        })
+        .into_owned();
     s = collapse_ws(&s);
     if !s.is_empty() && (started_upper || opener_stripped) {
         s = capitalize_first(&s);
@@ -608,6 +642,20 @@ fn parse_json_object(s: &str) -> Option<Value> {
     if val.is_object() { Some(val) } else { None }
 }
 
+/// Strips Qwen 3 `<think>...</think>` reasoning blocks (including unclosed trailing `<think>` blocks
+/// caused by token truncation) and trims leading/trailing whitespace.
+pub fn strip_think_tags(raw: String) -> Result<String, String> {
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    static RE_THINK_BLOCK: ReSlot = LazyLock::new(|| Regex::new(r"(?is)<think>.*?</think>"));
+    static RE_THINK_UNCLOSED: ReSlot = LazyLock::new(|| Regex::new(r"(?is)<think>.*$"));
+
+    let cleaned = re(&RE_THINK_BLOCK)?.replace_all(&raw, "");
+    let cleaned = re(&RE_THINK_UNCLOSED)?.replace_all(&cleaned, "");
+    Ok(py_strip(&cleaned).to_string())
+}
+
 /// Port of `repair_truncated_json` (`dialogue_pronouns.py:341`).
 pub fn repair_truncated_json(raw: String) -> Result<Value, String> {
     if raw.is_empty() {
@@ -622,7 +670,7 @@ pub fn repair_truncated_json(raw: String) -> Result<Value, String> {
     } else {
         raw
     };
-    let mut s = py_strip(&bounded).to_string();
+    let mut s = strip_think_tags(bounded)?;
     s = re(&RE_FENCE_START)?.replace(&s, "").into_owned();
     s = re(&RE_FENCE_END)?.replace(&s, "").into_owned();
     s = py_strip(&s).to_string();
@@ -735,9 +783,103 @@ mod tests {
     }
 
     #[test]
+    fn test_strip_think_tags() {
+        assert_eq!(
+            strip_think_tags("<think>\nInternal reasoning\n</think>\n  {\"a\": 1}  ".into())
+                .unwrap_or_default(),
+            "{\"a\": 1}"
+        );
+        assert_eq!(
+            strip_think_tags(
+                "<THINK>first</THINK> hello <think>second</think> world ".into()
+            )
+            .unwrap_or_default(),
+            "hello  world"
+        );
+        assert_eq!(
+            strip_think_tags("  {\"ok\": true}\n<think>truncated reasoning...".into())
+                .unwrap_or_default(),
+            "{\"ok\": true}"
+        );
+        assert_eq!(
+            strip_think_tags("  plain response  ".into()).unwrap_or_default(),
+            "plain response"
+        );
+    }
+
+    #[test]
     fn test_repair_json() {
         let v =
             repair_truncated_json("```json\n{\"a\": 1, \"b\": [1, 2".into()).unwrap_or(Value::Null);
         assert_eq!(v["a"], 1);
+        let v2 = repair_truncated_json(
+            "<think>Let me analyze the transcript.</think>\n```json\n{\"title\": \"Mesyuarat\"}\n```"
+                .into(),
+        )
+        .unwrap_or(Value::Null);
+        assert_eq!(v2["title"], "Mesyuarat");
+    }
+
+    #[test]
+    fn test_derive_title_preserves_version_numbers() {
+        // Direct title utterance (RE_M3)
+        let t1 = derive_title_from_transcript(
+            "Sesi semakan kesiapsiagaan rilis aplikasi mudah alih versi 3.2 bagi platform iOS dan Android."
+                .into(),
+        )
+        .unwrap_or_default();
+        assert_eq!(
+            t1,
+            "SESI SEMAKAN KESIAPSIAGAAN RILIS APLIKASI MUDAH ALIH VERSI 3.2 BAGI PLATFORM IOS DAN ANDROID"
+        );
+
+        // Opening welcome phrase (RE_M1)
+        let t2 = derive_title_from_transcript(
+            "Pengerusi: Selamat pagi semua, terima kasih kerana menyertai sesi semakan kesiapsiagaan rilis aplikasi mudah alih versi 3.2 bagi platform iOS dan Android."
+                .into(),
+        )
+        .unwrap_or_default();
+        assert_eq!(
+            t2,
+            "SESI SEMAKAN KESIAPSIAGAAN RILIS APLIKASI MUDAH ALIH VERSI 3.2 BAGI PLATFORM IOS DAN ANDROID"
+        );
+
+        // Purpose statement with decimal/version number (RE_M2)
+        let t3 = derive_title_from_transcript(
+            "Pengerusi: Tujuan mesyuarat hari ini adalah untuk menyemak kesiapsiagaan rilis aplikasi mudah alih versi 3.2 bagi platform iOS dan Android."
+                .into(),
+        )
+        .unwrap_or_default();
+        assert!(t3.contains("3.2"), "Expected version 3.2 in title, got: {t3}");
+        assert!(
+            t3.contains("IOS DAN ANDROID"),
+            "Expected full platform tail in title, got: {t3}"
+        );
+
+        // v1.5 version format
+        let t4 = derive_title_from_transcript(
+            "Mesyuarat pelancaran sistem v1.5 dan integrasi API.".into(),
+        )
+        .unwrap_or_default();
+        assert_eq!(t4, "MESYUARAT PELANCARAN SISTEM V1.5 DAN INTEGRASI API");
+    }
+
+    #[test]
+    fn test_headless_verb_subject_fix() {
+        assert_eq!(
+            clean_third_person_pronouns("Sedang membina glosari metrik rasmi.".into())
+                .unwrap_or_default(),
+            "Pasukan sedang membina glosari metrik rasmi."
+        );
+        assert_eq!(
+            clean_third_person_pronouns("Telah menyediakan laporan kewangan suku ketiga.".into())
+                .unwrap_or_default(),
+            "Pasukan telah menyediakan laporan kewangan suku ketiga."
+        );
+        assert_eq!(
+            clean_third_person_pronouns("Akan menyelaraskan jadual ujian bersama QA.".into())
+                .unwrap_or_default(),
+            "Pasukan akan menyelaraskan jadual ujian bersama QA."
+        );
     }
 }

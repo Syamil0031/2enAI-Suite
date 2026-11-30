@@ -223,6 +223,48 @@ fn segment_transcript_into_topics(
         .and_then(|v| crate::pyconv::ToPy::to_py(&v, py))
 }
 
+fn deduplicate_same_owner_action_rows_inner(
+    rows: Bound<'_, PyAny>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let rows: serde_json::Value = crate::pyconv::FromPy::from_py(&rows)?;
+    let out = port::deduplicate_same_owner_action_rows(rows)?;
+    Ok(out)
+}
+
+/// `deduplicate_same_owner_action_rows`.
+#[pyfunction]
+#[pyo3(name = "deduplicate_same_owner_action_rows", signature = (rows))]
+fn deduplicate_same_owner_action_rows(
+    py: Python<'_>,
+    rows: Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    deduplicate_same_owner_action_rows_inner(rows)
+        .map_err(error)
+        .and_then(|v| crate::pyconv::ToPy::to_py(&v, py))
+}
+
+fn deduplicate_sec2_cross_subtopics_inner(
+    topics: Bound<'_, PyAny>,
+    threshold: f64,
+) -> Result<Vec<serde_json::Value>, String> {
+    let topics: serde_json::Value = crate::pyconv::FromPy::from_py(&topics)?;
+    let out = port::deduplicate_sec2_cross_subtopics(topics, threshold)?;
+    Ok(out)
+}
+
+/// `deduplicate_sec2_cross_subtopics`.
+#[pyfunction]
+#[pyo3(name = "deduplicate_sec2_cross_subtopics", signature = (topics, threshold=0.72))]
+fn deduplicate_sec2_cross_subtopics(
+    py: Python<'_>,
+    topics: Bound<'_, PyAny>,
+    threshold: f64,
+) -> PyResult<Py<PyAny>> {
+    deduplicate_sec2_cross_subtopics_inner(topics, threshold)
+        .map_err(error)
+        .and_then(|v| crate::pyconv::ToPy::to_py(&v, py))
+}
+
 #[pymodule]
 #[pyo3(name = "_native")]
 fn native_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -235,5 +277,7 @@ fn native_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(derive_neutral_topic_heading, m)?)?;
     m.add_function(wrap_pyfunction!(sanitize_topic_heading_framing, m)?)?;
     m.add_function(wrap_pyfunction!(segment_transcript_into_topics, m)?)?;
+    m.add_function(wrap_pyfunction!(deduplicate_same_owner_action_rows, m)?)?;
+    m.add_function(wrap_pyfunction!(deduplicate_sec2_cross_subtopics, m)?)?;
     Ok(())
 }

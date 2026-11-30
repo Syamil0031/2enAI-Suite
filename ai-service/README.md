@@ -1,6 +1,6 @@
 # PLAUD NOTE Clone — AI Microservice & Engine Minit Mesyuarat
 
-Microservice pintar berasaskan **FastAPI**, **faster-whisper**, **Ollama (`qwen2.5:3b`)**, **ReportLab**, dan **python-docx** untuk memproses fail mesyuarat, mentranskrip audio/video secara *non-blocking*, menjalankan pascapemprosesan deterministik anti-halusinasi, serta menjana laporan **PDF Rasmi** dan **Word (`.docx`)** mengikut piawaian **SV / JPA / MAMPU Malaysia**.
+Microservice pintar berasaskan **FastAPI**, **faster-whisper**, **Ollama (`qwen3:4b-instruct-2507-q4_K_M`)**, **ReportLab**, dan **python-docx** untuk memproses fail mesyuarat, mentranskrip audio/video secara *non-blocking*, menjalankan pascapemprosesan deterministik anti-halusinasi, serta menjana laporan **PDF Rasmi** dan **Word (`.docx`)** mengikut piawaian **SV / JPA / MAMPU Malaysia**.
 
 ---
 
@@ -14,7 +14,7 @@ flowchart TD
     PARSE -- "VTT / JSON / TXT" --> VTT["2B. Parser Transkrip<br/>• Kekalkan giliran penutur<br/>• extract_explicit_speakers()"]
     WHISPER --> QG["3. validate_transcript_quality()<br/>• Panjang minimum &ge;15 perkataan<br/>• Pengesanan repetition loop &le;40%"]
     VTT --> QG
-    QG --> LLM["4. Ollama qwen2.5:3b<br/>• SV_MINUTES_JSON_SCHEMA<br/>• temp=0.0, repeat_penalty=1.15, num_ctx=4096<br/>• repair_truncated_json() + Auto-Retry Seksyen 4"]
+    QG --> LLM["4. Ollama qwen3:4b-instruct-2507-q4_K_M<br/>• SV_MINUTES_JSON_SCHEMA<br/>• temp=0.0, repeat_penalty=1.15, num_ctx=4096<br/>• repair_truncated_json() + Auto-Retry Seksyen 4"]
     LLM --> NORM["5. normalize_sv_minutes_pipeline()<br/>• Tajuk dedup & fallback pembukaan<br/>• Segmentasi topik kronologi (Seksyen 2)<br/>• Guard 'bersetuju' luar & larangan dasar (Seksyen 3)<br/>• Pisah ayat, lindungi pasif 'akan di...' & grounding tarikh (Seksyen 4)<br/>• Sapuan global &lt;PLACEHOLDER&gt;"]
     NORM --> EXPORT["6. Dwi-Eksport Dokumen<br/>• pdf_generator.py (ReportLab, thread-safe)<br/>• docx_generator.py (python-docx)"]
 ```
@@ -29,7 +29,7 @@ flowchart TD
 2. **Transkripsi *Non-Blocking* (`faster-whisper`):**
    * Dijalankan melalui `asyncio.to_thread` (`_transcribe_sync`) supaya event loop FastAPI kekal responsif.
    * Dilengkapi penapis *Voice Activity Detection* (VAD) serta pengesanan automatik Bahasa Melayu (`ms`) dan Bahasa Inggeris (`en`).
-3. **Ekstraksi Berstruktur (`Ollama qwen2.5:3b`):**
+3. **Ekstraksi Berstruktur (`Ollama qwen3:4b-instruct-2507-q4_K_M`):**
    * Dioptimumkan untuk GPU 4GB VRAM dengan `temperature: 0.0`, `repeat_penalty: 1.15`, `num_ctx: 4096`, dan `SV_MINUTES_JSON_SCHEMA`.
    * Dilengkapi `repair_truncated_json()` dan *focused Section 4 retry pass* (`validate_raw_action_items` -> `retry_extract_action_items_via_ollama`) jika berlaku kebocoran placeholder, kata kerja tunggal, atau duplikasi templat.
 4. **Pipeline Pascapemprosesan Deterministik (`normalize_sv_minutes_pipeline()`):**
@@ -52,6 +52,9 @@ flowchart TD
 ```text
 ai-service/
 ├── main.py              # Kod teras FastAPI, Whisper, Ollama, normalize_sv_minutes_pipeline() & API Tools
+├── canvas_a2ui.py       # Pengurusan job & permukaan A2UI Canvas (VTT cues <-> WEBVTT)
+├── static/
+│   └── a2ui-canvas.js   # Panel sisi interaktif A2UI Canvas (semak, edit cap masa, simpan Nextcloud & muat turun VTT)
 ├── pdf_generator.py     # Modul penjana PDF JPA/MAMPU dengan ReportLab (thread-safe)
 ├── docx_generator.py    # Modul penjana Word (.docx) dengan python-docx
 ├── requirements.txt     # Senarai pakej Python
@@ -70,9 +73,9 @@ ai-service/
 
 - **Sistem Operasi:** Windows 10 / 11 (64-bit)
 - **Python:** Versi 3.10 atau lebih baharu
-- **Ollama:** [ollama.com](https://ollama.com) dengan model `qwen2.5:3b`:
+- **Ollama:** [ollama.com](https://ollama.com) dengan model `qwen3:4b-instruct-2507-q4_K_M`:
   ```bash
-  ollama pull qwen2.5:3b
+  ollama pull qwen3:4b-instruct-2507-q4_K_M
   ```
 - **GPU (Disyorkan):** NVIDIA GPU dengan 4GB+ VRAM (CUDA) atau CPU (`int8`).
 
@@ -108,6 +111,9 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 | `POST` | `/api/v1/tools/generate-docx` | Menjana fail Word (`.docx`) terus daripada data JSON ringkasan mesyuarat. |
 | `GET` | `/api/v1/pdf/{filename}` | Memuat turun atau pratonton fail PDF yang telah dijana. |
 | `GET` | `/api/v1/docx/{filename}` | Memuat turun fail Word (`.docx`) yang telah dijana. |
+| `GET` | `/api/v1/vtt/{filename}` | Memuat turun fail WebVTT (`.vtt`) yang telah dijana atau disunting. |
+| `GET` | `/api/v1/canvas/{job_id}/surface` | Memuatkan data permukaan A2UI Canvas (audio, segmen VTT, dan metadata). |
+| `POST` | `/api/v1/canvas/{job_id}/action` | Menyimpan suntingan VTT ke Nextcloud (`save_vtt_nextcloud`) atau tindakan Canvas lain. |
 | `POST` | `/api/v1/process-audio` | Mentranskrip fail audio/video yang dimuat naik terus (*multipart/form-data*). |
 | `POST` | `/api/v1/summarize-text` | Meringkaskan teks transkrip kepada format minit mesyuarat berstruktur. |
 | `GET` | `/health` | Pemeriksaan status kesihatan pelayan, Whisper, dan Ollama. |
@@ -154,4 +160,4 @@ Semua **39 ujian automatik** (`test_production_verification.py` & `test_adversar
 
 * **Ralat 400 Multimodal daripada Ollama:** Pastikan `defaultLLMDeliveryPath` ditetapkan kepada `"audio/*": "none"` dalam `librechat.yaml` supaya fail audio tidak dihantar sebagai *binary prompt* kepada Qwen.
 * **Ralat "Error processing file" semasa muat naik audio di LibreChat:** Pastikan patch `allowUnknownMessageConsumer: messageAttachment` diikat ke `/app/api/server/services/Files/process.js` dalam `docker-compose.override.yaml`.
-* **Kelajuan LLM Perlahan:** Gunakan `OLLAMA_MODEL=qwen2.5:3b` (muat 100% dalam 4GB VRAM GPU berbanding model 7B yang mengalami *CPU offloading*).
+* **Kelajuan LLM Perlahan:** Gunakan `OLLAMA_MODEL=qwen3:4b-instruct-2507-q4_K_M` (muat 100% dalam 4GB VRAM GPU berbanding model 7B yang mengalami *CPU offloading*).

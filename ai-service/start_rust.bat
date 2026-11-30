@@ -11,6 +11,13 @@ cd /d "%~dp0"
 
 :: Paksa mod Rust penuh (tiada fallback Python senyap)
 set "RUST_ANYTHING_MODE=new"
+if not defined OLLAMA_FLASH_ATTENTION set "OLLAMA_FLASH_ATTENTION=1"
+if not defined OLLAMA_KV_CACHE_TYPE set "OLLAMA_KV_CACHE_TYPE=q4_0"
+if not defined OLLAMA_MAX_LOADED_MODELS set "OLLAMA_MAX_LOADED_MODELS=1"
+if not defined OLLAMA_NUM_CTX set "OLLAMA_NUM_CTX=4096"
+if not defined OLLAMA_TIMEOUT_SECONDS set "OLLAMA_TIMEOUT_SECONDS=900"
+if not defined WHISPER_DEVICE set "WHISPER_DEVICE=cpu"
+if not defined WHISPER_COMPUTE_TYPE set "WHISPER_COMPUTE_TYPE=int8"
 
 if exist "venv\Scripts\activate.bat" goto ACTIVATE_VENV
 

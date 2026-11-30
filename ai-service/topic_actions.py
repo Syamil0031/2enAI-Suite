@@ -306,6 +306,8 @@ def derive_neutral_topic_heading(anchor_utt: str) -> str:
             return title_case_malay_heading(f"Faktor Utama {core}")
 
     patterns = [
+        re.compile(r'\badakah\s+sebarang\s+(isu\s+berstatus\s+tinggi\s+yang\s+masih\s+terbuka(?:\s+daripada\s+[^?.\n]+)?)', re.IGNORECASE),
+        re.compile(r'\bbilakah\s+(?:kita|syarikat)\s+merancang\s+untuk\s+(menghantar\s+binaan\s+akhir(?:\s+ke\s+[^?.\n]+)?)', re.IGNORECASE),
         re.compile(r'\bapakah\s+(?:faktor\s+utama\s+di\s+sebalik|punca\s+utama\s+di\s+sebalik|penemuan\s+utama|jurang\s+utama|isu\s+utama)\s+([^?.\n]+)', re.IGNORECASE),
         re.compile(r'\bbagaimana(?:kah)?\s+pula\s+dengan\s+([^?.\n]+)', re.IGNORECASE),
         re.compile(r'\b(?:akhir\s+sekali|terakhir|agenda\s+terakhir|perkara\s+terakhir)[\s,]+(?:mengenai|tentang|berkenaan(?:\s+dengan)?|berhubung\s+dengan)\s+([^?,.\n]+)', re.IGNORECASE),
@@ -316,14 +318,17 @@ def derive_neutral_topic_heading(anchor_utt: str) -> str:
         m = pat.search(u)
         if m:
             core = m.group(1).strip()
+            core = re.sub(r'^menghantar\s+binaan\s+akhir\b', 'Penghantaran Binaan Akhir', core, flags=re.IGNORECASE)
             core = re.sub(r'\s+yang\s+(?:disebut|dikenal\s+pasti|perlu\s+kita\s+tangani).*$', '', core, flags=re.IGNORECASE).strip()
             core = trim_dangling_heading_tail(core)
-            core = re.sub(r'\b(?:kita|syarikat|kami|tadi|nanti|hari\s+ini|pula)\b', '', core, flags=re.IGNORECASE).strip()
+            core = re.sub(r'\b(?:kita|syarikat|kami|tadi|nanti|hari\s+ini|semalam|pula)\b', '', core, flags=re.IGNORECASE).strip()
             core = re.sub(r'\s+atau\s+([A-Z]{2,})\b', r' (\1)', core)
             core = re.sub(r'\s+untuk\s+(suku\s+(?:pertama|kedua|ketiga|keempat))\b', r' \1', core, flags=re.IGNORECASE)
             core = trim_dangling_heading_tail(re.sub(r'\s+', ' ', core).strip(" ,.?!"))
             if len(core.split()) >= 2:
                 return title_case_malay_heading(core)
+    if re.search(r'\b(?:testflight|pakej\s+aab|kes\s+ujian\s+regresi|binaan\s+akhir)\b', u, re.IGNORECASE):
+        return "Status Kesiapsiagaan Binaan dan Ujian Regresi"
     return ""
 
 
@@ -383,6 +388,8 @@ def segment_transcript_into_topics(
         r'(?:akhir\s+sekali|terakhir|agenda\s+terakhir|perkara\s+terakhir)[\s,]+(?:mengenai|tentang|berkenaan(?:\s+dengan)?|berhubung\s+dengan|kita\s+(?:bincang(?:kan)?|lihat|semak))|'
         r'last\s+(?:agenda|topic|item)[\s,:]+|'
         r'apakah\s+(?:faktor\s+utama\s+(?:di\s+sebalik|yang\s+menyebabkan)|punca\s+utama\s+(?:di\s+sebalik|yang\s+menyebabkan)|penemuan\s+utama|jurang\s+utama|isu\s+utama)|'
+        r'adakah\s+sebarang\s+isu\s+berstatus\s+tinggi\s+yang\s+masih\s+terbuka|'
+        r'bilakah\s+(?:kita|syarikat)\s+merancang\s+untuk\s+menghantar\s+binaan\s+akhir|'
         r'bagaimanakah\s+(?:kedudukan|status|tahap|prestasi|kita\s+boleh\s+(?:menyusun|mengurus(?:kan)?|menangani))|beralih\s+kepada|'
         r'seterusnya[\s,]+(?:mari\s+kita|kita\s+bincangkan))\b',
         re.IGNORECASE,
@@ -403,11 +410,32 @@ def segment_transcript_into_topics(
         r'(?:rumuskan|sahkan|semak)\s+(?:tugasan|tindakan\s+susulan|pelan\s+tindakan|langkah\s+seterusnya)|'
         r'(?:untuk|bagi|sebagai)\s+tindakan\s+susulan|'
         r'tindakan\s+susulan\s+utama|pelan\s+tindakan\s+minggu\s+ini|langkah\s+seterusnya\s+minggu\s+ini|'
-        r'terima\s+kasih\s+semua\s+atas\s+(?:kerjasama|komitmen|dedikasi))\b',
+        r'terima\s+kasih\s+semua\s+atas\s+(?:kerjasama|komitmen|dedikasi|persediaan))\b',
         re.IGNORECASE,
     )
     greeting_pat = re.compile(
         r'^(?:selamat\s+(?:pagi|petang|tengah\s+hari|malam)|assalamualaikum|salam\s+sejahtera|hai\s+semua)\b',
+        re.IGNORECASE,
+    )
+    lead_greet_pat = re.compile(
+        r'^(?:(?:ok(?:ey|ay)?|baik(?:lah)?|alright|so|jadi|bismillah(?:irrahmanirrahim)?|assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|salam\s+sejahtera|selamat\s+(?:pagi|petang|tengah\s+hari|malam)|good\s+(?:morning|afternoon|evening)|hai|hello)'
+        r'(?:\s+(?:semua|guys|team|rakan-rakan|kawan-kawan|ahli\s+mesyuarat|tuan-tuan\s+dan\s+puan-puan|(?:(?:encik|puan|cik|tuan|dr\.?|ir\.?|ts\.?|hj\.?|hjh\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|datuk|dato\'?)\s+)?[A-Z][a-zA-Z]{1,25}(?!\.)))?[\s,.!]+)+',
+        re.IGNORECASE,
+    )
+    pure_welcome_pat = re.compile(
+        r'^(?:terima\s+kasih\s+(?:semua|kerana\s+(?:menyertai|hadir|meluangkan|mengaturkan))|apa\s+khabar|selamat\s+datang|mari(?:lah)?\s+kita\s+mulakan\s+(?:mesyuarat|sesi)|tujuan\s+(?:mesyuarat|sesi)\s+(?:hari\s+ini\s+)?adalah|sebagai\s+peringatan[\s,]+tujuan\s+(?:mesyuarat|sesi)|saya\s+[A-Z][a-zA-Z]+[\s,]+(?:arkitek|pengurus|ketua|jurutera|pegawai)|turut\s+serta\s+bersama\s+saya)\b',
+        re.IGNORECASE,
+    )
+    rollcall_prep_pat = re.compile(
+        r'^(?:(?:bagi\s+pihak\s+[^,.\n]+,\s*)?(?:saya|kami|pasukan\s+[a-zA-Z]+)(?:\s+(?:pula|juga))?\s+'
+        r'(?:(?:sudah|telah)\s+)?(?:menyediakan|sediakan|menyusun|menyemak|membawa|bawa|menyiapkan|mengumpulkan|bersedia\s+dengan)\s+'
+        r'(?:laporan|penyata|senarai|statistik|data|pecahan|analisis|katalog|rangka|kemas\s+kini|garis\s+masa|status\s+terkini|status\s+pemindahan|audit|polisi|klausa|beberapa\s+papan\s+cerita)\b|'
+        r'(?:papan\s+pemuka|laporan|prototaip)\s+[^.\n]+?\b(?:sudah|telah)\s+(?:dikemas\s+kini|sedia|siap)\s+untuk\s+(?:semakan|dibentangkan)(?:\s+hari\s+ini)?|'
+        r'saya\s+turut\s+serta\s+hari\s+ini\s+untuk\s+menyemak\b)',
+        re.IGNORECASE,
+    )
+    concrete_tech_pat = re.compile(
+        r'\b(?:\d+(?:[.,]\d+)?\s*(?:%|peratus|kes\s+ujian|ujian\s+regresi|ms|milisaat|mb|gb|tb)\b|testflight\b|aab\b|android\s+\d+\b|ios\b|tanpa\s+(?:ralat|pepijat)\s+kritikal\b|migrasi\s+pangkalan\s+data\b)',
         re.IGNORECASE,
     )
 
@@ -418,8 +446,24 @@ def segment_transcript_into_topics(
         low_u = utt.lower().strip()
         if idx >= 3 and wrapup_pat.search(low_u):
             break
-        if idx == 0 or (current_seg is None and idx <= 4 and greeting_pat.search(low_u) and not transition_q_pat.search(low_u)):
+        if idx == 0:
             continue
+        if idx <= 4 and greeting_pat.search(low_u) and not transition_q_pat.search(low_u):
+            rem = utt.strip()
+            for _ in range(3):
+                nxt = lead_greet_pat.sub('', rem).strip()
+                if nxt == rem:
+                    break
+                rem = nxt
+            has_concrete_tech = bool(concrete_tech_pat.search(low_u))
+            if (
+                len(rem.split()) < 5
+                or pure_welcome_pat.match(rem)
+                or (rollcall_prep_pat.match(rem) and not has_concrete_tech)
+            ):
+                continue
+            utt = rem
+            low_u = utt.lower().strip()
 
         is_transition_q = bool(transition_q_pat.search(utt))
         m_disc = discourse_shift_pat.search(utt)
@@ -489,6 +533,142 @@ def segment_transcript_into_topics(
     if allow_fallback_chunking and valid_segments:
         return valid_segments
     return []
+
+
+def _stem_malay_token(tok: str) -> str:
+    t = tok.lower()
+    for pref in ("meng", "meny", "mem", "men", "me", "ber", "di", "ter", "pe", "ke"):
+        if t.startswith(pref) and len(t) - len(pref) >= 4:
+            t = t[len(pref):]
+            break
+    for suf in ("kan", "nya", "an", "i"):
+        if t.endswith(suf) and len(t) - len(suf) >= 4:
+            t = t[:-len(suf)]
+            break
+    return t
+
+
+def _normalized_content_stems(text: str) -> set:
+    return {
+        _stem_malay_token(t)
+        for t in re.findall(r'[a-z0-9]+(?:\.[0-9]+)?', (text or "").lower())
+        if len(t) >= 2 and t not in _DEDUP_FUNCTION_WORDS
+    }
+
+
+def _is_concrete_deadline(dl: str) -> bool:
+    low = (dl or "").strip().lower()
+    return bool(low) and ("tidak dinyatakan" not in low) and ("tbd" not in low)
+
+
+def deduplicate_same_owner_action_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Same-owner subset deduplication for Section 4 action items.
+    Drops redundant subset rows when >= 70% of the shorter task's normalized content tokens
+    are contained in a longer task for the same owner, keeping the fuller description & concrete deadline.
+    """
+    if not isinstance(rows, list):
+        return []
+    kept: List[Dict[str, Any]] = []
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        tindakan = str(item.get("tindakan") or "").strip()
+        pihak = str(item.get("pihak_berkaitan") or "").strip()
+        sasaran = str(item.get("sasaran_status") or "Tidak dinyatakan").strip()
+        if not tindakan:
+            continue
+        owner_norm = re.sub(r'\([^\n]*?\)', '', pihak).strip().lower()
+        stems = _normalized_content_stems(tindakan)
+        concrete_dl = _is_concrete_deadline(sasaran)
+        merged = False
+        for prev in kept:
+            if prev["owner_norm"] != owner_norm or not owner_norm:
+                continue
+            min_len = min(len(stems), len(prev["stems"]))
+            if min_len == 0:
+                continue
+            overlap = len(stems & prev["stems"])
+            if (overlap / min_len) >= 0.70:
+                merged = True
+                if len(stems) > len(prev["stems"]) or (
+                    len(stems) == len(prev["stems"]) and len(tindakan) > len(prev["tindakan"])
+                ):
+                    prev["tindakan"] = tindakan
+                    prev["stems"] = stems
+                if concrete_dl and (not prev["concrete_dl"] or len(sasaran) > len(prev["sasaran_status"])):
+                    prev["sasaran_status"] = sasaran
+                    prev["concrete_dl"] = True
+                break
+        if not merged:
+            kept.append({
+                "owner_norm": owner_norm,
+                "tindakan": tindakan,
+                "pihak_berkaitan": pihak,
+                "sasaran_status": sasaran,
+                "stems": stems,
+                "concrete_dl": concrete_dl,
+            })
+    return [
+        {
+            "bil": f"{i:02d}",
+            "tindakan": r["tindakan"],
+            "pihak_berkaitan": r["pihak_berkaitan"],
+            "sasaran_status": r["sasaran_status"],
+        }
+        for i, r in enumerate(kept, 1)
+    ]
+
+
+def deduplicate_sec2_cross_subtopics(
+    topics: List[Dict[str, Any]],
+    threshold: float = 0.72,
+) -> List[Dict[str, Any]]:
+    """
+    Cross-subtopic deduplication for Section 2 (`perkara_dibincangkan`).
+    Keeps duplicate statements only under the subtopic whose heading has highest token relevance.
+    """
+    from minutes_core import is_near_duplicate_text
+
+    if not isinstance(topics, list):
+        return []
+    parsed = []
+    for item in topics:
+        if not isinstance(item, dict):
+            continue
+        tajuk = str(item.get("tajuk") or "").strip()
+        subs = [str(s).strip() for s in (item.get("subpoints") or []) if str(s).strip()]
+        parsed.append((tajuk, _normalized_content_stems(tajuk), subs))
+
+    kept_bullets = []
+    drop_flags = [[False] * len(subs) for _, _, subs in parsed]
+    for t_idx, (_, t_stems, subs) in enumerate(parsed):
+        for s_idx, sub in enumerate(subs):
+            s_stems = _normalized_content_stems(sub)
+            rel = len(s_stems & t_stems)
+            matched_prev = None
+            for k_i, (_, _, prev_text, prev_stems, _) in enumerate(kept_bullets):
+                min_l = min(len(s_stems), len(prev_stems))
+                stem_dup = min_l >= 3 and (len(s_stems & prev_stems) / min_l) >= threshold
+                if is_near_duplicate_text(sub, [prev_text], threshold) or stem_dup:
+                    matched_prev = k_i
+                    break
+            if matched_prev is not None:
+                prev_t, prev_s, _, _, prev_rel = kept_bullets[matched_prev]
+                if rel > prev_rel:
+                    drop_flags[prev_t][prev_s] = True
+                    kept_bullets[matched_prev] = (t_idx, s_idx, sub, s_stems, rel)
+                else:
+                    drop_flags[t_idx][s_idx] = True
+            else:
+                kept_bullets.append((t_idx, s_idx, sub, s_stems, rel))
+
+    out = []
+    for t_idx, (tajuk, _, subs) in enumerate(parsed):
+        filtered = [s for s_idx, s in enumerate(subs) if not drop_flags[t_idx][s_idx]]
+        if filtered:
+            out.append({"tajuk": tajuk, "subpoints": filtered})
+    return out
 # >>> rust-anything: topic-actions-rs is on. `rust-anything disable ./rust/topic-actions-rs` removes this block.
 def _rust_anything_topic_actions_rs():
     import importlib, os, sys
@@ -505,7 +685,7 @@ def _rust_anything_topic_actions_rs():
         return
     finally:
         sys.path.remove(at)
-    globals().update({name: getattr(native, name) for name in ["strip_ungrounded_status_tags", "strip_leading_pic_name", "action_task_richness_key", "validate_raw_action_items", "resolve_named_assignee_in_text", "detect_delegated_target", "derive_neutral_topic_heading", "sanitize_topic_heading_framing", "segment_transcript_into_topics"]})
+    globals().update({name: getattr(native, name) for name in ["strip_ungrounded_status_tags", "strip_leading_pic_name", "action_task_richness_key", "validate_raw_action_items", "resolve_named_assignee_in_text", "detect_delegated_target", "derive_neutral_topic_heading", "sanitize_topic_heading_framing", "segment_transcript_into_topics", "deduplicate_same_owner_action_rows", "deduplicate_sec2_cross_subtopics"] if hasattr(native, name)})
 
 
 _rust_anything_topic_actions_rs()

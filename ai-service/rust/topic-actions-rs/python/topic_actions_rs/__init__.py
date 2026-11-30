@@ -96,5 +96,7 @@ detect_delegated_target = _native.detect_delegated_target
 derive_neutral_topic_heading = _native.derive_neutral_topic_heading
 sanitize_topic_heading_framing = _native.sanitize_topic_heading_framing
 segment_transcript_into_topics = _native.segment_transcript_into_topics
+deduplicate_same_owner_action_rows = getattr(_native, 'deduplicate_same_owner_action_rows', None)
+deduplicate_sec2_cross_subtopics = getattr(_native, 'deduplicate_sec2_cross_subtopics', None)
 
-__all__ = ['strip_ungrounded_status_tags', 'strip_leading_pic_name', 'action_task_richness_key', 'validate_raw_action_items', 'resolve_named_assignee_in_text', 'detect_delegated_target', 'derive_neutral_topic_heading', 'sanitize_topic_heading_framing', 'segment_transcript_into_topics']
+__all__ = ['strip_ungrounded_status_tags', 'strip_leading_pic_name', 'action_task_richness_key', 'validate_raw_action_items', 'resolve_named_assignee_in_text', 'detect_delegated_target', 'derive_neutral_topic_heading', 'sanitize_topic_heading_framing', 'segment_transcript_into_topics', 'deduplicate_same_owner_action_rows', 'deduplicate_sec2_cross_subtopics']

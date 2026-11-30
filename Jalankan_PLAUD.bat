@@ -53,9 +53,17 @@ echo       [OK] Folder storan dokumen sedia.
 "%PHP_BIN%" "%PROJECT_DIR%backend\setup_db.php" >nul 2>&1
 echo       [OK] Pangkalan data 'plaud_db' sedia.
 
-:: 3. Semak & Lancarkan Ollama (Qwen 2.5)
+:: 3. Semak & Lancarkan Ollama (Qwen 3)
 echo.
-echo [3/7] Memeriksa servis Ollama [LLM Qwen 2.5]...
+echo [3/7] Memeriksa servis Ollama [LLM Qwen 3]...
+if not defined CUDA_VISIBLE_DEVICES set "CUDA_VISIBLE_DEVICES=0"
+set "OLLAMA_CONTEXT_LENGTH=4096"
+set "OLLAMA_NUM_CTX=4096"
+if not defined OLLAMA_NUM_PARALLEL set "OLLAMA_NUM_PARALLEL=2"
+if not defined OLLAMA_TIMEOUT_SECONDS set "OLLAMA_TIMEOUT_SECONDS=900"
+if not defined OLLAMA_FLASH_ATTENTION set "OLLAMA_FLASH_ATTENTION=1"
+if not defined OLLAMA_KV_CACHE_TYPE set "OLLAMA_KV_CACHE_TYPE=q4_0"
+if not defined OLLAMA_MAX_LOADED_MODELS set "OLLAMA_MAX_LOADED_MODELS=2"
 curl.exe -s -m 2 http://localhost:11434 >nul 2>&1
 if "%ERRORLEVEL%"=="0" (
     echo       [OK] Ollama aktif pada port 11434.
@@ -69,10 +77,9 @@ if errorlevel 1 (
     goto OLLAMA_DONE
 )
 
-set "CUDA_VISIBLE_DEVICES=0"
 start "" /b ollama serve >nul 2>&1
 ping 127.0.0.1 -n 3 >nul 2>&1
-echo       [OK] Servis Ollama dimulakan [NVIDIA GPU aktif].
+echo       [OK] Servis Ollama dimulakan [NVIDIA GPU 4GB-Safe: OLLAMA_NUM_CTX=4096, KV=q4_0, FlashAttn=1].
 
 :OLLAMA_DONE
 
@@ -265,7 +272,7 @@ echo ========================================================
 echo       SEMUA SERVIS PLAUD AI ^& LIBRECHAT AKTIF
 echo ========================================================
 echo   [OK] UniServer Apache : http://localhost
-echo   [OK] Ollama Qwen 2.5  : http://localhost:11434
+echo   [OK] Ollama Qwen 3    : http://localhost:11434
 echo   [OK] AI Microservice  : http://localhost:8000
 echo   [OK] OpenAPI Schema   : http://localhost:8000/openapi.json
 echo   [OK] LibreChat Web    : http://localhost:3080 [DIBUKA]

@@ -18,6 +18,10 @@ class JsonTranscriptParser {
             throw new Exception("Kandungan fail bukan JSON yang sah: " . json_last_error_msg());
         }
 
+        if (!is_array($data)) {
+            throw new Exception("Struktur fail JSON transkrip tidak sah. Format mestilah objek atau array.");
+        }
+
         $segments = [];
         $transcript = '';
         $duration = 0.0;
@@ -25,10 +29,14 @@ class JsonTranscriptParser {
         // Kes 1: Format biasa { text: "...", segments: [ ... ] }
         if (isset($data['segments']) && is_array($data['segments'])) {
             foreach ($data['segments'] as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+
                 $start = isset($item['start']) ? (float)$item['start'] : (isset($item['startSeconds']) ? (float)$item['startSeconds'] : 0.0);
                 $end = isset($item['end']) ? (float)$item['end'] : (isset($item['endSeconds']) ? (float)$item['endSeconds'] : 0.0);
-                $text = trim($item['text'] ?? '');
-                $speaker = $item['speaker'] ?? null;
+                $text = trim((string)($item['text'] ?? ''));
+                $speaker = isset($item['speaker']) ? (string)$item['speaker'] : null;
 
                 // Tambah tag speaker jika ada (cth: "Speaker_1: Teks")
                 $fullSegmentText = $speaker ? "{$speaker}: {$text}" : $text;
@@ -50,11 +58,15 @@ class JsonTranscriptParser {
             }
 
         // Kes 2: Data adalah senarai array segmen langsung [ { start, end, text }, ... ]
-        } elseif (is_array($data) && isset($data[0]['text'])) {
+        } elseif (isset($data[0]) && is_array($data[0]) && isset($data[0]['text'])) {
             foreach ($data as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+
                 $start = (float)($item['start'] ?? 0.0);
                 $end = (float)($item['end'] ?? 0.0);
-                $text = trim($item['text'] ?? '');
+                $text = trim((string)($item['text'] ?? ''));
                 if ($text !== '') {
                     $segments[] = [
                         'start' => round($start, 2),
@@ -67,7 +79,7 @@ class JsonTranscriptParser {
 
         // Kes 3: Objek ringkas dengan medan 'text' atau 'transcript' sahaja
         } elseif (isset($data['text']) || isset($data['transcript'])) {
-            $transcript = trim($data['text'] ?? $data['transcript']);
+            $transcript = trim((string)($data['text'] ?? $data['transcript']));
             $segments[] = [
                 'start' => 0.0,
                 'end'   => 0.0,
