@@ -41,7 +41,7 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
-        <mxCell id="rel_uc1_uc3" value="&amp;lt;&amp;lt;include&amp;gt;&amp;gt;" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;" edge="1" parent="sys_boundary" source="uc_1" target="uc_3">
+        <mxCell id="rel_uc1_uc3" value="&amp;lt;&amp;lt;include&amp;gt;&amp;gt;" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#f8f9fa;" edge="1" parent="sys_boundary" source="uc_3" target="uc_1">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
 
@@ -52,8 +52,8 @@
         <mxCell id="rel_uc3_uc5" value="&amp;lt;&amp;lt;include&amp;gt;&amp;gt;" style="endArrow=open;endSize=10;dashed=1;html=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;rounded=1;arcSize=8;labelBackgroundColor=#f8f9fa;" edge="1" parent="sys_boundary" source="uc_3" target="uc_5">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="115" y="278" />
-              <mxPoint x="115" y="595" />
+              <mxPoint x="610" y="278" />
+              <mxPoint x="610" y="595" />
             </Array>
           </mxGeometry>
         </mxCell>
