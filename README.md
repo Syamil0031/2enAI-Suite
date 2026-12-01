@@ -437,8 +437,9 @@ flowchart LR
 
 4. **A2UI Interactive Canvas Side Panel:**
    LibreChat's customized UI loads the A2UI Canvas script from `ai-service/static/a2ui-canvas.js` and communicates with:
-   * `GET /api/v1/canvas/{job_id}/surface` — fetches audio URL, VTT cues, and job metadata.
+   * `GET /api/v1/canvas/{job_id}/surface` — fetches audio URL, VTT cues, and job metadata (with accurate audio duration via `wave`/`ffprobe` for both local Whisper and external `asr-api`).
    * `POST /api/v1/canvas/{job_id}/action` — executes user edits and `save_vtt_nextcloud` actions.
+   * **Interactive VTT Editor Features:** Waveform audio playback with real-time chat summary duration sync, inline timestamp editing and ±0.5s nudging, live cue overlap & invalid-range warning badges (`Start time must be before end time` / overlap detection), undo support, and bilingual (`EN | BM`) UI toggle.
 
 ---
 
@@ -496,7 +497,7 @@ powershell -ExecutionPolicy Bypass -File ..\services\start_asr_api.ps1
 cd ..\services\asr-tools && .\install\start_worker.ps1
 ```
 
-#### Post-Deploy Smoke Test & 69 Automated Unit Tests
+#### Post-Deploy Smoke Test & Automated Verification Tests
 Run these checks immediately after deployment:
 ```powershell
 # 1. Verify live service health endpoints
@@ -504,8 +505,9 @@ curl.exe -s http://localhost:8000/health
 curl.exe -s http://localhost:8001/health       # if nextcloud-rag-service is enabled
 curl.exe -s http://127.0.0.1:8081/actuator/health  # if external asr-api is enabled
 
-# 2. Run all 69 unit, integration & adversarial tests (65 + 4)
+# 2. Run unit, integration, adversarial & remediation verification tests
 .\ai-service\venv\Scripts\python.exe test_production_verification.py
 .\ai-service\venv\Scripts\python.exe test_adversarial_domains.py
+.\ai-service\venv\Scripts\python.exe test_remediation_verification.py
 ```
-Expected result: `Ran 65 tests ... OK` and `Ran 4 tests ... OK` (**69/69 passed**).
+Expected result: `Ran 65 tests ... OK`, `Ran 4 tests ... OK` (**69/69 core tests passed**), and all remediation verification checks passing.

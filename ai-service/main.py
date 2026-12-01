@@ -6039,6 +6039,48 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
             )
 
 
+def _get_actual_audio_duration(path: str, fallback: float = 0.0) -> float:
+    """Return actual audio file duration in seconds (via wave for .wav or ffprobe for any format)."""
+    if not path or not os.path.isfile(path):
+        return float(fallback or 0.0)
+    # 1. Fast path for WAV via stdlib wave
+    if path.lower().endswith(".wav"):
+        try:
+            import wave
+            with wave.open(path, "rb") as wf:
+                frames = wf.getnframes()
+                rate = wf.getframerate()
+                if rate and rate > 0 and frames > 0:
+                    return round(frames / float(rate), 2)
+        except Exception:
+            pass
+    # 2. General path for MP3/M4A/OGG/WEBM/WAV via ffprobe
+    try:
+        import subprocess
+        res = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            val = float(res.stdout.strip())
+            if val > 0:
+                return round(val, 2)
+    except Exception:
+        pass
+    return float(fallback or 0.0)
+
+
 def _transcribe_sync_with_meta(
     path: str, language: Optional[str] = None
 ) -> Tuple[List[Dict[str, Any]], str, float, str, str, Optional[str]]:
@@ -6095,6 +6137,7 @@ def _transcribe_sync_with_meta(
                 if isinstance(_s, dict) and "text" in _s:
                     _s["text"] = normalize_malay_asr_transcript(_s["text"])
             txt = normalize_malay_asr_transcript(txt)
+            dur = _get_actual_audio_duration(path, fallback=float(dur or 0.0))
             _report_raw_asr_pct(99)
             logger.info(
                 "[timing] external asr-api completed '%s' (audio=%.1fs, segments=%d) in %.2fs.",

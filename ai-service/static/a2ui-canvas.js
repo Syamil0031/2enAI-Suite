@@ -858,6 +858,23 @@
     .a2ui-undo-btn:hover {
       background: #2563eb;
     }
+    .a2ui-cue.a2ui-cue-warn {
+      border-color: rgba(245, 158, 11, 0.78) !important;
+      box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.28);
+    }
+    .a2ui-cue-warn-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 6px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #f59e0b;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
     @media (max-width: 640px) {
       .a2ui-speaker-row {
         flex-wrap: wrap;
@@ -3089,10 +3106,29 @@
         syncControlsState();
         drawWaveform();
       };
+      const syncChatSummaryDuration = (realDurSec) => {
+        if (!Number.isFinite(realDurSec) || realDurSec <= 0) return;
+        const mins = Math.floor(realDurSec / 60);
+        const secs = Math.floor(realDurSec % 60);
+        const mmss = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+        const durLabel = `${mmss} (${realDurSec.toFixed(1)}s)`;
+        const vttName = String(currentSurface?.dataModel?.vtt_filename || "").trim();
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let n;
+        while ((n = walker.nextNode())) {
+          const val = n.nodeValue || "";
+          if (!val || val.length > 300) continue;
+          if (n.parentElement && n.parentElement.closest("#plaud-a2ui-panel, #plaud-queue-panel")) continue;
+          if (vttName && val.includes(vttName) && /\(\d+(?:\.\d+)?s,\s*bahasa:/i.test(val)) {
+            n.nodeValue = val.replace(/\(\d+(?:\.\d+)?s,(\s*bahasa:)/i, `(${durLabel},$1`);
+          }
+        }
+      };
       audio.addEventListener("loadedmetadata", () => {
         if (audio.playbackRate !== currentWaveSpeed) {
           audio.playbackRate = currentWaveSpeed;
         }
+        syncChatSummaryDuration(audio.duration);
         refreshWaveUi();
       });
       audio.addEventListener("durationchange", refreshWaveUi);
@@ -3593,8 +3629,8 @@
           const stopAt = roundTs(Math.min(Number(cue.end || 0), cue.start + 1.5));
           playFrom(cue.start, cue.id, stopAt);
         };
-        startMinus.onclick = () => nudgeStart(-0.5);
-        startPlus.onclick = () => nudgeStart(0.5);
+        startMinus.onclick = () => { nudgeStart(-0.5); refreshCueOverlapWarnings(); };
+        startPlus.onclick = () => { nudgeStart(0.5); refreshCueOverlapWarnings(); };
 
         startGroup.append(startMinus, startBtn, startPlus);
 
@@ -3643,8 +3679,8 @@
           const from = roundTs(Math.max(Number(cue.start || 0), cue.end - 1.5));
           playFrom(from, cue.id, cue.end);
         };
-        endMinus.onclick = () => nudgeEnd(-0.5);
-        endPlus.onclick = () => nudgeEnd(0.5);
+        endMinus.onclick = () => { nudgeEnd(-0.5); refreshCueOverlapWarnings(); };
+        endPlus.onclick = () => { nudgeEnd(0.5); refreshCueOverlapWarnings(); };
 
         endGroup.append(endMinus, endBtn, endPlus);
 
@@ -3724,6 +3760,7 @@
               playFrom(from, cue.id, cue.end);
             }
             closeInlineBar();
+            refreshCueOverlapWarnings();
           };
 
           saveInlineBtn.onclick = commitEdit;
@@ -3957,6 +3994,9 @@
       vttView.appendChild(undoToast);
     }
     vttView.appendChild(footer);
+    if (mode === "vtt") {
+      refreshCueOverlapWarnings();
+    }
 
     if (pendingFocusCueId) {
       const targetId = pendingFocusCueId;
@@ -3970,6 +4010,48 @@
           const ta = el.querySelector("textarea");
           if (ta) ta.focus();
         });
+      }
+    }
+  }
+
+  function refreshCueOverlapWarnings() {
+    for (let i = 0; i < cuesState.length; i++) {
+      const el = cueItemEls[i];
+      if (!el) continue;
+      const cue = cuesState[i];
+      const start = Number(cue?.start || 0);
+      const end = Number(cue?.end || 0);
+      const nextCue = i + 1 < cuesState.length ? cuesState[i + 1] : null;
+      const nextStart = nextCue ? Number(nextCue.start || 0) : null;
+
+      let warnText = "";
+      if (start >= end) {
+        warnText =
+          currentLang === "bm"
+            ? "Masa mula mesti sebelum masa tamat"
+            : "Start time must be before end time";
+      } else if (nextStart !== null && end > nextStart) {
+        warnText =
+          currentLang === "bm"
+            ? "Cap masa bertindih dengan segmen seterusnya"
+            : "Timestamp overlaps with next segment";
+      }
+
+      const existing = el.querySelector(".a2ui-cue-warn-badge");
+      if (warnText) {
+        el.classList.add("a2ui-cue-warn");
+        if (existing) {
+          existing.textContent = `⚠ ${warnText}`;
+        } else {
+          const badge = document.createElement("div");
+          badge.className = "a2ui-cue-warn-badge";
+          badge.setAttribute("role", "status");
+          badge.textContent = `⚠ ${warnText}`;
+          el.appendChild(badge);
+        }
+      } else {
+        el.classList.remove("a2ui-cue-warn");
+        if (existing) existing.remove();
       }
     }
   }
@@ -4069,12 +4151,54 @@
     }
   }
 
+  function hideStandaloneCanvasLink(canvasLink) {
+    if (!canvasLink) return;
+    const holder = canvasLink.closest("li, p") || canvasLink;
+    if (holder.closest("#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-vtt-card]")) return;
+    holder.style.display = "none";
+    holder.dataset.plaudCanvasMerged = "true";
+    const listEl = holder.tagName === "LI" ? holder.parentElement : null;
+    if (listEl && (listEl.tagName === "UL" || listEl.tagName === "OL")) {
+      listEl.style.listStyle = "none";
+      listEl.style.paddingLeft = "0";
+      const hasVttCardOrHidden = Boolean(
+        listEl.querySelector('[data-plaud-vtt-card="true"], [data-plaud-vtt-hidden="true"]'),
+      );
+      if (!hasVttCardOrHidden) {
+        const hasVisibleChild = Array.from(listEl.children).some(
+          (ch) => ch.style.display !== "none" && ch.dataset.plaudCanvasMerged !== "true",
+        );
+        if (!hasVisibleChild) {
+          listEl.style.display = "none";
+          listEl.dataset.plaudCanvasMerged = "true";
+        }
+      }
+    }
+  }
+
   function extractCanvasJobIdFromContainer(container) {
     if (!container) return null;
-    const canvasLink = container.querySelector('a[href*="/api/v1/canvas/"]');
+    let canvasLink = container.querySelector('a[href*="/api/v1/canvas/"]');
+    if (!canvasLink) {
+      const msgScope =
+        container.closest("article, [data-testid*='message'], .message-render, .markdown") ||
+        container.parentElement?.parentElement ||
+        container.parentElement;
+      if (msgScope) {
+        const candidates = msgScope.querySelectorAll('a[href*="/api/v1/canvas/"]');
+        for (const c of candidates) {
+          if (!c.closest("#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-vtt-card]")) {
+            canvasLink = c;
+            break;
+          }
+        }
+      }
+    }
     if (!canvasLink) return null;
     const m = (canvasLink.getAttribute("href") || "").match(CANVAS_URL_RE);
-    return m ? m[1] : null;
+    if (!m) return null;
+    hideStandaloneCanvasLink(canvasLink);
+    return m[1];
   }
 
   function createOpenCanvasCardBtn(jobId) {
@@ -6565,6 +6689,16 @@
             e.preventDefault();
             openCanvas(jobId);
           });
+        }
+        const parentLi = a.closest("li");
+        if (parentLi) {
+          parentLi.style.listStyle = "none";
+          parentLi.style.marginLeft = "0";
+          const parentList = parentLi.parentElement;
+          if (parentList && (parentList.tagName === "UL" || parentList.tagName === "OL")) {
+            parentList.style.listStyle = "none";
+            parentList.style.paddingLeft = "0";
+          }
         }
         if (!seenJobIds.has(jobId)) {
           seenJobIds.add(jobId);
