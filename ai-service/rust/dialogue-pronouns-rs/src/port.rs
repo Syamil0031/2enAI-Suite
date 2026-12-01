@@ -297,14 +297,14 @@ pub fn clean_spoken_dialogue_for_minutes(text: String) -> Result<String, String>
     if text.is_empty() {
         return Ok(String::new());
     }
-    static RE_ACK1: ReSlot = LazyLock::new(|| {
-        Regex::new(
-            r"(?i)^(?:(?:cadangan\s+yang\s+(?:(?:sangat|amat)\s+)?(?:bernas|bagus|baik|menarik|tepat)|nota\s+diambil|(?:sangat|amat)\s+(?:baik|bagus|membantu|jelas|menarik|tepat)|(?:saya\s+(?:amat\s+|sangat\s+)?)?setuju|selamat\s+(?:pagi|petang|tengah\s+hari|malam)|assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|salam\s+sejahtera|good\s+(?:morning|afternoon|evening)|hai|hello|difahami|baik(?:lah)?|faham|betul|cemerlang|bagus|cantik|cun|noted|alright|terima\s+kasih)(?:\s+(?:tuan|puan|encik|cik|dr\.?|prof\.?|semua|guys|team)(?:\s+[A-Z][a-zA-Z]+)?|\s+semua|\s+[A-Z][a-zA-Z]{2,20})?[\s.,!]+)+",
+    static RE_ACK1: FancySlot = LazyLock::new(|| {
+        make_fre(
+            r"(?i)^(?:(?:cadangan\s+yang\s+(?:(?:sangat|amat)\s+)?(?:bernas|bagus|baik|menarik|tepat)|nota\s+diambil|(?:sangat|amat)\s+(?:baik|bagus|membantu|jelas|menarik|tepat)|(?:saya\s+(?:amat\s+|sangat\s+)?)?setuju|selamat\s+(?:pagi|petang|tengah\s+hari|malam)|assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|salam\s+sejahtera|good\s+(?:morning|afternoon|evening)|hai|hello|difahami|baik(?:lah)?|faham|betul|cemerlang|bagus|cantik|cun|noted|alright|terima\s+kasih)(?:\s+(?:tuan|puan|encik|cik|dr\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|ir\.?|ts\.?|hj\.?|hjh\.?|datuk|dato\'?|tan\s+sri|semua|guys|team)(?:\s+[A-Z][a-zA-Z.'\-]+){0,3}|\s+semua|\s+[A-Z][a-zA-Z]{2,20}(?!\.))?[\s.,!]+)+",
         )
     });
     static RE_ACK2: ReSlot = LazyLock::new(|| {
         Regex::new(
-            r"(?i)^(?:(?:boleh|ya|ok(?:ey|ay)?)(?:\s+(?:tuan|puan|encik|cik|dr\.?|prof\.?|semua)(?:\s+[A-Z][a-zA-Z]+)?)?[.,!]+\s*)+",
+            r"(?i)^(?:(?:boleh|ya|ok(?:ey|ay)?)(?:\s+(?:tuan|puan|encik|cik|dr\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|ir\.?|ts\.?|hj\.?|hjh\.?|datuk|dato\'?|tan\s+sri|semua)(?:\s+[A-Z][a-zA-Z.'\-]+){0,3})?[.,!]+\s*)+",
         )
     });
     static RE_RHET: ReSlot = LazyLock::new(|| {
@@ -321,7 +321,7 @@ pub fn clean_spoken_dialogue_for_minutes(text: String) -> Result<String, String>
 
     let orig_s = py_strip(&text);
     let mut s = orig_s.to_string();
-    let r1 = re(&RE_ACK1)?;
+    let r1 = fre(&RE_ACK1)?;
     let r2 = re(&RE_ACK2)?;
     let r3 = re(&RE_RHET)?;
     let r4 = re(&RE_ENUM)?;
@@ -598,9 +598,30 @@ pub fn convert_to_third_person_minutes(
     }
     s = py_strip(&kept_open.join(" ")).to_string();
 
+    static RE_WELCOME: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(?:dan\s+)?selamat\s+datang\s+kepada\s+(.+?)\s+ke\s+(mesyuarat|sesi|bengkel)\s+(.+)$",
+        )
+    });
+
     if s.is_empty() || py_split_ws(&s).len() < 3 {
         return Ok(format!(
             "{chair_title} memulakan mesyuarat dan mengalu-alukan kehadiran semua ahli."
+        ));
+    }
+
+    if let Some(m_wel) = re(&RE_WELCOME)?.captures(&s) {
+        let guests = core::clean_common_bm_typos(
+            py_strip(m_wel.get(1).map(|m| m.as_str()).unwrap_or("")).to_string(),
+        )?;
+        let evt_type = py_strip(m_wel.get(2).map(|m| m.as_str()).unwrap_or("")).to_lowercase();
+        let evt_rest = core::clean_common_bm_typos(
+            py_strip(m_wel.get(3).map(|m| m.as_str()).unwrap_or(""))
+                .trim_end_matches('.')
+                .to_string(),
+        )?;
+        return Ok(format!(
+            "{chair_title} mengalu-alukan kehadiran {guests} ke {evt_type} {evt_rest}."
         ));
     }
 

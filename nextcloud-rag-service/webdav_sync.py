@@ -13,6 +13,7 @@ import logging
 import os
 import sqlite3
 import xml.etree.ElementTree as ET
+from contextlib import closing
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, unquote, urlparse
@@ -82,19 +83,19 @@ class NextcloudWebDAVSync:
 
     def _init_db(self) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self.state_db_path)), exist_ok=True)
-        with sqlite3.connect(self.state_db_path) as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS uploaded_files (
-                    filename TEXT PRIMARY KEY,
-                    sha256 TEXT NOT NULL,
-                    size_bytes INTEGER NOT NULL,
-                    uploaded_at TEXT NOT NULL,
-                    remote_url TEXT NOT NULL
+        with closing(sqlite3.connect(self.state_db_path)) as conn:
+            with conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS uploaded_files (
+                        filename TEXT PRIMARY KEY,
+                        sha256 TEXT NOT NULL,
+                        size_bytes INTEGER NOT NULL,
+                        uploaded_at TEXT NOT NULL,
+                        remote_url TEXT NOT NULL
+                    )
+                    """
                 )
-                """
-            )
-            conn.commit()
 
     def ensure_remote_folder(self) -> Tuple[bool, str]:
         """Ensure every segment of NEXTCLOUD_TARGET_FOLDER exists via WebDAV MKCOL."""
@@ -156,7 +157,7 @@ class NextcloudWebDAVSync:
             stats["errors"].append(dir_msg)
             return stats
 
-        with sqlite3.connect(self.state_db_path) as conn:
+        with closing(sqlite3.connect(self.state_db_path)) as conn:
             existing_map = {
                 row[0]: row[1]
                 for row in conn.execute("SELECT filename, sha256 FROM uploaded_files").fetchall()
@@ -196,20 +197,20 @@ class NextcloudWebDAVSync:
                         continue
 
                     now_iso = datetime.now(timezone.utc).isoformat()
-                    with sqlite3.connect(self.state_db_path) as conn:
-                        conn.execute(
-                            """
-                            INSERT INTO uploaded_files (filename, sha256, size_bytes, uploaded_at, remote_url)
-                            VALUES (?, ?, ?, ?, ?)
-                            ON CONFLICT(filename) DO UPDATE SET
-                                sha256=excluded.sha256,
-                                size_bytes=excluded.size_bytes,
-                                uploaded_at=excluded.uploaded_at,
-                                remote_url=excluded.remote_url
-                            """,
-                            (filename, file_hash, len(payload), now_iso, remote_url),
-                        )
-                        conn.commit()
+                    with closing(sqlite3.connect(self.state_db_path)) as conn:
+                        with conn:
+                            conn.execute(
+                                """
+                                INSERT INTO uploaded_files (filename, sha256, size_bytes, uploaded_at, remote_url)
+                                VALUES (?, ?, ?, ?, ?)
+                                ON CONFLICT(filename) DO UPDATE SET
+                                    sha256=excluded.sha256,
+                                    size_bytes=excluded.size_bytes,
+                                    uploaded_at=excluded.uploaded_at,
+                                    remote_url=excluded.remote_url
+                                """,
+                                (filename, file_hash, len(payload), now_iso, remote_url),
+                            )
                     stats["uploaded"] += 1
                     stats["uploaded_files"].append(filename)
                     logger.info("Uploaded PDF to Nextcloud: %s (%d bytes)", filename, len(payload))

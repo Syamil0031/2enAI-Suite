@@ -27,6 +27,19 @@ from doc_text_utils import (
     dedup_doc_heading,
 )
 
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def sanitize_xml_text(val: Any) -> str:
+    """Coerce arbitrary values to str and strip XML-illegal ASCII control characters for python-docx."""
+    if val is None:
+        return ""
+    if isinstance(val, (list, tuple)):
+        text = ", ".join(str(x) for x in val if x is not None)
+    else:
+        text = str(val)
+    return _XML_CTRL_RE.sub("", text)
+
 def set_cell_background(cell, hex_color: str):
     """Sets background shading of a docx table cell."""
     tcPr = cell._tc.get_or_add_tcPr()
@@ -113,7 +126,7 @@ def build_meeting_docx(
         header = section.header
         hp = header.paragraphs[0]
         hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        hdr_text = (title or "MINIT MESYUARAT").upper().strip()
+        hdr_text = sanitize_xml_text(title or "MINIT MESYUARAT").upper().strip()
         hdr_text = dedup_doc_heading(hdr_text)
         if len(hdr_text) > 42:
             hdr_text = hdr_text[:39] + "..."
@@ -211,11 +224,44 @@ def build_meeting_docx(
         formatted_actions.append({"bil": bil, "tindakan": tindakan, "pihak": pihak, "sasaran": sasaran})
 
     # Section 5: Penutup & Edaran
-    penutup_text = clean_speaker_prefix(str(d.get("penutup") or "Mesyuarat ditangguhkan dengan ucapan terima kasih."))
-    pengesahan_text = d.get("pengesahan_sebelum_edaran") or (
+    penutup_text = clean_speaker_prefix(sanitize_xml_text(d.get("penutup") or "Mesyuarat ditangguhkan dengan ucapan terima kasih."))
+    pengesahan_text = sanitize_xml_text(d.get("pengesahan_sebelum_edaran") or (
         "Tarikh, masa, lokasi, jawatan dan senarai kehadiran; nama penuh projek serta singkatan yang disebut; "
         "senarai dokumen wajib; keputusan sebenar dan status tandatangan serta laporan serahan."
-    )
+    ))
+
+    # Strip XML-illegal control characters across all rendered text fields
+    meeting_title = sanitize_xml_text(meeting_title)
+    tarikh_masa = sanitize_xml_text(tarikh_masa)
+    tempat_platform = sanitize_xml_text(tempat_platform)
+    pengerusi_kehadiran = sanitize_xml_text(pengerusi_kehadiran)
+    fokus_mesyuarat = sanitize_xml_text(fokus_mesyuarat)
+    asas_penyediaan = sanitize_xml_text(asas_penyediaan)
+    ucapan_pengerusi = [sanitize_xml_text(u) for u in ucapan_pengerusi]
+    perkara_dibincangkan = [
+        {
+            "tajuk": sanitize_xml_text(tp.get("tajuk", "") if isinstance(tp, dict) else tp),
+            "subpoints": [
+                sanitize_xml_text(sp)
+                for sp in (
+                    (tp.get("subpoints") or [])
+                    if isinstance(tp, dict) and isinstance(tp.get("subpoints"), list)
+                    else ([tp.get("subpoints")] if isinstance(tp, dict) and tp.get("subpoints") else [])
+                )
+            ],
+        }
+        for tp in perkara_dibincangkan
+    ]
+    keputusan_mesyuarat = [sanitize_xml_text(dec) for dec in keputusan_mesyuarat]
+    formatted_actions = [
+        {
+            "bil": sanitize_xml_text(a["bil"]),
+            "tindakan": sanitize_xml_text(a["tindakan"]),
+            "pihak": sanitize_xml_text(a["pihak"]),
+            "sasaran": sanitize_xml_text(a["sasaran"]),
+        }
+        for a in formatted_actions
+    ]
 
     # -------------------------------------------------------------------------
     # Render Document Content

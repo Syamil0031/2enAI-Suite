@@ -102,7 +102,7 @@ fn clean_doc_subpoint_text_inner(raw_sub: String, num_prefix: String) -> Result<
 
 /// `clean_doc_subpoint_text`.
 #[pyfunction]
-#[pyo3(name = "clean_doc_subpoint_text", signature = (raw_sub, num_prefix))]
+#[pyo3(name = "clean_doc_subpoint_text", signature = (raw_sub, num_prefix = String::new()))]
 fn clean_doc_subpoint_text(raw_sub: String, num_prefix: String) -> PyResult<String> {
     clean_doc_subpoint_text_inner(raw_sub, num_prefix).map_err(error)
 }

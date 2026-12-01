@@ -419,7 +419,7 @@ def segment_transcript_into_topics(
     )
     lead_greet_pat = re.compile(
         r'^(?:(?:ok(?:ey|ay)?|baik(?:lah)?|alright|so|jadi|bismillah(?:irrahmanirrahim)?|assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|salam\s+sejahtera|selamat\s+(?:pagi|petang|tengah\s+hari|malam)|good\s+(?:morning|afternoon|evening)|hai|hello)'
-        r'(?:\s+(?:semua|guys|team|rakan-rakan|kawan-kawan|ahli\s+mesyuarat|tuan-tuan\s+dan\s+puan-puan|(?:(?:encik|puan|cik|tuan|dr\.?|ir\.?|ts\.?|hj\.?|hjh\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|datuk|dato\'?)\s+)?[A-Z][a-zA-Z]{1,25}(?!\.)))?[\s,.!]+)+',
+        r'(?:\s+(?:semua|guys|team|rakan-rakan|kawan-kawan|ahli\s+mesyuarat|tuan-tuan\s+dan\s+puan-puan|(?:(?:encik|puan|cik|tuan|dr\.?|ir\.?|ts\.?|hj\.?|hjh\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|datuk|dato\'?)\s+)?[A-Z][a-zA-Z]{1,25}))?[\s,.!]+)+',
         re.IGNORECASE,
     )
     pure_welcome_pat = re.compile(

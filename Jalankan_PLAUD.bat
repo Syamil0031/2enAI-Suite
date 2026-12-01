@@ -93,7 +93,8 @@ if "%ERRORLEVEL%"=="0" (
 )
 
 echo       Memulakan AI Microservice di tetingkap latar belakang...
-start "PLAUD NOTE - AI Service" /min cmd /k "cd /d "%PROJECT_DIR%ai-service" && start.bat"
+set "AI_SERVICE_HOST=0.0.0.0"
+start "PLAUD NOTE - AI Service" /min cmd /k "cd /d "%PROJECT_DIR%ai-service" && set AI_SERVICE_HOST=0.0.0.0 && start.bat"
 
 echo       Menunggu AI Microservice bersedia [maksimum 30 saat]...
 set RETRIES=0
@@ -240,7 +241,8 @@ if not exist "%PROJECT_DIR%nextcloud-rag-service\start.bat" (
 )
 
 echo       Memulakan Nextcloud RAG Microservice di tetingkap latar belakang...
-start "PLAUD NOTE - Nextcloud RAG" /min cmd /k "cd /d "%PROJECT_DIR%nextcloud-rag-service" && start.bat"
+set "RAG_SERVICE_HOST=0.0.0.0"
+start "PLAUD NOTE - Nextcloud RAG" /min cmd /k "cd /d "%PROJECT_DIR%nextcloud-rag-service" && set RAG_SERVICE_HOST=0.0.0.0 && start.bat"
 
 echo       Menunggu Nextcloud RAG Microservice bersedia [maksimum 30 saat]...
 set RAG_RETRY=0

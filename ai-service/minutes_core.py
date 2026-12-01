@@ -133,12 +133,18 @@ _COMMON_BM_TYPOS = (
     (re.compile(r'\bmenguatkuasak\b', re.IGNORECASE), _case_preserve_repl('menguatkuasakan')),
     (re.compile(r'\bmengmuktamadkan\b', re.IGNORECASE), _case_preserve_repl('memuktamadkan')),
     (re.compile(r'\bmemulai\b', re.IGNORECASE), _case_preserve_repl('memulakan')),
-    (re.compile(r'\bmengongsikan\s+(?=(?:menyediakan|menyiapkan|menghantar|menyerahkan|melengkapkan|mengemas\s+kini|memuktamadkan|melaksanakan|menjalankan|menerbitkan|mengedarkan)\b)', re.IGNORECASE), ''),
     (re.compile(r'\buntuk\s+menyebabkan\b', re.IGNORECASE), _case_preserve_repl('supaya')),
     (re.compile(r'^(pengemas\s+kini)\b', re.IGNORECASE), _case_preserve_repl('pengemaskinian')),
     (re.compile(r'\bdilaksana\b', re.IGNORECASE), _case_preserve_repl('dilaksanakan')),
     (re.compile(r'\bdikirimkan\b', re.IGNORECASE), _case_preserve_repl('dihantarkan')),
     (re.compile(r'\bdikirim\b', re.IGNORECASE), _case_preserve_repl('dihantar')),
+    (
+        re.compile(
+            r'\bmengongsikan\s+((?:menyediakan|menyiapkan|menghantar|menyerahkan|melengkapkan|mengemas\s+kini|memuktamadkan|melaksanakan|menjalankan|menerbitkan|mengedarkan)\b)',
+            re.IGNORECASE,
+        ),
+        lambda m: _case_preserve_repl(m.group(1))(m),
+    ),
     (re.compile(r'\b([A-Z]{2,6})\s*\([A-Za-z\s]{3,35}\)'), r'\1'),
 )
 

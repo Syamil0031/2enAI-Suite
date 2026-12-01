@@ -1,15 +1,41 @@
 <?php
 /**
  * Skrip Automasi Setup Pangkalan Data MySQL
- * Boleh dijalankan melalui pelayar (browser) atau CLI: php setup_db.php
+ * CLI sahaja: php setup_db.php
  */
 
-header('Content-Type: text/plain; charset=utf-8');
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('Forbidden: CLI execution only.');
+}
+
+// Muat backend/.env tempatan jika pemboleh ubah persekitaran belum ditetapkan
+$envPath = __DIR__ . DIRECTORY_SEPARATOR . '.env';
+if (is_file($envPath) && is_readable($envPath)) {
+    $envLines = @file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if (is_array($envLines)) {
+        foreach ($envLines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '' || str_starts_with($trimmed, '#') || !str_contains($trimmed, '=')) {
+                continue;
+            }
+            [$k, $v] = explode('=', $trimmed, 2);
+            $k = trim($k);
+            $v = trim($v, " \t\n\r\0\x0B\"'");
+            if ($k !== '' && getenv($k) === false) {
+                putenv("{$k}={$v}");
+            }
+        }
+    }
+}
 
 $host = getenv('DB_HOST') ?: '127.0.0.1';
 $user = getenv('DB_USER') ?: 'root';
 $passEnv = getenv('DB_PASS');
-$pass = ($passEnv !== false && $passEnv !== '') ? $passEnv : '8080';
+$pass = ($passEnv !== false) ? $passEnv : '';
+if ($passEnv === false) {
+    fwrite(STDERR, "WARNING: DB_PASS environment variable is not set; using empty password.\n");
+}
 
 echo "========================================================\n";
 echo "  Memulakan Konfigurasi Pangkalan Data PLAUD NOTE\n";

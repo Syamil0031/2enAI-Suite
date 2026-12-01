@@ -4,6 +4,11 @@
  * Cara guna: php import_json.php "C:\Users\user\Downloads\transcript.json"
  */
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('Forbidden: CLI execution only.');
+}
+
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/services/AIServiceClient.php';
 require_once __DIR__ . '/services/JsonTranscriptParser.php';

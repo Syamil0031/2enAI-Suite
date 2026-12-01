@@ -156,6 +156,14 @@
       defaultStageTranscribing: "Transcribing",
       defaultStageWaiting: "Waiting",
       defaultDocumentName: "document",
+      processingSteps: "Processing steps",
+      toggleProcessingSteps: "Toggle processing steps",
+      inlineActionProcessMeetingRunning: "Preparing meeting minutes",
+      inlineActionProcessMeetingDone: "Prepared meeting minutes",
+      inlineActionTranscribeVttRunning: "Transcribing audio to VTT",
+      inlineActionTranscribeVttDone: "Transcribed audio to VTT",
+      inlineActionListFilesRunning: "Checking uploaded meeting files",
+      inlineActionListFilesDone: "Checked uploaded meeting files",
     },
     bm: {
       langSwitchAria: "Tukar bahasa antaramuka",
@@ -301,6 +309,14 @@
       defaultStageTranscribing: "Mentranskrip",
       defaultStageWaiting: "Menunggu",
       defaultDocumentName: "dokumen",
+      processingSteps: "Langkah pemprosesan",
+      toggleProcessingSteps: "Togol langkah pemprosesan",
+      inlineActionProcessMeetingRunning: "Menyediakan minit mesyuarat",
+      inlineActionProcessMeetingDone: "Minit mesyuarat telah disediakan",
+      inlineActionTranscribeVttRunning: "Mentranskripsi audio ke VTT",
+      inlineActionTranscribeVttDone: "Audio telah ditranskripsi ke VTT",
+      inlineActionListFilesRunning: "Menyemak fail mesyuarat yang dimuat naik",
+      inlineActionListFilesDone: "Fail mesyuarat telah disemak",
     },
   };
 
@@ -418,6 +434,7 @@
     volumeX: svgIcon(`<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>`),
     book: svgIcon(`<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>`),
     tag: svgIcon(`<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>`),
+    sparkle: svgIcon(`<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>`),
   };
 
   let currentJobId = null;
@@ -427,6 +444,7 @@
   let isBusy = false;
   let busyAction = null;
   let statusMsg = "";
+  let statusI18n = null;
   let statusType = "info";
   let audioEl = null;
   let activeCueId = null;
@@ -434,13 +452,22 @@
   let isProgrammaticSeek = false;
   let hasUnsavedChanges = false;
   let unsavedIndicatorEl = null;
+  let isSpeakersOpen = window.innerWidth >= 640;
   let isFindReplaceOpen = false;
   let findQuery = "";
   let replaceQuery = "";
   let findStatusMsg = "";
+  let findStatusI18n = null;
+  let lastDeletedSegment = null;
+  let undoToastTimer = null;
+  let pendingFocusCueId = null;
   let lastHighlightedCueIndex = -1;
   let cueItemEls = [];
+  let canvasFlowHostEl = null;
   const seenJobIds = new Set();
+  const collapsedFlowJobIds = new Set();
+  const expandedRecentFlowJobIds = new Set();
+  const lastActiveFlowStepByJob = new Map();
 
   if (!window.__PLAUD_BEFOREUNLOAD_BOUND__) {
     window.__PLAUD_BEFOREUNLOAD_BOUND__ = true;
@@ -762,14 +789,87 @@
       gap: 8px;
       align-items: center;
       margin-top: 8px;
+      flex-wrap: nowrap;
+      min-width: 0;
+    }
+    .a2ui-speaker-row .a2ui-input {
+      min-width: 0;
+      width: 100%;
+    }
+    .a2ui-speaker-row .a2ui-btn {
+      flex-shrink: 0;
     }
     .a2ui-speaker-label {
-      min-width: 92px;
+      min-width: 76px;
+      max-width: 110px;
       font-size: 12px;
       color: var(--plaud-text-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .a2ui-collapsible-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: var(--plaud-text);
+      cursor: pointer;
+      text-align: left;
+    }
+    .a2ui-collapsible-chevron {
+      font-size: 11px;
+      color: var(--plaud-text-muted);
+      transition: transform 150ms ease;
+    }
+    .a2ui-undo-toast {
+      position: sticky;
+      bottom: 12px;
+      margin: 0 14px 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: #1f2937;
+      color: #f9fafb;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      z-index: 30;
+    }
+    .a2ui-undo-btn {
+      background: #3b82f6;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .a2ui-undo-btn:hover {
+      background: #2563eb;
+    }
+    @media (max-width: 640px) {
+      .a2ui-speaker-row {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .a2ui-speaker-label {
+        width: 100%;
+        max-width: none;
+      }
+      .a2ui-speaker-row .a2ui-input {
+        flex: 1 1 140px;
+      }
     }
     .a2ui-input,
     .a2ui-textarea {
@@ -1402,8 +1502,46 @@
       flex: 1;
       border: 1px solid var(--plaud-border);
       border-radius: 8px;
-      background: #1e1e1e;
+      background: #ffffff;
       display: block;
+    }
+    .a2ui-pdf-loading {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--plaud-text-muted);
+      font-size: 13px;
+      border: 1px solid var(--plaud-border);
+      border-radius: 8px;
+      background: var(--plaud-surface);
+    }
+
+    /* Keep LibreChat error/status toasts below the header bar with safe z-index */
+    .toast-root,
+    [data-radix-toast-viewport],
+    div[class*="toast-root"] {
+      top: 64px !important;
+      z-index: 10050 !important;
+    }
+    .plaud-toast-close-btn {
+      margin-left: 10px;
+      background: rgba(255, 255, 255, 0.18);
+      border: none;
+      color: inherit;
+      border-radius: 4px;
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 14px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .plaud-toast-close-btn:hover {
+      background: rgba(255, 255, 255, 0.32);
     }
 
     /* Global AI Queue Far-Left Rail Button & Full-Workspace View */
@@ -1829,6 +1967,117 @@
       }
     }
 
+    /* Gemini-Style Processing Flow Drawer */
+    .plaud-flow-drawer {
+      margin-top: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .plaud-flow-drawer-canvas {
+      margin: 0 0 12px 0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--plaud-surface);
+      border: 1px solid var(--plaud-border);
+    }
+    .plaud-inline-flow-host {
+      display: block !important;
+      position: relative !important;
+      float: none !important;
+      clear: both !important;
+      width: 100% !important;
+      height: auto !important;
+      min-height: 0 !important;
+      margin: 8px 0 14px 0 !important;
+      box-sizing: border-box !important;
+    }
+    .plaud-flow-drawer-inline {
+      position: relative;
+      width: 100%;
+      height: auto;
+      margin-top: 0;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: var(--plaud-surface);
+      border: 1px solid var(--plaud-border);
+      box-sizing: border-box;
+    }
+    .plaud-flow-toggle {
+      align-self: flex-start;
+      background: transparent;
+      border: none;
+      padding: 2px 4px;
+      margin-left: -4px;
+      border-radius: 6px;
+      color: var(--plaud-text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: color 150ms ease, background 150ms ease;
+    }
+    .plaud-flow-toggle:hover {
+      color: var(--plaud-text);
+      background: var(--plaud-btn-ghost-hover);
+    }
+    .plaud-flow-sparkle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--plaud-ts-end-fg);
+      flex-shrink: 0;
+    }
+    .plaud-flow-sparkle.is-running svg {
+      animation: plaudFlowSparklePulse 2s ease-in-out infinite;
+    }
+    @keyframes plaudFlowSparklePulse {
+      0%, 100% { opacity: 0.7; transform: scale(0.95); }
+      50% { opacity: 1; transform: scale(1.08); }
+    }
+    .plaud-flow-chevron {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 160ms ease;
+    }
+    .plaud-flow-toggle[aria-expanded="false"] .plaud-flow-chevron {
+      transform: rotate(-90deg);
+    }
+    .plaud-flow-list {
+      margin-left: 6px;
+      padding-left: 12px;
+      border-left: 1.5px solid var(--plaud-border-strong);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .plaud-flow-list[hidden] {
+      display: none;
+    }
+    .plaud-flow-step {
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--plaud-text-muted);
+      opacity: 0.72;
+      transition: color 180ms ease, opacity 180ms ease;
+      word-break: break-word;
+    }
+    .plaud-flow-step.is-active {
+      color: var(--plaud-text);
+      opacity: 1;
+      font-weight: 500;
+    }
+    .plaud-flow-step.is-active.is-entering {
+      animation: plaudFlowStepIn 220ms ease-out;
+    }
+    @keyframes plaudFlowStepIn {
+      from { opacity: 0.25; transform: translateY(2px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
     /* Persistent Custom Glossary Card (Kamus Istilah Syarikat) */
     #plaud-queue-polled-root {
       display: flex;
@@ -1968,9 +2217,12 @@
 
   let activePanelView = "vtt";
   let currentPdfInlineUrl = "";
+  let currentPdfBlobUrl = "";
+  let pdfFetchAbortController = null;
   let pdfHeaderTitleEl = null;
   let pdfHeaderSubEl = null;
   let pdfCloseBtnEl = null;
+  let pdfBodyEl = null;
   let pdfIframeEl = null;
   let pdfDownloadLinkEl = null;
   let pdfNewTabLinkEl = null;
@@ -2051,6 +2303,33 @@
     return count;
   }
 
+  function unmountPdfPreview() {
+    if (pdfFetchAbortController) {
+      try { pdfFetchAbortController.abort(); } catch {}
+      pdfFetchAbortController = null;
+    }
+    if (pdfIframeEl) {
+      try { pdfIframeEl.src = "about:blank"; } catch {}
+      try { pdfIframeEl.remove(); } catch {}
+      pdfIframeEl = null;
+    }
+    if (currentPdfBlobUrl) {
+      try { URL.revokeObjectURL(currentPdfBlobUrl); } catch {}
+      currentPdfBlobUrl = "";
+    }
+    currentPdfInlineUrl = "";
+    pdfHeaderTitleEl = null;
+    pdfHeaderSubEl = null;
+    pdfCloseBtnEl = null;
+    pdfBodyEl = null;
+    pdfDownloadLinkEl = null;
+    pdfNewTabLinkEl = null;
+    if (pdfView) {
+      pdfView.textContent = "";
+      pdfView.style.display = "none";
+    }
+  }
+
   function closePanel() {
     isOpen = false;
     previewStopAt = null;
@@ -2058,7 +2337,7 @@
       audioEl.pause();
     }
     clearLiveCueHighlight();
-    clearLiveCueHighlight();
+    unmountPdfPreview();
     document.body.classList.remove("plaud-a2ui-open");
   }
 
@@ -2074,7 +2353,7 @@
   }
 
   function ensurePdfPreviewDom() {
-    if (pdfIframeEl) return;
+    if (pdfBodyEl && pdfHeaderSubEl) return;
     pdfView.textContent = "";
 
     const header = document.createElement("div");
@@ -2105,12 +2384,8 @@
     headerActions.appendChild(pdfCloseBtnEl);
     header.appendChild(headerActions);
 
-    const body = document.createElement("div");
-    body.className = "a2ui-pdf-body";
-    pdfIframeEl = document.createElement("iframe");
-    pdfIframeEl.className = "a2ui-pdf-iframe";
-    pdfIframeEl.title = t("pdfPreviewTitle");
-    body.appendChild(pdfIframeEl);
+    pdfBodyEl = document.createElement("div");
+    pdfBodyEl.className = "a2ui-pdf-body";
 
     const footer = document.createElement("div");
     footer.className = "a2ui-footer";
@@ -2127,7 +2402,55 @@
     setButtonIconLabel(pdfNewTabLinkEl, SVG.externalLink, t("openNewTab"));
 
     footer.append(pdfDownloadLinkEl, pdfNewTabLinkEl);
-    pdfView.append(header, body, footer);
+    pdfView.append(header, pdfBodyEl, footer);
+  }
+
+  async function loadPdfIntoIframe(inlineUrl) {
+    if (!pdfBodyEl) return;
+    if (pdfFetchAbortController) {
+      try { pdfFetchAbortController.abort(); } catch {}
+    }
+    const controller = new AbortController();
+    pdfFetchAbortController = controller;
+
+    if (pdfIframeEl) {
+      try { pdfIframeEl.src = "about:blank"; } catch {}
+      try { pdfIframeEl.remove(); } catch {}
+      pdfIframeEl = null;
+    }
+    if (currentPdfBlobUrl) {
+      try { URL.revokeObjectURL(currentPdfBlobUrl); } catch {}
+      currentPdfBlobUrl = "";
+    }
+
+    pdfBodyEl.textContent = "";
+    const loadingEl = document.createElement("div");
+    loadingEl.className = "a2ui-pdf-loading";
+    loadingEl.textContent = currentLang === "ms" ? "Memuatkan pratonton PDF..." : "Loading PDF preview...";
+    pdfBodyEl.appendChild(loadingEl);
+
+    let frameSrc = inlineUrl;
+    try {
+      const resp = await fetch(inlineUrl, { signal: controller.signal, credentials: "omit" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const buf = await resp.arrayBuffer();
+      if (controller.signal.aborted || !isOpen || activePanelView !== "pdf") return;
+      const blob = new Blob([buf], { type: "application/pdf" });
+      currentPdfBlobUrl = URL.createObjectURL(blob);
+      frameSrc = `${currentPdfBlobUrl}#toolbar=1&view=FitH`;
+    } catch (err) {
+      if (controller.signal.aborted || !isOpen || activePanelView !== "pdf") return;
+      // Fallback to direct inline URL if blob fetch fails
+      frameSrc = inlineUrl;
+    }
+
+    if (controller.signal.aborted || !isOpen || activePanelView !== "pdf" || !pdfBodyEl) return;
+    pdfBodyEl.textContent = "";
+    pdfIframeEl = document.createElement("iframe");
+    pdfIframeEl.className = "a2ui-pdf-iframe";
+    pdfIframeEl.title = t("pdfPreviewTitle");
+    pdfIframeEl.src = frameSrc;
+    pdfBodyEl.appendChild(pdfIframeEl);
   }
 
   function openPdfPreview(pdfHref, rawFilename) {
@@ -2159,11 +2482,6 @@
     pdfHeaderSubEl.title = fullName;
     pdfHeaderSubEl.textContent = displayName;
 
-    if (currentPdfInlineUrl !== inlineUrl) {
-      currentPdfInlineUrl = inlineUrl;
-      pdfIframeEl.src = inlineUrl;
-    }
-
     pdfDownloadLinkEl.href = downloadUrl;
     pdfDownloadLinkEl.setAttribute("download", fullName);
     pdfNewTabLinkEl.href = inlineUrl;
@@ -2173,10 +2491,16 @@
     pdfView.style.display = "flex";
     isOpen = true;
     document.body.classList.add("plaud-a2ui-open");
+
+    if (currentPdfInlineUrl !== inlineUrl || !pdfIframeEl) {
+      currentPdfInlineUrl = inlineUrl;
+      loadPdfIntoIframe(inlineUrl);
+    }
   }
 
   async function openCanvas(jobId, opts = {}) {
     if (!jobId) return;
+    unmountPdfPreview();
     if (currentJobId === jobId && currentSurface) {
       activePanelView = "vtt";
       pdfView.style.display = "none";
@@ -2301,6 +2625,10 @@
       : t("savingToNextcloud");
     statusType = "info";
     renderPanel();
+    if (actionName === "generate_minutes") {
+      fetchQueueStatus();
+      scheduleQueuePoll();
+    }
     try {
       const resp = await fetch(`${API_BASE}/api/v1/canvas/${encodeURIComponent(currentJobId)}/action`, {
         method: "POST",
@@ -2318,18 +2646,25 @@
       }
       if (actionName === "save_vtt_nextcloud") {
         setUnsavedChanges(false);
+        statusI18n = { key: "savedToNextcloud", vars: {} };
+        statusMsg = t("savedToNextcloud");
+      } else {
+        statusI18n = null;
+        statusMsg = data.message || t("actionSucceeded");
       }
-      statusMsg = actionName === "save_vtt_nextcloud"
-        ? (data.message || t("savedToNextcloud"))
-        : (data.message || t("actionSucceeded"));
       statusType = "success";
     } catch (err) {
+      statusI18n = null;
       statusMsg = t("errorPrefix", { error: err.message });
       statusType = "error";
     } finally {
       isBusy = false;
       busyAction = null;
       renderPanel();
+      if (actionName === "generate_minutes") {
+        fetchQueueStatus();
+        scheduleQueuePoll();
+      }
     }
   }
 
@@ -2946,11 +3281,19 @@
     const body = document.createElement("div");
     body.className = "a2ui-body";
 
-    if (statusMsg) {
+    const resolvedStatusText = statusI18n ? t(statusI18n.key, statusI18n.vars) : statusMsg;
+    if (resolvedStatusText) {
       const st = document.createElement("div");
       st.className = `a2ui-status ${statusType}`;
-      st.textContent = statusMsg;
+      st.textContent = resolvedStatusText;
       body.appendChild(st);
+    }
+
+    canvasFlowHostEl = null;
+    if (isBusy && busyAction === "generate_minutes") {
+      canvasFlowHostEl = document.createElement("div");
+      body.appendChild(canvasFlowHostEl);
+      updateCanvasFlowHost();
     }
 
     if (mode === "vtt") {
@@ -2958,40 +3301,54 @@
       if (speakers.length > 0) {
         const spkCard = document.createElement("div");
         spkCard.className = "a2ui-card";
-        const spkHeading = document.createElement("div");
+        const spkToggle = document.createElement("button");
+        spkToggle.type = "button";
+        spkToggle.className = "a2ui-collapsible-head";
+        spkToggle.setAttribute("aria-expanded", isSpeakersOpen ? "true" : "false");
+        const spkHeading = document.createElement("span");
         spkHeading.className = "a2ui-section-title";
-        spkHeading.style.marginBottom = "4px";
-        spkHeading.textContent = t("speakersHeading");
-        spkCard.appendChild(spkHeading);
+        spkHeading.textContent = `${t("speakersHeading")} (${speakers.length})`;
+        const spkChevron = document.createElement("span");
+        spkChevron.className = "a2ui-collapsible-chevron";
+        spkChevron.textContent = isSpeakersOpen ? "▲" : "▼";
+        spkToggle.append(spkHeading, spkChevron);
+        spkToggle.onclick = () => {
+          isSpeakersOpen = !isSpeakersOpen;
+          renderPanel();
+        };
+        spkCard.appendChild(spkToggle);
 
-        speakers.forEach((spk) => {
-          const row = document.createElement("div");
-          row.className = "a2ui-speaker-row";
-          const lbl = document.createElement("span");
-          lbl.className = "a2ui-speaker-label";
-          lbl.title = spk;
-          lbl.textContent = spk;
-          const inp = document.createElement("input");
-          inp.type = "text";
-          inp.className = "a2ui-input";
-          inp.style.flex = "1";
-          inp.placeholder = t("speakerPlaceholder");
-          const applyBtn = document.createElement("button");
-          applyBtn.type = "button";
-          applyBtn.className = "a2ui-btn a2ui-btn-secondary";
-          applyBtn.textContent = t("renameBtn");
-          applyBtn.onclick = () => {
-            const newName = inp.value.trim();
-            if (!newName || newName === spk) return;
-            cuesState = cuesState.map((c) => (c.speaker === spk ? { ...c, speaker: newName } : c));
-            setUnsavedChanges(true);
-            statusMsg = t("speakerRenamedNotice", { oldName: spk, newName });
-            statusType = "info";
-            renderPanel();
-          };
-          row.append(lbl, inp, applyBtn);
-          spkCard.appendChild(row);
-        });
+        if (isSpeakersOpen) {
+          speakers.forEach((spk) => {
+            const row = document.createElement("div");
+            row.className = "a2ui-speaker-row";
+            const lbl = document.createElement("span");
+            lbl.className = "a2ui-speaker-label";
+            lbl.title = spk;
+            lbl.textContent = spk;
+            const inp = document.createElement("input");
+            inp.type = "text";
+            inp.className = "a2ui-input";
+            inp.style.flex = "1";
+            inp.placeholder = t("speakerPlaceholder");
+            const applyBtn = document.createElement("button");
+            applyBtn.type = "button";
+            applyBtn.className = "a2ui-btn a2ui-btn-secondary";
+            applyBtn.textContent = t("renameBtn");
+            applyBtn.onclick = () => {
+              const newName = inp.value.trim();
+              if (!newName || newName === spk) return;
+              cuesState = cuesState.map((c) => (c.speaker === spk ? { ...c, speaker: newName } : c));
+              setUnsavedChanges(true);
+              statusI18n = { key: "speakerRenamedNotice", vars: { oldName: spk, newName } };
+              statusMsg = t("speakerRenamedNotice", { oldName: spk, newName });
+              statusType = "info";
+              renderPanel();
+            };
+            row.append(lbl, inp, applyBtn);
+            spkCard.appendChild(row);
+          });
+        }
         body.appendChild(spkCard);
       }
 
@@ -3019,14 +3376,18 @@
       addBtn.style.padding = "5px 10px";
       setButtonIconLabel(addBtn, SVG.plus, t("addSegmentBtn"));
       addBtn.onclick = () => {
-        const lastEnd = cuesState.length ? Number(cuesState[cuesState.length - 1].end || 0) : 0;
+        const lastCue = cuesState.length ? cuesState[cuesState.length - 1] : null;
+        const lastEnd = lastCue ? Number(lastCue.end || 0) : 0;
+        const lastSpeaker = (lastCue && String(lastCue.speaker || "").trim()) || "Speaker_1";
+        const newId = `cue_${Date.now()}`;
         cuesState.push({
-          id: `cue_${Date.now()}`,
+          id: newId,
           start: Number(lastEnd.toFixed(2)),
           end: Number((lastEnd + 3).toFixed(2)),
-          speaker: "Speaker_1",
+          speaker: lastSpeaker,
           text: "",
         });
+        pendingFocusCueId = newId;
         setUnsavedChanges(true);
         renderPanel();
       };
@@ -3069,7 +3430,7 @@
 
       const findStatusEl = document.createElement("span");
       findStatusEl.className = "a2ui-find-status";
-      findStatusEl.textContent = findStatusMsg;
+      findStatusEl.textContent = findStatusI18n ? t(findStatusI18n.key, findStatusI18n.vars) : findStatusMsg;
 
       findMeta.append(matchBadge, findStatusEl);
 
@@ -3116,6 +3477,7 @@
           }
         });
         setUnsavedChanges(true);
+        findStatusI18n = { key: "matchesReplaced", vars: { count: total } };
         findStatusMsg = t("matchesReplaced", { count: total });
         findStatusEl.textContent = findStatusMsg;
         refreshFindCounter();
@@ -3172,7 +3534,17 @@
         delBtn.setAttribute("aria-label", t("deleteSegment"));
         delBtn.innerHTML = SVG.trash;
         delBtn.onclick = () => {
-          cuesState.splice(idx, 1);
+          const [removed] = cuesState.splice(idx, 1);
+          if (removed) {
+            lastDeletedSegment = { cue: removed, index: idx };
+            if (undoToastTimer) clearTimeout(undoToastTimer);
+            undoToastTimer = setTimeout(() => {
+              lastDeletedSegment = null;
+              undoToastTimer = null;
+              const existingToast = vttView.querySelector(".a2ui-undo-toast");
+              if (existingToast) existingToast.remove();
+            }, 5500);
+          }
           setUnsavedChanges(true);
           renderPanel();
         };
@@ -3529,19 +3901,21 @@
 
       footer.append(saveBtn, dlVttBtn, unsavedIndicatorEl);
     } else {
-      if (dm.pdf_download_url) {
+      const safePdfUrl = sanitizeHttpUrl(dm.pdf_download_url);
+      if (safePdfUrl) {
         const pdfLink = document.createElement("a");
         pdfLink.className = "a2ui-btn a2ui-btn-primary";
-        pdfLink.href = dm.pdf_download_url;
+        pdfLink.href = safePdfUrl;
         pdfLink.target = "_blank";
         pdfLink.rel = "noopener noreferrer";
         setButtonIconLabel(pdfLink, SVG.download, t("downloadPdf"));
         footer.appendChild(pdfLink);
       }
-      if (dm.docx_download_url) {
+      const safeDocxUrl = sanitizeHttpUrl(dm.docx_download_url);
+      if (safeDocxUrl) {
         const docxLink = document.createElement("a");
         docxLink.className = "a2ui-btn a2ui-btn-secondary";
-        docxLink.href = dm.docx_download_url;
+        docxLink.href = safeDocxUrl;
         docxLink.target = "_blank";
         docxLink.rel = "noopener noreferrer";
         setButtonIconLabel(docxLink, SVG.download, t("downloadDocx"));
@@ -3556,7 +3930,48 @@
         footer.appendChild(backBtn);
       }
     }
+    if (mode === "vtt" && lastDeletedSegment) {
+      const undoToast = document.createElement("div");
+      undoToast.className = "a2ui-undo-toast";
+      undoToast.setAttribute("role", "status");
+      const undoMsg = document.createElement("span");
+      undoMsg.textContent = currentLang === "bm" ? "Segmen dipadam" : "Segment deleted";
+      const undoBtn = document.createElement("button");
+      undoBtn.type = "button";
+      undoBtn.className = "a2ui-undo-btn";
+      undoBtn.textContent = currentLang === "bm" ? "Batal" : "Undo";
+      undoBtn.onclick = () => {
+        if (!lastDeletedSegment) return;
+        const { cue, index } = lastDeletedSegment;
+        const insertAt = Math.min(Math.max(0, index), cuesState.length);
+        cuesState.splice(insertAt, 0, cue);
+        lastDeletedSegment = null;
+        if (undoToastTimer) {
+          clearTimeout(undoToastTimer);
+          undoToastTimer = null;
+        }
+        setUnsavedChanges(true);
+        renderPanel();
+      };
+      undoToast.append(undoMsg, undoBtn);
+      vttView.appendChild(undoToast);
+    }
     vttView.appendChild(footer);
+
+    if (pendingFocusCueId) {
+      const targetId = pendingFocusCueId;
+      pendingFocusCueId = null;
+      const idx = cuesState.findIndex((c) => c.id === targetId);
+      if (idx >= 0 && cueItemEls[idx]) {
+        requestAnimationFrame(() => {
+          const el = cueItemEls[idx];
+          if (!el) return;
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          const ta = el.querySelector("textarea");
+          if (ta) ta.focus();
+        });
+      }
+    }
   }
 
   function enhanceVttPreviews() {
@@ -3614,10 +4029,30 @@
     });
   }
 
+  function sanitizeHttpUrl(rawUrl) {
+    const s = String(rawUrl || "").trim();
+    if (!s) return null;
+    if (/^\/(?!\/)/.test(s)) {
+      return s;
+    }
+    try {
+      const parsed = new URL(s, window.location.origin);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   function extractVttFilenameFromHref(href) {
     if (!href || !href.includes("/api/v1/vtt/")) return null;
+    const safeHref = sanitizeHttpUrl(href);
+    if (!safeHref) return null;
     try {
-      const parsed = new URL(href, window.location.origin);
+      const parsed = new URL(safeHref, window.location.origin);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
       const pathname = parsed.pathname || "";
       if (!pathname.includes("/api/v1/vtt/") || !/\.vtt$/i.test(pathname)) {
         return null;
@@ -3724,10 +4159,13 @@
         actions.appendChild(createOpenCanvasCardBtn(jobId));
       }
 
+      const safeVttHref = sanitizeHttpUrl(href);
+      if (!safeVttHref) return;
+
       const dlBtn = document.createElement("a");
       dlBtn.className = "plaud-vtt-file-dl";
       dlBtn.dataset.plaudVttDlBtn = "true";
-      dlBtn.href = href;
+      dlBtn.href = safeVttHref;
       dlBtn.setAttribute("download", filename);
       dlBtn.rel = "noopener noreferrer";
       setButtonIconLabel(dlBtn, SVG.download, t("downloadVtt"));
@@ -4767,6 +5205,118 @@
     queueShellBuilt = true;
   }
 
+  function getLocalizedFlowStepText(step) {
+    if (!step || typeof step !== "object") return "";
+    const enTxt = String(step.en || "").trim();
+    const bmTxt = String(step.bm || "").trim();
+    return currentLang === "en" ? (enTxt || bmTxt) : (bmTxt || enTxt);
+  }
+
+  function createFlowDrawerEl(jobId, flowSteps, isRunning, extraClass = "") {
+    const safeSteps = Array.isArray(flowSteps)
+      ? flowSteps.filter((s) => s && typeof s === "object" && (s.en || s.bm))
+      : [];
+    if (safeSteps.length === 0) return null;
+
+    const cleanId = String(jobId || "active");
+    let isExpanded = isRunning
+      ? !collapsedFlowJobIds.has(cleanId)
+      : expandedRecentFlowJobIds.has(cleanId);
+
+    const drawer = document.createElement("div");
+    drawer.className = extraClass ? `plaud-flow-drawer ${extraClass}` : "plaud-flow-drawer";
+
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = "plaud-flow-toggle";
+    toggleBtn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+    toggleBtn.setAttribute("aria-label", t("toggleProcessingSteps"));
+
+    const sparkleSpan = document.createElement("span");
+    sparkleSpan.className = isRunning ? "plaud-flow-sparkle is-running" : "plaud-flow-sparkle";
+    sparkleSpan.setAttribute("aria-hidden", "true");
+    sparkleSpan.innerHTML = SVG.sparkle;
+
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = t("processingSteps");
+
+    const chevronSpan = document.createElement("span");
+    chevronSpan.className = "plaud-flow-chevron";
+    chevronSpan.setAttribute("aria-hidden", "true");
+    chevronSpan.innerHTML = SVG.chevron;
+
+    toggleBtn.append(sparkleSpan, labelSpan, chevronSpan);
+
+    const listEl = document.createElement("div");
+    listEl.className = "plaud-flow-list";
+    listEl.hidden = !isExpanded;
+
+    const latestIdx = safeSteps.length - 1;
+    const latestStep = safeSteps[latestIdx];
+    const latestSig = `${safeSteps.length}:${latestStep?.key || ""}:${latestStep?.en || ""}`;
+    const prevSig = lastActiveFlowStepByJob.get(cleanId);
+    const hasNewActiveStep = Boolean(isRunning && prevSig && prevSig !== latestSig);
+    lastActiveFlowStepByJob.set(cleanId, latestSig);
+
+    safeSteps.forEach((step, idx) => {
+      const stepEl = document.createElement("div");
+      const isLast = idx === latestIdx;
+      let cls = "plaud-flow-step";
+      if (isLast && isRunning) {
+        cls += hasNewActiveStep ? " is-active is-entering" : " is-active";
+      } else if (isLast && !isRunning) {
+        cls += " is-active";
+      }
+      stepEl.className = cls;
+      stepEl.textContent = getLocalizedFlowStepText(step);
+      listEl.appendChild(stepEl);
+    });
+
+    toggleBtn.addEventListener("click", () => {
+      isExpanded = !isExpanded;
+      if (isRunning) {
+        if (isExpanded) {
+          collapsedFlowJobIds.delete(cleanId);
+        } else {
+          collapsedFlowJobIds.add(cleanId);
+        }
+      } else {
+        if (isExpanded) {
+          expandedRecentFlowJobIds.add(cleanId);
+        } else {
+          expandedRecentFlowJobIds.delete(cleanId);
+        }
+      }
+      toggleBtn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+      listEl.hidden = !isExpanded;
+    });
+
+    drawer.append(toggleBtn, listEl);
+    return drawer;
+  }
+
+  function updateCanvasFlowHost() {
+    if (!canvasFlowHostEl) return;
+    canvasFlowHostEl.textContent = "";
+    if (!isBusy || busyAction !== "generate_minutes") return;
+    const sourceData = lastQueueData || queueStatusData || {};
+    const active = sourceData?.active && typeof sourceData.active === "object" ? sourceData.active : null;
+    const activeSteps = Array.isArray(active?.flow_steps) && active.flow_steps.length > 0
+      ? active.flow_steps
+      : [
+          {
+            key: "minutes_read",
+            en: "Reading and indexing meeting transcript",
+            bm: "Membaca dan mengindeks transkrip mesyuarat",
+          },
+        ];
+    const flowId = active?.id || (currentJobId ? `canvas-${currentJobId}` : "canvas-minutes");
+    const drawer = createFlowDrawerEl(flowId, activeSteps, true, "plaud-flow-drawer-canvas");
+    if (drawer) {
+      canvasFlowHostEl.appendChild(drawer);
+    }
+  }
+
   function renderQueuePanel() {
     if (isQueueOpen) {
       updateQueuePanelOffset();
@@ -4924,6 +5474,10 @@
       submeta.append(dot2, etaEl);
 
       main.append(top, progTrack, submeta);
+      const activeFlowDrawer = createFlowDrawerEl(activeId, active.flow_steps, true);
+      if (activeFlowDrawer) {
+        main.appendChild(activeFlowDrawer);
+      }
 
       const rowActions = document.createElement("div");
       rowActions.className = "plaud-q-row-actions";
@@ -5145,6 +5699,10 @@
         submeta.append(pill, durEl);
 
         main.append(top, submeta);
+        const recentFlowDrawer = createFlowDrawerEl(rId, item.flow_steps, false);
+        if (recentFlowDrawer) {
+          main.appendChild(recentFlowDrawer);
+        }
 
         const rowActions = document.createElement("div");
         rowActions.className = "plaud-q-row-actions";
@@ -5344,10 +5902,15 @@
         lastQueueFetchedAtMs = Date.now();
         queueStatusData = data;
         lastQueueData = data;
+        cacheFlowStepsFromQueueData(data);
         updateQueueBadge();
         if (isQueueOpen) {
           renderQueuePanel();
         }
+        if (isOpen && activePanelView === "vtt" && isBusy && busyAction === "generate_minutes") {
+          updateCanvasFlowHost();
+        }
+        updateInlineChatFlows();
       }
     } catch (err) {
       if (manual && err?.name !== "AbortError") {
@@ -5381,7 +5944,7 @@
       queuePollTimer = null;
     }
     if (document.hidden) return;
-    const intervalMs = isQueueOpen ? 3000 : 10000;
+    const intervalMs = (isQueueOpen || (isBusy && busyAction === "generate_minutes") || hasActiveInlineFlow()) ? 2000 : 10000;
     queuePollTimer = setTimeout(async () => {
       await fetchQueueStatus();
       scheduleQueuePoll();
@@ -5449,35 +6012,790 @@
     document.querySelectorAll('[data-plaud-doc-dl-btn="true"]').forEach((btn) => {
       setButtonIconLabel(btn, SVG.download, t("downloadBtn"));
     });
+    document.querySelectorAll("[data-plaud-action-kind]").forEach((el) => {
+      if (el.dataset.plaudInlineFlow === "true") return;
+      const kind = el.dataset.plaudActionKind || "";
+      const isRunning = el.dataset.plaudActionRunning === "1";
+      const label = getInlineActionLabel(kind, isRunning);
+      if (!label) return;
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node) {
+        if ((node.nodeValue || "").trim()) {
+          node.nodeValue = label;
+          break;
+        }
+        node = walker.nextNode();
+      }
+    });
+    updateInlineChatFlows();
+  }
+
+  const INLINE_ACTION_RE = /\b(process_meeting_file|transcribe_audio_to_vtt|list_meeting_files)(?:_action[a-zA-Z0-9_-]*)?\b/i;
+  const INLINE_RUNNING_RE = /\b(running|calling|executing|pending|processing)\b/i;
+  const INLINE_DONE_RE = /\b(used|finished|completed|called|done|ran)\b/i;
+  const FLOW_CACHE_STORAGE_KEY = "plaud_flow_steps_cache_v1";
+  const FLOW_CACHE_MAX_JOBS = 30;
+  let inlineFlowCounter = 0;
+  let isScanningCanvasDom = false;
+
+  function loadFlowStepsCache() {
+    try {
+      const raw = window.localStorage.getItem(FLOW_CACHE_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x) => x && typeof x === "object" && x.id && Array.isArray(x.flow_steps)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  let flowStepsCache = loadFlowStepsCache();
+
+  function inferKindFromTaskType(taskType) {
+    const s = String(taskType || "").toLowerCase();
+    if (s.includes("vtt") || s.includes("audio")) return "transcribe_vtt";
+    if (s.includes("minit") || s.includes("minute")) return "process_meeting";
+    return "";
+  }
+
+  function cacheFlowStepsFromQueueData(data) {
+    if (!data || typeof data !== "object") return;
+    const candidates = [];
+    if (data.active && typeof data.active === "object") {
+      candidates.push(data.active);
+    }
+    if (Array.isArray(data.recent)) {
+      data.recent.forEach((r) => {
+        if (r && typeof r === "object") candidates.push(r);
+      });
+    }
+    let changed = false;
+    candidates.forEach((job) => {
+      const jid = String(job.id || job.job_id || "").trim();
+      const steps = Array.isArray(job.flow_steps) ? job.flow_steps.filter((s) => s && (s.en || s.bm)) : [];
+      if (!jid || steps.length === 0) return;
+      const outputs = job.outputs && typeof job.outputs === "object" ? job.outputs : {};
+      const entry = {
+        id: jid,
+        kind: inferKindFromTaskType(job.task_type),
+        filename: String(job.filename || ""),
+        outputs: {
+          canvas_job_id: String(outputs.canvas_job_id || ""),
+          vtt_url: String(outputs.vtt_url || ""),
+          pdf_url: String(outputs.pdf_url || ""),
+          docx_url: String(outputs.docx_url || ""),
+        },
+        flow_steps: steps.slice(-40),
+        ts: Date.now(),
+      };
+      const existingIdx = flowStepsCache.findIndex((c) => c.id === jid);
+      if (existingIdx >= 0) {
+        if (flowStepsCache[existingIdx].flow_steps.length !== entry.flow_steps.length ||
+            flowStepsCache[existingIdx].outputs?.pdf_url !== entry.outputs.pdf_url ||
+            flowStepsCache[existingIdx].outputs?.vtt_url !== entry.outputs.vtt_url) {
+          flowStepsCache.splice(existingIdx, 1);
+          flowStepsCache.unshift(entry);
+          changed = true;
+        }
+      } else {
+        flowStepsCache.unshift(entry);
+        changed = true;
+      }
+    });
+    if (flowStepsCache.length > FLOW_CACHE_MAX_JOBS) {
+      flowStepsCache = flowStepsCache.slice(0, FLOW_CACHE_MAX_JOBS);
+      changed = true;
+    }
+    if (changed) {
+      try {
+        window.localStorage.setItem(FLOW_CACHE_STORAGE_KEY, JSON.stringify(flowStepsCache));
+      } catch {}
+    }
+  }
+
+  function detectInlineActionKind(rawText) {
+    const m = String(rawText || "").match(INLINE_ACTION_RE);
+    if (!m) return "";
+    const matched = m[1].toLowerCase();
+    if (matched === "process_meeting_file") return "process_meeting";
+    if (matched === "transcribe_audio_to_vtt") return "transcribe_vtt";
+    if (matched === "list_meeting_files") return "list_files";
+    return "";
+  }
+
+  function getInlineActionLabel(kind, isRunning) {
+    if (kind === "process_meeting") {
+      return isRunning ? t("inlineActionProcessMeetingRunning") : t("inlineActionProcessMeetingDone");
+    }
+    if (kind === "transcribe_vtt") {
+      return isRunning ? t("inlineActionTranscribeVttRunning") : t("inlineActionTranscribeVttDone");
+    }
+    if (kind === "list_files") {
+      return isRunning ? t("inlineActionListFilesRunning") : t("inlineActionListFilesDone");
+    }
+    return "";
+  }
+
+  function getInlineActionFallbackSteps(kind, isRunning = true) {
+    if (kind === "transcribe_vtt") {
+      return [
+        isRunning
+          ? {
+              key: "asr_upload",
+              en: "Preparing audio file for transcription",
+              bm: "Menyediakan fail audio untuk transkripsi",
+            }
+          : {
+              key: "vtt_done",
+              en: "Transcript ready to view and edit",
+              bm: "Transkrip sedia untuk disemak dan disunting",
+            },
+      ];
+    }
+    if (kind === "process_meeting") {
+      return [
+        isRunning
+          ? {
+              key: "minutes_read",
+              en: "Reading and indexing meeting transcript",
+              bm: "Membaca dan mengindeks transkrip mesyuarat",
+            }
+          : {
+              key: "minutes_done",
+              en: "Meeting minutes PDF and Word files are ready",
+              bm: "Fail PDF dan Word minit mesyuarat telah siap",
+            },
+      ];
+    }
+    return [
+      {
+        key: "list_files",
+        en: isRunning ? "Checking uploaded meeting files" : "Checked uploaded meeting files",
+        bm: isRunning ? "Menyemak fail mesyuarat yang dimuat naik" : "Fail mesyuarat telah disemak",
+      },
+    ];
+  }
+
+  function resolveCompletedFlowJob(kind, hostEl) {
+    if (kind === "list_files") {
+      return {
+        id: hostEl?.dataset?.plaudInlineId || "list-files-done",
+        flow_steps: getInlineActionFallbackSteps("list_files", false),
+      };
+    }
+
+    const sourceData = lastQueueData || queueStatusData || {};
+    const recent = Array.isArray(sourceData?.recent) ? sourceData.recent : [];
+    const pool = [];
+    const seen = new Set();
+    recent.forEach((r) => {
+      const id = String(r?.id || r?.job_id || "");
+      if (id && !seen.has(id) && Array.isArray(r?.flow_steps) && r.flow_steps.length > 0) {
+        seen.add(id);
+        pool.push({
+          id,
+          kind: inferKindFromTaskType(r.task_type),
+          filename: String(r.filename || ""),
+          outputs: r.outputs || {},
+          flow_steps: r.flow_steps,
+        });
+      }
+    });
+    flowStepsCache.forEach((c) => {
+      if (c?.id && !seen.has(c.id) && Array.isArray(c.flow_steps) && c.flow_steps.length > 0) {
+        seen.add(c.id);
+        pool.push(c);
+      }
+    });
+
+    if (pool.length === 0) return null;
+
+    const msgScope = hostEl
+      ? (hostEl.closest("article, [data-testid*='message'], .message-render") || hostEl.parentElement)
+      : null;
+    const scopeText = msgScope ? String(msgScope.textContent || "") : "";
+    const scopeHrefs = msgScope
+      ? Array.from(msgScope.querySelectorAll("a[href]")).map((a) => String(a.getAttribute("href") || "")).join(" ")
+      : "";
+    const combinedScope = `${scopeText} ${scopeHrefs}`;
+
+    // 1. Exact job_id / canvas_job_id / output filename match within the same message
+    for (const item of pool) {
+      if (item.id && combinedScope.includes(item.id)) return item;
+      const cid = String(item.outputs?.canvas_job_id || "");
+      if (cid && combinedScope.includes(cid)) return item;
+      const pdfUrl = String(item.outputs?.pdf_url || "");
+      const vttUrl = String(item.outputs?.vtt_url || "");
+      const pdfBase = pdfUrl ? pdfUrl.split("/").pop() : "";
+      const vttBase = vttUrl ? vttUrl.split("/").pop() : "";
+      if (pdfBase && combinedScope.includes(pdfBase)) return item;
+      if (vttBase && combinedScope.includes(vttBase)) return item;
+    }
+
+    // 2. Latest matching job by action kind
+    const byKind = pool.find((item) => !item.kind || item.kind === kind);
+    return byKind || pool[0];
+  }
+
+  function getMessageTurnContainer(el) {
+    if (!el || typeof el.closest !== "function") return null;
+    const explicitTurn = el.closest(
+      '.message-render, [data-message-id], [data-testid="message-item"], article'
+    );
+    if (explicitTurn) return explicitTurn;
+
+    // Fallback: walk up to the outermost single-turn container before the chat feed/scroll container
+    let cur = el.parentElement;
+    let best = null;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const tag = cur.tagName;
+      if (tag === "MAIN" || cur.getAttribute("role") === "log") break;
+      const parent = cur.parentElement;
+      if (!parent || parent === document.body || parent === document.documentElement) break;
+
+      // Stop if `cur` already spans multiple distinct message turns
+      const multiTurns = cur.querySelectorAll(
+        '.message-render, [data-message-id], [data-testid="message-item"], article'
+      );
+      if (multiTurns.length > 1) break;
+
+      // If parent is a scrollable chat list or contains multiple sibling turns/groups, `cur` is the turn wrapper
+      let isScrollParent = false;
+      try {
+        const pStyle = window.getComputedStyle(parent);
+        isScrollParent = pStyle.overflowY === "auto" || pStyle.overflowY === "scroll";
+      } catch {}
+      if (isScrollParent || parent.tagName === "MAIN" || parent.getAttribute("role") === "log") {
+        best = cur;
+        break;
+      }
+      best = cur;
+      cur = parent;
+    }
+    return best || el.closest(".group") || null;
+  }
+
+  function isValidToolAnchorBlock(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.dataset && el.dataset.plaudFlowAnchor === "1") return true;
+    if (
+      typeof el.matches === "function" &&
+      el.matches('[data-testid="activity-phase-card"], [data-fold-root], [data-testid="tool-call"], .tool-call-expand')
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function findOutermostToolCallBlock(el, msgTurn) {
+    if (!el) return null;
+
+    // 1. Prefer LibreChat's outermost fold/phase card root (never an inner button, flex-row header, or 0fr panel)
+    let outermostFold = null;
+    let cur = el;
+    while (cur && cur !== msgTurn && cur !== document.body && cur !== document.documentElement) {
+      if (
+        cur.nodeType === 1 &&
+        typeof cur.matches === "function" &&
+        cur.matches('[data-testid="activity-phase-card"], [data-fold-root]')
+      ) {
+        outermostFold = cur;
+      }
+      cur = cur.parentElement;
+    }
+    if (outermostFold) return outermostFold;
+
+    // 2. Single tool call rendered directly in ContentParts:
+    //    `[data-testid="tool-call"]` has fixed `h-5` (20px) + `.progress-text-wrapper` (`h-5`) + `.progress-text-content` (`absolute`).
+    //    Always anchor OUTSIDE `[data-testid="tool-call"]` (after its adjacent `.tool-call-expand` sibling if present)
+    //    so `.plaud-inline-flow-host` sits in the normal vertical ContentParts stack right before `<div data-message-text>`.
+    const toolCallRow = typeof el.closest === "function" ? el.closest('[data-testid="tool-call"]') : null;
+    if (toolCallRow && toolCallRow !== msgTurn) {
+      const nextSib = toolCallRow.nextElementSibling;
+      if (nextSib && nextSib.classList && nextSib.classList.contains("tool-call-expand")) {
+        return nextSib;
+      }
+      return toolCallRow;
+    }
+
+    // 3. Fallback: walk up past inline elements, buttons, absolute wrappers, fixed-height (h-5) rows,
+    //    horizontal flex-row headers, and collapsing panels until reaching the vertical content stack.
+    const INLINE_TAGS = new Set(["BUTTON", "SPAN", "A", "STRONG", "EM", "SMALL", "SVG", "PATH", "B", "I", "LABEL"]);
+    let candidate = el.nodeType === 1 ? el : el.parentElement;
+    while (candidate && candidate !== msgTurn && candidate !== document.body) {
+      const parent = candidate.parentElement;
+      if (!parent || parent === msgTurn || parent === document.body) break;
+      const isInlineTag = INLINE_TAGS.has(candidate.tagName);
+      let selfAbsolute = false;
+      let parentConstrained = false;
+      try {
+        const cStyle = window.getComputedStyle(candidate);
+        selfAbsolute = cStyle.position === "absolute" || cStyle.position === "fixed";
+        const pStyle = window.getComputedStyle(parent);
+        const isFlexRow =
+          (pStyle.display === "flex" || pStyle.display === "inline-flex") &&
+          (!pStyle.flexDirection || pStyle.flexDirection.startsWith("row"));
+        const isPosOverlay = pStyle.position === "absolute" || pStyle.position === "fixed";
+        const isCollapsedGrid = pStyle.display === "grid" && String(pStyle.gridTemplateRows || "").startsWith("0");
+        const isOverflowHidden = pStyle.overflow === "hidden" || pStyle.overflowY === "hidden";
+        const parentFixedShortHeight =
+          parent.classList.contains("h-5") ||
+          parent.classList.contains("progress-text-wrapper") ||
+          (pStyle.height && pStyle.height !== "auto" && parseFloat(pStyle.height) > 0 && parseFloat(pStyle.height) <= 44);
+        parentConstrained = isFlexRow || isPosOverlay || isCollapsedGrid || isOverflowHidden || parentFixedShortHeight;
+      } catch {}
+      const parentIsCollapsible =
+        typeof parent.matches === "function" &&
+        parent.matches('[data-testid="activity-phase-panel"], [data-testid="tool-call-group-panel"], [data-fold-panel]');
+
+      if (isInlineTag || selfAbsolute || parentConstrained || parentIsCollapsible) {
+        candidate = parent;
+        continue;
+      }
+      break;
+    }
+    return candidate && candidate !== msgTurn ? candidate : null;
+  }
+
+  function deduplicateInlineFlowHosts() {
+    const allHosts = Array.from(document.querySelectorAll('[data-plaud-inline-flow="true"]'));
+    if (!allHosts.length) return;
+    const seenByTurn = new Map();
+    allHosts.forEach((host) => {
+      // Remove any orphaned host not directly anchored after a valid top tool-call block
+      const prev = host.previousElementSibling;
+      if (!isValidToolAnchorBlock(prev)) {
+        host.remove();
+        return;
+      }
+      const turn = getMessageTurnContainer(host);
+      if (!turn) return;
+      if (seenByTurn.has(turn)) {
+        host.remove();
+      } else {
+        seenByTurn.set(turn, host);
+      }
+    });
+  }
+
+  function hasActiveInlineFlow() {
+    return Boolean(document.querySelector('[data-plaud-inline-flow="true"][data-plaud-action-running="1"]'));
+  }
+
+  function updateInlineChatFlows() {
+    deduplicateInlineFlowHosts();
+    const hosts = document.querySelectorAll('[data-plaud-inline-flow="true"]');
+    if (!hosts.length) return;
+    const sourceData = lastQueueData || queueStatusData || {};
+    const active = sourceData?.active && typeof sourceData.active === "object" ? sourceData.active : null;
+    const recent = Array.isArray(sourceData?.recent) ? sourceData.recent : [];
+
+    hosts.forEach((host) => {
+      const kind = host.dataset.plaudActionKind || "process_meeting";
+      const inlineId = host.dataset.plaudInlineId || "inline-flow";
+      let isRowRunning = host.dataset.plaudActionRunning === "1";
+      let boundJobId = host.dataset.plaudFlowJobId || "";
+
+      if (!boundJobId && isRowRunning && active && active.id) {
+        boundJobId = String(active.id);
+        host.dataset.plaudFlowJobId = boundJobId;
+      }
+
+      let renderId = boundJobId || inlineId;
+      let renderSteps = null;
+      let renderRunning = isRowRunning;
+
+      if (boundJobId && active && String(active.id) === boundJobId) {
+        renderSteps = Array.isArray(active.flow_steps) && active.flow_steps.length > 0
+          ? active.flow_steps
+          : getInlineActionFallbackSteps(kind, true);
+        renderRunning = true;
+      } else if (boundJobId) {
+        const rec = recent.find((r) => r && String(r.id || "") === boundJobId)
+          || flowStepsCache.find((c) => c && String(c.id || "") === boundJobId);
+        if (rec && Array.isArray(rec.flow_steps) && rec.flow_steps.length > 0) {
+          host.dataset.plaudActionRunning = "0";
+          renderSteps = rec.flow_steps;
+          renderRunning = false;
+        }
+      }
+
+      if (!renderSteps && !isRowRunning) {
+        const matched = resolveCompletedFlowJob(kind, host);
+        if (matched && Array.isArray(matched.flow_steps) && matched.flow_steps.length > 0) {
+          renderId = String(matched.id || inlineId);
+          host.dataset.plaudFlowJobId = renderId;
+          renderSteps = matched.flow_steps;
+          renderRunning = false;
+        } else {
+          renderSteps = getInlineActionFallbackSteps(kind, false);
+          renderRunning = false;
+        }
+      }
+
+      if (!renderSteps && isRowRunning) {
+        renderSteps = getInlineActionFallbackSteps(kind, true);
+        renderRunning = true;
+      }
+
+      if (!renderSteps || renderSteps.length === 0) return;
+
+      const lastStep = renderSteps[renderSteps.length - 1];
+      const renderSig = `${currentLang}|${renderId}|${renderRunning ? 1 : 0}|${renderSteps.length}|${lastStep?.key || ""}|${lastStep?.en || ""}`;
+      if (host.dataset.plaudRenderSig === renderSig && host.childElementCount > 0) {
+        return;
+      }
+      host.dataset.plaudRenderSig = renderSig;
+      host.textContent = "";
+      const drawer = createFlowDrawerEl(renderId, renderSteps, renderRunning, "plaud-flow-drawer-inline");
+      if (drawer) host.appendChild(drawer);
+    });
+  }
+
+  function enhanceInlineToolCalls() {
+    if (!document.body) return;
+    deduplicateInlineFlowHosts();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const matches = [];
+    let textNode = walker.nextNode();
+    while (textNode) {
+      const val = textNode.nodeValue || "";
+      if (val.length > 0 && val.length < 240 && INLINE_ACTION_RE.test(val)) {
+        const parentEl = textNode.parentElement;
+        if (
+          parentEl &&
+          !parentEl.closest(
+            "#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-inline-flow='true'], .sr-only, [data-testid='activity-phase-announcer'], [aria-hidden='true'], [data-testid='activity-phase-panel'], [data-testid='tool-call-group-panel'], [data-fold-panel], .plaud-doc-card, .plaud-vtt-card, [data-plaud-doc-card], [data-plaud-vtt-card], script, style, textarea, input, code, pre"
+          )
+        ) {
+          matches.push({ textNode, parentEl, rawVal: val });
+        }
+      }
+      textNode = walker.nextNode();
+    }
+
+    if (!matches.length) {
+      updateInlineChatFlows();
+      return;
+    }
+    let foundNewRunning = false;
+    let foundNewCompleted = false;
+
+    matches.forEach(({ textNode: tNode, parentEl, rawVal }) => {
+      const kind = detectInlineActionKind(rawVal);
+      if (!kind) return;
+      const isRunning = INLINE_RUNNING_RE.test(rawVal) || (!INLINE_DONE_RE.test(rawVal) && /_action/i.test(rawVal));
+      const cleanLabel = getInlineActionLabel(kind, isRunning);
+      if (cleanLabel) {
+        tNode.nodeValue = cleanLabel;
+      }
+      parentEl.dataset.plaudActionKind = kind;
+      parentEl.dataset.plaudActionRunning = isRunning ? "1" : "0";
+
+      const msgTurn = getMessageTurnContainer(parentEl);
+      const anchorBlock = findOutermostToolCallBlock(parentEl, msgTurn);
+      if (!anchorBlock || !anchorBlock.parentElement) return;
+      if (anchorBlock.closest(".plaud-doc-card, .plaud-vtt-card, [data-plaud-doc-card], [data-plaud-vtt-card]")) return;
+
+      anchorBlock.dataset.plaudFlowAnchor = "1";
+
+      let host = anchorBlock.nextElementSibling;
+      const existingTurnHost = msgTurn ? msgTurn.querySelector('[data-plaud-inline-flow="true"]') : null;
+
+      if (!host || host.dataset.plaudInlineFlow !== "true") {
+        if (existingTurnHost && existingTurnHost.previousElementSibling === anchorBlock) {
+          existingTurnHost.dataset.plaudActionKind = kind;
+          existingTurnHost.dataset.plaudActionRunning = isRunning ? "1" : "0";
+          return;
+        }
+        if (existingTurnHost) {
+          // Move or replace any stale host in the same turn so strictly ONE host exists directly after anchorBlock
+          existingTurnHost.remove();
+        }
+        host = document.createElement("div");
+        host.className = "plaud-inline-flow-host";
+        host.dataset.plaudInlineFlow = "true";
+        host.dataset.plaudInlineId = `inline-${++inlineFlowCounter}`;
+        host.dataset.plaudActionKind = kind;
+        host.dataset.plaudActionRunning = isRunning ? "1" : "0";
+        anchorBlock.insertAdjacentElement("afterend", host);
+        if (isRunning) {
+          foundNewRunning = true;
+        } else {
+          foundNewCompleted = true;
+        }
+      } else {
+        host.dataset.plaudActionKind = kind;
+        host.dataset.plaudActionRunning = isRunning ? "1" : "0";
+      }
+    });
+
+    updateInlineChatFlows();
+    if (foundNewRunning || foundNewCompleted) {
+      fetchQueueStatus();
+      scheduleQueuePoll();
+    }
   }
 
   function scanForCanvasLinks() {
-    ensureQueueSidebarButton();
-    if (isQueueOpen) {
-      updateQueuePanelOffset();
-    }
-    enhanceVttPreviews();
-    enhanceVttDownloadCards();
-    enhanceDocDownloadCards();
+    if (isScanningCanvasDom) return;
+    isScanningCanvasDom = true;
+    try {
+      ensureQueueSidebarButton();
+      if (isQueueOpen) {
+        updateQueuePanelOffset();
+      }
+      enhanceInlineToolCalls();
+      enhanceVttPreviews();
+      enhanceVttDownloadCards();
+      enhanceDocDownloadCards();
+      enhanceLibreChatToasts();
 
-    const anchors = document.querySelectorAll('a[href*="/api/v1/canvas/"]');
-    anchors.forEach((a) => {
-      if (a.closest("#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-doc-hidden='true']")) return;
-      const m = (a.getAttribute("href") || "").match(CANVAS_URL_RE);
-      if (!m) return;
-      const jobId = m[1];
-      if (!a.dataset.plaudA2uiBound) {
-        a.dataset.plaudA2uiBound = "1";
-        a.classList.add("a2ui-canvas-pill");
-        a.addEventListener("click", (e) => {
-          e.preventDefault();
-          openCanvas(jobId);
-        });
+      const anchors = document.querySelectorAll('a[href*="/api/v1/canvas/"]');
+      anchors.forEach((a) => {
+        if (a.closest("#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-doc-hidden='true']")) return;
+        const m = (a.getAttribute("href") || "").match(CANVAS_URL_RE);
+        if (!m) return;
+        const jobId = m[1];
+        if (!a.dataset.plaudA2uiBound) {
+          a.dataset.plaudA2uiBound = "1";
+          a.classList.add("a2ui-canvas-pill");
+          a.addEventListener("click", (e) => {
+            e.preventDefault();
+            openCanvas(jobId);
+          });
+        }
+        if (!seenJobIds.has(jobId)) {
+          seenJobIds.add(jobId);
+          openCanvas(jobId, { auto: true });
+        }
+      });
+    } finally {
+      isScanningCanvasDom = false;
+    }
+  }
+
+  const AUDIO_EXT_RE = /\.(wav|mp3|m4a|ogg|flac|webm|aac|mp4|opus)$/i;
+
+  function isVttAgentActive() {
+    if (window.location.search.includes("agent_xFdsIgcS_-FP_q5HS2SFI")) return true;
+    const headerButtons = document.querySelectorAll("header button, [data-testid='model-selector'] button, button[aria-haspopup='menu']");
+    for (const btn of headerButtons) {
+      const txt = (btn.textContent || "").trim();
+      if (txt === "VTT") return true;
+    }
+    const headings = document.querySelectorAll("main h1, main h2, main div");
+    for (const h of headings) {
+      if (h.children.length === 0 && (h.textContent || "").trim() === "VTT") return true;
+    }
+    return false;
+  }
+
+  function showCustomErrorToast(message) {
+    const existing = document.getElementById("plaud-custom-error-toast");
+    if (existing) existing.remove();
+    const toast = document.createElement("div");
+    toast.id = "plaud-custom-error-toast";
+    toast.setAttribute("role", "alert");
+    toast.style.cssText =
+      "position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:10060;background:#dc2626;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.32);display:flex;align-items:center;gap:10px;font-size:13px;font-weight:500;max-width:min(92vw,520px);";
+    const span = document.createElement("span");
+    span.textContent = message;
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "plaud-toast-close-btn";
+    closeBtn.setAttribute("aria-label", currentLang === "bm" ? "Tutup notifikasi" : "Close notification");
+    closeBtn.textContent = "×";
+    closeBtn.onclick = () => toast.remove();
+    toast.append(span, closeBtn);
+    document.body.appendChild(toast);
+    setTimeout(() => {
+      if (toast.isConnected) {
+        toast.style.transition = "opacity 180ms ease";
+        toast.style.opacity = "0";
+        setTimeout(() => toast.remove(), 200);
       }
-      if (!seenJobIds.has(jobId)) {
-        seenJobIds.add(jobId);
-        openCanvas(jobId, { auto: true });
+    }, 4500);
+  }
+
+  // Track last valid file selection, block spurious empty-file change events, and validate audio for VTT agent
+  let lastValidFileSelectAt = 0;
+  document.addEventListener(
+    "change",
+    (e) => {
+      const target = e.target;
+      if (target && target.tagName === "INPUT" && target.type === "file") {
+        const files = target.files;
+        if (!files || files.length === 0) {
+          e.stopImmediatePropagation();
+          return;
+        }
+        if (isVttAgentActive()) {
+          for (let i = 0; i < files.length; i++) {
+            const fname = String(files[i]?.name || "");
+            if (fname && !AUDIO_EXT_RE.test(fname)) {
+              e.stopImmediatePropagation();
+              e.preventDefault();
+              try { target.value = ""; } catch {}
+              const msg =
+                currentLang === "bm"
+                  ? "Format fail tidak disokong. Sila muat naik fail audio (.wav, .mp3, .m4a, .ogg)."
+                  : "Unsupported file format. Please upload an audio file (.wav, .mp3, .m4a, .ogg).";
+              showCustomErrorToast(msg);
+              return;
+            }
+          }
+        }
+        let totalSize = 0;
+        for (let i = 0; i < files.length; i++) {
+          totalSize += Number(files[i]?.size || 0);
+        }
+        if (totalSize > 0) {
+          lastValidFileSelectAt = Date.now();
+        }
       }
+    },
+    true,
+  );
+
+  // Close & unmount PDF preview panel cleanly when navigating to New Chat or another route
+  let lastObservedPath = window.location.pathname;
+  function checkRouteChangeForPanel() {
+    if (window.location.pathname !== lastObservedPath) {
+      lastObservedPath = window.location.pathname;
+      if (isOpen) {
+        closePanel();
+      }
+    }
+  }
+  window.addEventListener("popstate", checkRouteChangeForPanel);
+
+  function dismissToastEl(toastEl) {
+    if (!toastEl || !toastEl.isConnected) return;
+    const nativeClose = toastEl.querySelector('button[aria-label*="close" i], button[toast-close], [data-radix-toast-close]');
+    if (nativeClose && !nativeClose.classList.contains("plaud-toast-close-btn")) {
+      try { nativeClose.click(); } catch {}
+    }
+    toastEl.style.transition = "opacity 180ms ease";
+    toastEl.style.opacity = "0";
+    setTimeout(() => {
+      try { toastEl.style.display = "none"; } catch {}
+    }, 190);
+  }
+
+  function enhanceVttStatusAndErrors() {
+    if (!document.body) return;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const val = node.nodeValue || "";
+      if (!val || val.length > 300) continue;
+      const parent = node.parentElement;
+      if (!parent || parent.closest("#plaud-a2ui-panel, #plaud-queue-panel, script, style, textarea, input")) continue;
+
+      // 1. Prevent raw "Running transcribe_aud..." from overlapping "Transcribing audio to VTT"
+      if (/Running\s+transcribe_aud/i.test(val)) {
+        node.nodeValue = currentLang === "bm" ? "Mentranskripsi audio ke VTT" : "Transcribing audio to VTT";
+      }
+
+      // 2. Replace raw 400 transcribe error & fix false "Transcribed audio to VTT" header in the same turn
+      if (/Failed to transcribe:\s*Request failed with status code 400/i.test(val)) {
+        const friendly =
+          currentLang === "bm"
+            ? "Format fail tidak disokong. Sila muat naik fail audio (.wav, .mp3, .m4a, .ogg)."
+            : "Unsupported file format. Please upload an audio file (.wav, .mp3, .m4a, .ogg).";
+        node.nodeValue = friendly;
+        const turn = parent.closest("article, [data-testid*='message'], .message-render") || parent.parentElement;
+        if (turn) {
+          const w2 = document.createTreeWalker(turn, NodeFilter.SHOW_TEXT);
+          let n2;
+          while ((n2 = w2.nextNode())) {
+            const t2 = (n2.nodeValue || "").trim();
+            if (t2 === "Transcribed audio to VTT" || t2 === "Audio telah ditranskripsi ke VTT") {
+              n2.nodeValue = currentLang === "bm" ? "Transkripsi gagal" : "Transcription failed";
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function enhanceLibreChatToasts() {
+    checkRouteChangeForPanel();
+    enhanceVttStatusAndErrors();
+    const candidates = document.querySelectorAll(
+      '[role="status"], [role="alert"], [data-radix-toast-viewport] > li, .toast-root > div, div.pointer-events-auto',
+    );
+    const now = Date.now();
+    candidates.forEach((el) => {
+      if (el.closest("#plaud-a2ui-panel, #plaud-queue-panel")) return;
+      const text = (el.textContent || "").trim();
+      if (!text) return;
+
+      const isEmptyErr = text.includes("Empty files are not allowed");
+      const isTypeErr = text.includes("Unable to determine file type for");
+      if (!isEmptyErr && !isTypeErr) return;
+
+      // Find the outermost visible toast box (usually has red bg or role="status"/"alert")
+      const toastBox =
+        el.closest('[role="alert"], [role="status"], [data-state="open"], .bg-red-500, .bg-destructive') || el;
+
+      if (isEmptyErr) {
+        const hasAttachedFile = Boolean(document.querySelector('form [data-testid="file-preview"], form [class*="file"], form button[aria-label*="Remove"]'));
+        if (now - lastValidFileSelectAt < 5000 || hasAttachedFile) {
+          toastBox.style.display = "none";
+          return;
+        }
+      }
+
+      if (isTypeErr) {
+        const bmMsg = "Format fail tidak disokong. Sila muat naik fail transkrip berformat .vtt atau .json sahaja.";
+        // Replace text node(s) cleanly without wiping icons/buttons
+        const walker = document.createTreeWalker(toastBox, NodeFilter.SHOW_TEXT);
+        let replaced = false;
+        let node;
+        while ((node = walker.nextNode())) {
+          if ((node.nodeValue || "").includes("Unable to determine file type for")) {
+            node.nodeValue = bmMsg;
+            replaced = true;
+          }
+        }
+        if (!replaced) {
+          el.textContent = bmMsg;
+        }
+      }
+
+      if (toastBox.dataset.plaudToastBound === "1") return;
+      toastBox.dataset.plaudToastBound = "1";
+
+      // Ensure toast is positioned below header bar (never overlapping Presets / New chat buttons)
+      let fixedAncestor = toastBox;
+      while (fixedAncestor && fixedAncestor !== document.body) {
+        if (window.getComputedStyle(fixedAncestor).position === "fixed") {
+          fixedAncestor.style.top = "64px";
+          fixedAncestor.style.zIndex = "10050";
+          break;
+        }
+        fixedAncestor = fixedAncestor.parentElement;
+      }
+
+      // Add a close button if none exists
+      if (!toastBox.querySelector(".plaud-toast-close-btn")) {
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "plaud-toast-close-btn";
+        closeBtn.setAttribute("aria-label", "Tutup notifikasi");
+        closeBtn.textContent = "×";
+        closeBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          dismissToastEl(toastBox);
+        };
+        toastBox.appendChild(closeBtn);
+      }
+
+      // Auto-dismiss after 4.5 seconds
+      setTimeout(() => dismissToastEl(toastBox), 4500);
     });
   }
 

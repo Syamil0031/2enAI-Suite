@@ -34,6 +34,14 @@ ai-service/generated_docs/*
 !ai-service/generated_docs/.gitkeep
 ai-service/generated_pdfs/*
 !ai-service/generated_pdfs/.gitkeep
+ai-service/generated_canvas/*
+!ai-service/generated_canvas/.gitkeep
+ai-service/generated_thumbs/*
+!ai-service/generated_thumbs/.gitkeep
+ai-service/generated_vtts/*
+!ai-service/generated_vtts/.gitkeep
+ai-service/data/*
+!ai-service/data/.gitkeep
 backend/uploads/audio/*
 !backend/uploads/audio/.gitkeep
 backend/uploads/pdf/*
@@ -50,3 +58,4 @@ scratch/
 .idea/
 .vscode/
 *.tmp
+*.tmp-*

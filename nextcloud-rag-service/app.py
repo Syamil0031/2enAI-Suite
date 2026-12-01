@@ -34,8 +34,13 @@ logging.basicConfig(
 logger = logging.getLogger("nextcloud-rag.app")
 
 NEXTCLOUD_BASE_URL = os.getenv("NEXTCLOUD_BASE_URL", "http://localhost:8088").rstrip("/")
-NEXTCLOUD_USERNAME = os.getenv("NEXTCLOUD_USERNAME", "admin")
-NEXTCLOUD_PASSWORD = os.getenv("NEXTCLOUD_PASSWORD", "AdminNextcloud123!")
+NEXTCLOUD_USERNAME = os.getenv("NEXTCLOUD_USERNAME", "").strip()
+NEXTCLOUD_PASSWORD = os.getenv("NEXTCLOUD_PASSWORD", "").strip()
+if not NEXTCLOUD_USERNAME or not NEXTCLOUD_PASSWORD:
+    logger.warning(
+        "NEXTCLOUD_USERNAME or NEXTCLOUD_PASSWORD is not set in environment; "
+        "Nextcloud WebDAV sync will fail until configured in .env."
+    )
 NEXTCLOUD_TARGET_FOLDER = os.getenv("NEXTCLOUD_TARGET_FOLDER", "/Minit_Mesyuarat")
 NEXTCLOUD_VERIFY_TLS = os.getenv("NEXTCLOUD_VERIFY_TLS", "true").strip().lower() not in ("0", "false", "no")
 
@@ -146,10 +151,22 @@ app = FastAPI(
     ],
 )
 
+_DEFAULT_ALLOWED_ORIGINS = (
+    "http://localhost:3080,http://127.0.0.1:3080,"
+    "http://localhost:8000,http://127.0.0.1:8000,"
+    "http://localhost:8001,http://127.0.0.1:8001"
+)
+_ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", _DEFAULT_ALLOWED_ORIGINS).split(",")
+    if o.strip()
+]
+_ALLOW_CREDENTIALS = "*" not in _ALLOWED_ORIGINS
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_credentials=_ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )

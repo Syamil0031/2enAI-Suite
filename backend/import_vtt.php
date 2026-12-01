@@ -4,6 +4,11 @@
  * Cara guna: php import_vtt.php "C:\Users\user\Downloads\transcript.vtt"
  */
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('Forbidden: CLI execution only.');
+}
+
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/services/AIServiceClient.php';
 require_once __DIR__ . '/services/VttParser.php';

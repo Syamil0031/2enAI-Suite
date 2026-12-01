@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
@@ -124,20 +125,20 @@ class NextcloudRAGEngine:
 
     def _init_db(self) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self.state_db_path)), exist_ok=True)
-        with sqlite3.connect(self.state_db_path) as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS indexed_documents (
-                    filename TEXT PRIMARY KEY,
-                    etag TEXT NOT NULL,
-                    content_sha256 TEXT NOT NULL,
-                    chunk_count INTEGER NOT NULL,
-                    indexed_at TEXT NOT NULL,
-                    nextcloud_url TEXT NOT NULL
+        with closing(sqlite3.connect(self.state_db_path)) as conn:
+            with conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS indexed_documents (
+                        filename TEXT PRIMARY KEY,
+                        etag TEXT NOT NULL,
+                        content_sha256 TEXT NOT NULL,
+                        chunk_count INTEGER NOT NULL,
+                        indexed_at TEXT NOT NULL,
+                        nextcloud_url TEXT NOT NULL
+                    )
+                    """
                 )
-                """
-            )
-            conn.commit()
 
     def check_ollama_reachable(self) -> Tuple[bool, bool, str]:
         """Returns (ollama_ok, embed_model_present, detail)."""
@@ -182,7 +183,7 @@ class NextcloudRAGEngine:
         return int(self._collection.count())
 
     def total_indexed_documents(self) -> int:
-        with sqlite3.connect(self.state_db_path) as conn:
+        with closing(sqlite3.connect(self.state_db_path)) as conn:
             row = conn.execute("SELECT COUNT(*) FROM indexed_documents").fetchone()
             return int(row[0]) if row else 0
 
@@ -212,7 +213,7 @@ class NextcloudRAGEngine:
 
         stats["remote_documents_found"] = len(remote_docs)
 
-        with sqlite3.connect(self.state_db_path) as conn:
+        with closing(sqlite3.connect(self.state_db_path)) as conn:
             existing_rows = {
                 row[0]: {"etag": row[1], "sha256": row[2], "chunks": row[3]}
                 for row in conn.execute(
@@ -236,12 +237,12 @@ class NextcloudRAGEngine:
                 content_sha = hashlib.sha256(raw_bytes).hexdigest()
                 if prev and prev["sha256"] == content_sha and prev["chunks"] > 0:
                     # Update ETag metadata without re-embedding
-                    with sqlite3.connect(self.state_db_path) as conn:
-                        conn.execute(
-                            "UPDATE indexed_documents SET etag=?, nextcloud_url=? WHERE filename=?",
-                            (etag, web_url, filename),
-                        )
-                        conn.commit()
+                    with closing(sqlite3.connect(self.state_db_path)) as conn:
+                        with conn:
+                            conn.execute(
+                                "UPDATE indexed_documents SET etag=?, nextcloud_url=? WHERE filename=?",
+                                (etag, web_url, filename),
+                            )
                     stats["skipped"] += 1
                     continue
 
@@ -252,9 +253,8 @@ class NextcloudRAGEngine:
                     stats["skipped"] += 1
                     continue
 
-                # Remove any stale chunks for this document before upserting fresh ones
-                self._collection.delete(where={"source_file": filename})
-
+                # Compute ALL embeddings in memory BEFORE mutating ChromaDB so a mid-loop
+                # Ollama failure never wipes existing chunks while SQLite retains the old ETag.
                 ids: List[str] = []
                 embeddings: List[List[float]] = []
                 metadatas: List[Dict[str, Any]] = []
@@ -274,6 +274,8 @@ class NextcloudRAGEngine:
                         }
                     )
 
+                # Replace stale chunks only after all new embeddings succeeded
+                self._collection.delete(where={"source_file": filename})
                 self._collection.upsert(
                     ids=ids,
                     embeddings=embeddings,
@@ -282,21 +284,21 @@ class NextcloudRAGEngine:
                 )
 
                 now_iso = datetime.now(timezone.utc).isoformat()
-                with sqlite3.connect(self.state_db_path) as conn:
-                    conn.execute(
-                        """
-                        INSERT INTO indexed_documents (filename, etag, content_sha256, chunk_count, indexed_at, nextcloud_url)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(filename) DO UPDATE SET
-                            etag=excluded.etag,
-                            content_sha256=excluded.content_sha256,
-                            chunk_count=excluded.chunk_count,
-                            indexed_at=excluded.indexed_at,
-                            nextcloud_url=excluded.nextcloud_url
-                        """,
-                        (filename, etag, content_sha, len(chunks), now_iso, web_url),
-                    )
-                    conn.commit()
+                with closing(sqlite3.connect(self.state_db_path)) as conn:
+                    with conn:
+                        conn.execute(
+                            """
+                            INSERT INTO indexed_documents (filename, etag, content_sha256, chunk_count, indexed_at, nextcloud_url)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(filename) DO UPDATE SET
+                                etag=excluded.etag,
+                                content_sha256=excluded.content_sha256,
+                                chunk_count=excluded.chunk_count,
+                                indexed_at=excluded.indexed_at,
+                                nextcloud_url=excluded.nextcloud_url
+                            """,
+                            (filename, etag, content_sha, len(chunks), now_iso, web_url),
+                        )
 
                 stats["indexed"] += 1
                 stats["chunks_added"] += len(chunks)

@@ -8,6 +8,7 @@ if not exist "venv\Scripts\python.exe" (
     exit /b 1
 )
 
-echo Starting Nextcloud Auto-Sync & RAG Service on http://0.0.0.0:8001 ...
-"venv\Scripts\python.exe" -m uvicorn app:app --host 0.0.0.0 --port 8001
+if not defined RAG_SERVICE_HOST set "RAG_SERVICE_HOST=127.0.0.1"
+echo Starting Nextcloud Auto-Sync & RAG Service on http://%RAG_SERVICE_HOST%:8001 ...
+"venv\Scripts\python.exe" -m uvicorn app:app --host %RAG_SERVICE_HOST% --port 8001
 pause

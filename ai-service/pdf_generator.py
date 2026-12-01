@@ -5,7 +5,25 @@ import html
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 
-from transcript_parsers import escape_xml
+from transcript_parsers import escape_xml as _raw_escape_xml
+
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def sanitize_xml_text(val: Any) -> str:
+    """Coerce arbitrary values to str and strip XML-illegal ASCII control characters."""
+    if val is None:
+        return ""
+    if isinstance(val, (list, tuple)):
+        text = ", ".join(str(x) for x in val if x is not None)
+    else:
+        text = str(val)
+    return _XML_CTRL_RE.sub("", text)
+
+
+def escape_xml(val: Any) -> str:
+    """Safe wrapper around transcript_parsers.escape_xml for both Python and Rust PyO3 modes."""
+    return _raw_escape_xml(sanitize_xml_text(val))
 
 from dialogue_pronouns import SPK_PREFIX_PAT, clean_speaker_prefix
 from doc_text_utils import (

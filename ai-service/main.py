@@ -611,6 +611,7 @@ class AIQueueTracker:
             return s if s else None
 
         safe_outputs = cls._sanitize_outputs(rec.get("outputs")) if status_val == "completed" else {}
+        safe_flow_steps = cls._sanitize_flow_steps(rec.get("flow_steps"))
         created_at = _opt_float(rec.get("created_at") if rec.get("created_at") is not None else rec.get("enqueued_at"))
         started_at = _opt_float(rec.get("started_at"))
         finished_at = _opt_float(rec.get("finished_at"))
@@ -632,6 +633,7 @@ class AIQueueTracker:
             "duration_seconds": dur_val,
             "error": _opt_str(rec.get("error")),
             "outputs": safe_outputs,
+            "flow_steps": safe_flow_steps,
             "_file_path": _opt_str(rec.get("_file_path")),
             "_task_kwargs": cls._sanitize_json_kwargs(rec.get("_task_kwargs")),
             "_retry_kind": _opt_str(rec.get("_retry_kind")),
@@ -751,6 +753,29 @@ class AIQueueTracker:
                 self._persist_locked()
 
     @staticmethod
+    def _sanitize_flow_steps(raw_steps: Any) -> List[Dict[str, Any]]:
+        if not isinstance(raw_steps, list):
+            return []
+        clean: List[Dict[str, Any]] = []
+        for item in raw_steps[-40:]:
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get("key") or "").strip() or "step"
+            en_txt = str(item.get("en") or "").strip()
+            bm_txt = str(item.get("bm") or "").strip()
+            if not en_txt and not bm_txt:
+                continue
+            raw_ts = item.get("ts")
+            ts_val = round(float(raw_ts), 3) if isinstance(raw_ts, (int, float)) and not isinstance(raw_ts, bool) else 0.0
+            clean.append({
+                "key": key[:64],
+                "en": (en_txt or bm_txt)[:240],
+                "bm": (bm_txt or en_txt)[:240],
+                "ts": ts_val,
+            })
+        return clean
+
+    @staticmethod
     def _sanitize_outputs(raw_outputs: Optional[Dict[str, Any]]) -> Dict[str, str]:
         if not isinstance(raw_outputs, dict):
             return {}
@@ -818,6 +843,7 @@ class AIQueueTracker:
             "duration_seconds": dur_clean,
             "error": str(error_msg).strip() if error_msg else None,
             "outputs": safe_outputs,
+            "flow_steps": self._sanitize_flow_steps(entry.get("flow_steps")),
             "_file_path": entry.get("_file_path"),
             "_task_kwargs": self._sanitize_json_kwargs(entry.get("_task_kwargs")),
             "_retry_kind": entry.get("_retry_kind"),
@@ -843,6 +869,58 @@ class AIQueueTracker:
                     cur["progress"] = pct
                     if stage:
                         cur["stage"] = stage
+
+    def push_flow_step(
+        self,
+        job_id: Optional[str],
+        key: str,
+        en_text: str,
+        bm_text: str,
+        progress: Optional[int] = None,
+        stage: Optional[str] = None,
+    ) -> None:
+        """Append a deduplicated bilingual human-readable flow step to an active or queued job."""
+        clean_key = str(key or "").strip()[:64] or "step"
+        clean_en = str(en_text or "").strip()[:240]
+        clean_bm = str(bm_text or "").strip()[:240]
+        if not clean_en and not clean_bm:
+            return
+        if not clean_en:
+            clean_en = clean_bm
+        if not clean_bm:
+            clean_bm = clean_en
+
+        with self._lock:
+            target: Optional[Dict[str, Any]] = None
+            if self.active is not None and (job_id is None or self.active.get("id") == job_id):
+                target = self.active
+            elif job_id and job_id in self.queued:
+                target = self.queued[job_id]
+            if target is None:
+                return
+            if target.get("_cancelled") or target["_cancel_event"].is_set():
+                return
+
+            steps = target.setdefault("flow_steps", [])
+            if (
+                not steps
+                or steps[-1].get("key") != clean_key
+                or steps[-1].get("en") != clean_en
+                or steps[-1].get("bm") != clean_bm
+            ):
+                steps.append({
+                    "key": clean_key,
+                    "en": clean_en,
+                    "bm": clean_bm,
+                    "ts": round(time.time(), 3),
+                })
+                if len(steps) > 40:
+                    del steps[:-40]
+
+            if progress is not None:
+                target["progress"] = max(0, min(100, int(progress)))
+            if stage:
+                target["stage"] = stage
 
     def check_cancelled(self, job_id: Optional[str] = None) -> None:
         with self._lock:
@@ -958,6 +1036,7 @@ class AIQueueTracker:
             "stage": "Menunggu",
             "thumbnail_url": None,
             "outputs": {},
+            "flow_steps": [],
             "created_at": now,
             "enqueued_at": now,
             "started_at": None,
@@ -1142,6 +1221,7 @@ class AIQueueTracker:
             "stage": rec.get("stage") or ("Selesai" if status_val == "completed" else "Gagal"),
             "thumbnail_url": thumb_url,
             "outputs": safe_outputs,
+            "flow_steps": cls._sanitize_flow_steps(rec.get("flow_steps")),
             "can_retry": can_retry,
             "duration_seconds": dur_val,
             "elapsed_seconds": dur_val,
@@ -1210,7 +1290,13 @@ class AIQueueTracker:
         now = time.time()
         with self._lock:
             cur = dict(self.active) if self.active is not None else None
-            queued_snapshot = [dict(item) for item in self.queued.values()]
+            if cur is not None:
+                cur["flow_steps"] = self._sanitize_flow_steps(cur.get("flow_steps"))
+            queued_snapshot = []
+            for item in self.queued.values():
+                item_copy = dict(item)
+                item_copy["flow_steps"] = self._sanitize_flow_steps(item.get("flow_steps"))
+                queued_snapshot.append(item_copy)
             recent_snapshot = [dict(r) for r in self.recent]
 
         active_payload = None
@@ -1232,6 +1318,7 @@ class AIQueueTracker:
                 "elapsed_seconds": elapsed_sec,
                 "expected_duration_sec": expected_sec,
                 "eta_seconds": eta_sec,
+                "flow_steps": cur.get("flow_steps") or [],
             }
         queued_payload = []
         for pos, item in enumerate(queued_snapshot, start=1):
@@ -1247,6 +1334,7 @@ class AIQueueTracker:
                     "stage": item.get("stage") or "Menunggu",
                     "thumbnail_url": item.get("thumbnail_url"),
                     "wait_seconds": max(0, int(round(now - enqueued))),
+                    "flow_steps": item.get("flow_steps") or [],
                 }
             )
         recent_payload = [self._serialize_recent_public(r) for r in recent_snapshot]
@@ -1773,10 +1861,22 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+_DEFAULT_ALLOWED_ORIGINS = (
+    "http://localhost:3080,http://127.0.0.1:3080,"
+    "http://localhost:8000,http://127.0.0.1:8000,"
+    "http://localhost:8001,http://127.0.0.1:8001"
+)
+_ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", _DEFAULT_ALLOWED_ORIGINS).split(",")
+    if o.strip()
+]
+_ALLOW_CREDENTIALS = "*" not in _ALLOWED_ORIGINS
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_credentials=_ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -5835,6 +5935,12 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
                 )
 
                 # Call 1 (Sequential): Section 2 + title/metadata/ucapan_pengerusi/penutup
+                ai_queue_tracker.push_flow_step(
+                    active_id,
+                    "minutes_overview",
+                    "Drafting meeting overview and discussion topics",
+                    "Merangka ringkasan dan perkara yang dibincangkan",
+                )
                 sec2_payload = _build_section_payload(
                     shared_user_prefix,
                     sec2_instruction,
@@ -5844,6 +5950,12 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
                 sec2_data = await _post_ollama_section(client, sec2_payload, f"chunk {idx}/{total_chunks} sec2")
 
                 # Call 2 (Sequential): Section 3 (keputusan_mesyuarat with line_id + quote)
+                ai_queue_tracker.push_flow_step(
+                    active_id,
+                    "minutes_decisions",
+                    "Extracting official decisions and resolutions",
+                    "Mengekstrak keputusan dan perakuan mesyuarat",
+                )
                 sec3_payload = _build_section_payload(
                     shared_user_prefix,
                     sec3_instruction,
@@ -5857,6 +5969,12 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
                 if no_action_meeting:
                     sec4_data: Dict[str, Any] = {"tindakan_susulan": []}
                 else:
+                    ai_queue_tracker.push_flow_step(
+                        active_id,
+                        "minutes_actions",
+                        "Identifying follow-up actions, assignees, and deadlines",
+                        "Mengenal pasti tindakan susulan, pihak berkaitan dan tarikh sasaran",
+                    )
                     sec4_payload = _build_section_payload(
                         shared_user_prefix,
                         sec4_instruction,
@@ -5881,8 +5999,15 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
 
             parsed_json = _merge_chunked_raw_minutes(chunk_results)
             # Deterministic Tacet-inspired grounding BEFORE normalization / PDF / DOCX rendering
+            ai_queue_tracker.push_flow_step(
+                active_id,
+                "minutes_verify",
+                "Verifying facts against the original transcript",
+                "Mengesahkan ketepatan fakta berbanding transkrip asal",
+                progress=max(cur_prog, 92 if cur_prog >= 60 else 85),
+                stage="Meringkas",
+            )
             parsed_json = ground_minutes_output(parsed_json, indexed_lines, chair_deadline)
-            ai_queue_tracker.update_progress(active_id, max(cur_prog, 92 if cur_prog >= 60 else 85), "Meringkas")
 
             # Deterministic Guardrail: Validate Section 4 action items and run focused retry if flagged
             if not no_action_meeting:
@@ -5929,11 +6054,31 @@ def _transcribe_sync_with_meta(
     if cancel_ev is not None and cancel_ev.is_set():
         raise JobCancelledError("Tugasan dibatalkan sebelum transkripsi bermula.")
 
-    ai_queue_tracker.update_progress(active_id, 5, "Mentranskrip")
+    ai_queue_tracker.push_flow_step(
+        active_id,
+        "asr_upload",
+        "Preparing audio file for transcription",
+        "Menyediakan fail audio untuk transkripsi",
+        progress=5,
+        stage="Mentranskrip",
+    )
 
     def _report_raw_asr_pct(raw_pct: int) -> None:
         scaled = max(5, min(65, int(raw_pct * 0.65))) if has_summarization else max(5, min(95, int(raw_pct)))
         ai_queue_tracker.update_progress(active_id, scaled, "Mentranskrip")
+
+    def _report_asr_flow_step(key: str, en_text: str, bm_text: str, raw_pct: Optional[int] = None) -> None:
+        scaled: Optional[int] = None
+        if raw_pct is not None:
+            scaled = max(5, min(65, int(raw_pct * 0.65))) if has_summarization else max(5, min(95, int(raw_pct)))
+        ai_queue_tracker.push_flow_step(
+            active_id,
+            key,
+            en_text,
+            bm_text,
+            progress=scaled,
+            stage="Mentranskrip",
+        )
 
     fallback_reason: Optional[str] = None
     if ASR_BACKEND == "external_api" and transcribe_via_asr_api is not None:
@@ -5944,6 +6089,7 @@ def _transcribe_sync_with_meta(
                 path,
                 progress_callback=_report_raw_asr_pct,
                 cancel_event=cancel_ev,
+                step_callback=_report_asr_flow_step,
             )
             for _s in segs:
                 if isinstance(_s, dict) and "text" in _s:
@@ -6015,6 +6161,12 @@ def _transcribe_sync_with_meta(
         return seg_list, " ".join(text_parts).strip(), safe_dur, detected_lang
 
     engine_label = "local_whisper_fallback" if fallback_reason else "local_whisper"
+    ai_queue_tracker.push_flow_step(
+        active_id,
+        "asr_transcribing",
+        "Transcribing speech to text",
+        "Menukar pertuturan kepada teks",
+    )
     t_tx = time.perf_counter()
     try:
         segments_gen, info = model.transcribe(path, **kwargs)
@@ -6254,6 +6406,12 @@ async def _execute_process_meeting_pipeline(
             
             # Branch based on file type
             if file_ext in [".vtt", ".json", ".txt", ".md"]:
+                ai_queue_tracker.push_flow_step(
+                    meeting_q_id,
+                    "minutes_read",
+                    "Reading and indexing meeting transcript",
+                    "Membaca dan mengindeks transkrip mesyuarat",
+                )
                 transcript_text, segments = await asyncio.to_thread(
                     _read_and_parse_transcript_file_sync, target_path, file_ext
                 )
@@ -6278,6 +6436,12 @@ async def _execute_process_meeting_pipeline(
                 )
         elif req.raw_content and len(req.raw_content.strip()) > 80:
             # Fallback to direct raw text ONLY if no audio/media file exists and text is substantial
+            ai_queue_tracker.push_flow_step(
+                meeting_q_id,
+                "minutes_read",
+                "Reading and indexing meeting transcript",
+                "Membaca dan mengindeks transkrip mesyuarat",
+            )
             source_label = "Teks Terus"
             raw_s = req.raw_content.strip()
             if "WEBVTT" in raw_s or "-->" in raw_s:
@@ -6294,6 +6458,12 @@ async def _execute_process_meeting_pipeline(
             )
 
         # 2.5 Transcript Quality Gate — Detect empty, too-short, or repetitive hallucination loops
+        ai_queue_tracker.push_flow_step(
+            meeting_q_id,
+            "minutes_quality",
+            "Checking transcript quality and speaker turns",
+            "Menyemak kualiti transkrip dan giliran penceramah",
+        )
         transcript_text = validate_transcript_quality(transcript_text)
 
         # 3. Generate Executive Minutes via Ollama (Qwen)
@@ -6301,6 +6471,13 @@ async def _execute_process_meeting_pipeline(
         minutes = await generate_meeting_minutes_via_ollama(transcript_text, custom_title=req.meeting_title)
 
         # 4. Generate Corporate PDF & Word DOCX Documents inside queue scope (offloaded to thread pool)
+        ai_queue_tracker.push_flow_step(
+            meeting_q_id,
+            "minutes_export",
+            "Formatting official PDF and Word (.docx) documents",
+            "Memformat dokumen rasmi PDF dan Word (.docx)",
+            progress=95,
+        )
         export_name_source = os.path.basename(target_path) if target_path else (minutes.title or "meeting")
         full_data = minutes.model_dump()
         pdf_filename, docx_filename, pdf_output_path, docx_output_path = await asyncio.to_thread(
@@ -6316,6 +6493,13 @@ async def _execute_process_meeting_pipeline(
                 "pdf_url": f"/api/v1/pdf/{pdf_filename}",
                 "docx_url": f"/api/v1/docx/{docx_filename}",
             },
+        )
+        ai_queue_tracker.push_flow_step(
+            meeting_q_id,
+            "minutes_done",
+            "Meeting minutes PDF and Word files are ready",
+            "Fail PDF dan Word minit mesyuarat telah siap",
+            progress=100,
         )
         
     download_url = f"{PUBLIC_BASE_URL}/api/v1/pdf/{pdf_filename}"
@@ -6980,7 +7164,14 @@ async def transcribe_to_vtt_tool(
                 )
 
             ai_queue_tracker.check_cancelled(active_q_id)
-            ai_queue_tracker.update_progress(active_q_id, 97, "Mentranskrip")
+            ai_queue_tracker.push_flow_step(
+                active_q_id,
+                "vtt_save",
+                "Generating VTT subtitles and saving to Nextcloud",
+                "Menjana fail sarikata VTT dan menyimpan ke Nextcloud",
+                progress=97,
+                stage="Mentranskrip",
+            )
 
             vtt_content = format_segments_to_vtt(seg_dicts, fallback_text=full_transcript)
             vtt_filename = build_vtt_filename(orig_name)
@@ -7025,6 +7216,13 @@ async def transcribe_to_vtt_tool(
                     "canvas_job_id": canvas_job_id,
                     "vtt_url": f"/api/v1/vtt/{vtt_filename}",
                 },
+            )
+            ai_queue_tracker.push_flow_step(
+                active_q_id,
+                "vtt_done",
+                "Transcript ready to view and edit",
+                "Transkrip sedia untuk disemak dan disunting",
+                progress=100,
             )
 
             preview_lines = vtt_content.splitlines()[:15]
@@ -7145,22 +7343,58 @@ async def handle_canvas_action(job_id: str, payload: Dict[str, Any]):
         transcript_text, _ = parse_vtt(vtt_content)
         transcript_text = validate_transcript_quality(transcript_text)
         custom_title = str(payload.get("meeting_title") or "").strip() or None
-        minutes = await generate_meeting_minutes_via_ollama(transcript_text, custom_title=custom_title)
-        canvas_export_src = job.get("source_filename") or minutes.title
-        pdf_filename, docx_filename = build_export_filenames(canvas_export_src)
-        pdf_output_path = os.path.join(PDF_DIR, pdf_filename)
-        docx_output_path = os.path.join(DOCX_DIR, docx_filename)
-        full_data = minutes.model_dump()
-        build_meeting_pdf(output_path=pdf_output_path, title=minutes.title, data=full_data)
-        build_meeting_docx(output_path=docx_output_path, title=minutes.title, data=full_data)
-        log_generated_export("pdf", pdf_output_path)
-        log_generated_export("docx", docx_output_path)
-        cleanup_generated_exports()
-        try:
-            shutil.copyfile(pdf_output_path, os.path.join(UNISERVER_PDF_DIR, pdf_filename))
-            shutil.copyfile(docx_output_path, os.path.join(UNISERVER_DOCX_DIR, docx_filename))
-        except Exception:
-            pass
+        queue_label = job.get("source_filename") or custom_title or f"canvas_{job_id}"
+        async with ai_queue_tracker.track(
+            "Minit Mesyuarat",
+            queue_label,
+            media_type="text",
+            initial_stage="Meringkas",
+        ) as canvas_q_id:
+            ai_queue_tracker.push_flow_step(
+                canvas_q_id,
+                "minutes_read",
+                "Reading and indexing meeting transcript",
+                "Membaca dan mengindeks transkrip mesyuarat",
+                progress=10,
+                stage="Meringkas",
+            )
+            ai_queue_tracker.push_flow_step(
+                canvas_q_id,
+                "minutes_quality",
+                "Checking transcript quality and speaker turns",
+                "Menyemak kualiti transkrip dan giliran penceramah",
+            )
+            minutes = await generate_meeting_minutes_via_ollama(transcript_text, custom_title=custom_title)
+            canvas_export_src = job.get("source_filename") or minutes.title
+            full_data = minutes.model_dump()
+            ai_queue_tracker.push_flow_step(
+                canvas_q_id,
+                "minutes_export",
+                "Formatting official PDF and Word (.docx) documents",
+                "Memformat dokumen rasmi PDF dan Word (.docx)",
+                progress=95,
+            )
+            pdf_filename, docx_filename, _, _ = await asyncio.to_thread(
+                _generate_pdf_and_docx_exports_sync,
+                canvas_export_src,
+                minutes.title,
+                full_data,
+            )
+            ai_queue_tracker.set_outputs(
+                canvas_q_id,
+                {
+                    "canvas_job_id": job_id,
+                    "pdf_url": f"/api/v1/pdf/{pdf_filename}",
+                    "docx_url": f"/api/v1/docx/{docx_filename}",
+                },
+            )
+            ai_queue_tracker.push_flow_step(
+                canvas_q_id,
+                "minutes_done",
+                "Meeting minutes PDF and Word files are ready",
+                "Fail PDF dan Word minit mesyuarat telah siap",
+                progress=100,
+            )
         job["minutes"] = full_data
         job["pdf_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/pdf/{pdf_filename}"
         job["docx_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/docx/{docx_filename}"
@@ -7253,7 +7487,11 @@ async def download_generated_pdf(
     return FileResponse(
         file_path,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'{disposition}; filename="{header_filename}"'},
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{header_filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "frame-ancestors 'self' http://localhost:3080 http://127.0.0.1:3080",
+        },
     )
 
 # ---------------------------------------------------------------------------

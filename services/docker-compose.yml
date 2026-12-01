@@ -1,0 +1,31 @@
+services:
+  asr-postgres:
+    image: postgres:16
+    container_name: asr-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: asr_db
+      POSTGRES_USER: ${SPRING_DATASOURCE_USERNAME:-asr_user}
+      POSTGRES_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD in environment or .env}
+    volumes:
+      - asr-postgres-data:/var/lib/postgresql/data
+
+  asr-minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: asr-minio
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in environment or .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in environment or .env}
+    command: server /data --console-address ":9001"
+    volumes:
+      - asr-minio-data:/data
+
+volumes:
+  asr-postgres-data:
+  asr-minio-data:

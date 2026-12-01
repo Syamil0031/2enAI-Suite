@@ -179,7 +179,11 @@ pub fn clean_doc_action_deadline(sasaran: String) -> Result<String, String> {
 
     let s = re(&RE_JUMAT)?.replace_all(&sasaran, "Jumaat");
     let s = re(&RE_SAKSIRAN)?.replace_all(&s, "Segera / TBD");
-    Ok(s.into_owned())
+    let s = py_strip(&s);
+    if s.chars().count() > 45 || s.split_whitespace().count() > 7 {
+        return Ok("Tidak dinyatakan".to_string());
+    }
+    Ok(s.to_string())
 }
 
 fn strip_list_numbering(s: &str, section_prefix: Option<&str>) -> Result<String, String> {

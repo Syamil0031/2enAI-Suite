@@ -51,10 +51,11 @@ if errorlevel 1 (
     echo   [OK] Pakej dependencies sedia ada.
 )
 
+if not defined AI_SERVICE_HOST set "AI_SERVICE_HOST=127.0.0.1"
 echo.
-echo [3/3] Memulakan pelayan Uvicorn [VERSI RUST] pada http://localhost:8000...
+echo [3/3] Memulakan pelayan Uvicorn [VERSI RUST] pada http://%AI_SERVICE_HOST%:8000...
 echo       Mod: RUST_ANYTHING_MODE=new (Rust Aktif)
 echo.
-".\venv\Scripts\python.exe" -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+".\venv\Scripts\python.exe" -m uvicorn main:app --host %AI_SERVICE_HOST% --port 8000 --reload
 
 pause

@@ -168,12 +168,12 @@ pub fn extract_explicit_speakers(transcript: String) -> Result<Vec<String>, Stri
     ];
     static RE_COLON: ReSlot = LazyLock::new(|| {
         Regex::new(
-            r"^[\s\x1c-\x1f]*([A-Z][A-Za-z0-9.'\-\(\)&/]*(?:[\s\x1c-\x1f]+[A-Za-z0-9.'\-\(\)&/]+){0,7})[\s\x1c-\x1f]*:[\s\x1c-\x1f]+[^\s\x1c-\x1f]",
+            r"^[\s\x1c-\x1f]*([A-Z][A-Za-z0-9.'\-\(\)&/]*(?:[\s\x1c-\x1f]+[A-Za-z0-9.'\-\(\)&/]+){0,15})[\s\x1c-\x1f]*:[\s\x1c-\x1f]+[^\s\x1c-\x1f]",
         )
     });
     static RE_VTT: ReSlot = LazyLock::new(|| {
         Regex::new(
-            r"<[\s\x1c-\x1f]*v(?:\.[\w\-]+)?[\s\x1c-\x1f]+([A-Z][A-Za-z0-9.'\-\(\)&/]*(?:[\s\x1c-\x1f]+[A-Za-z0-9.'\-\(\)&/]+){0,7})[\s\x1c-\x1f]*>",
+            r"<[\s\x1c-\x1f]*v(?:\.[\w\-]+)?[\s\x1c-\x1f]+([A-Z][A-Za-z0-9.'\-\(\)&/]*(?:[\s\x1c-\x1f]+[A-Za-z0-9.'\-\(\)&/]+){0,15})[\s\x1c-\x1f]*>",
         )
     });
     static RE_DIGIT_START: ReSlot = LazyLock::new(|| Regex::new(r"^\d"));
@@ -196,7 +196,7 @@ pub fn extract_explicit_speakers(transcript: String) -> Result<Vec<String>, Stri
         let candidate = collapse_ws(g1.as_str());
         let low = candidate.to_lowercase();
         let char_len = candidate.chars().count();
-        if IGNORED.contains(&low.as_str()) || !(2..=55).contains(&char_len) {
+        if IGNORED.contains(&low.as_str()) || !(2..=120).contains(&char_len) {
             continue;
         }
         if pat_digit.is_match(&candidate) {
@@ -223,7 +223,7 @@ pub fn parse_transcript_turns(transcript: String) -> Result<Vec<serde_json::Valu
     });
     static RE_COLON_TURN: ReSlot = LazyLock::new(|| {
         Regex::new(
-            r"(?m)^[\s\x1c-\x1f]*([A-Z][A-Za-z0-9.'\-\(\)&/]*(?:[\s\x1c-\x1f]+[A-Za-z0-9.'\-\(\)&/]+){0,7})[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(.*)$",
+            r"(?m)^[\s\x1c-\x1f]*([A-Z][A-Za-z0-9.'\-\(\)&/]*(?:[\s\x1c-\x1f]+[A-Za-z0-9.'\-\(\)&/]+){0,15})[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(.*)$",
         )
     });
 
@@ -371,10 +371,23 @@ pub fn format_deadline_text(dl: String) -> Result<String, String> {
     static RE_JUMAT: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\bjumat\b"));
     static RE_JUGA: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\bjuga\b"));
     static RE_SAKSIRAN: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\b(?:hari\s+)?saksiran\b"));
+    static RE_CAL: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)\b(\d{1,2})\s+(januari|februari|mac|april|mei|jun|julai|ogos|september|oktober|november|disember)(?:\s+(\d{4}))?\b",
+        )
+    });
+    static RE_REL_LAG: ReSlot = LazyLock::new(|| {
+        Regex::new(r"\b((?:\d+|satu|dua|tiga|empat|lima|enam)\s+(?:hari|minggu|bulan)\s+lagi)\b")
+    });
+    static RE_SEJURUS: ReSlot = LazyLock::new(|| {
+        Regex::new(r"(?i)\b((?:sejurus|selepas)\s+[^.,;\n]{3,40}?\s+(?:selesai|siap|tamat))\b")
+    });
+    static RE_SEBELUM_PREFIX: ReSlot =
+        LazyLock::new(|| Regex::new(r"(?i)^sebelum\s+(?:hari\s+)?"));
     static RE_WEEKDAY: ReSlot =
         LazyLock::new(|| Regex::new(r"(?i)\b(?:isnin|selasa|rabu|khamis|jumaat|sabtu|ahad)\b"));
     static RE_WEEKDAY_PREFIX: ReSlot = LazyLock::new(|| {
-        Regex::new(r"(?i)^(?:selewat-lewatnya|menjelang|pada|sebelum)\s+(?:hari\s+)?")
+        Regex::new(r"(?i)^(?:selewat-lewatnya|menjelang|pada|sebelum|by)\s+(?:hari\s+)?")
     });
     static RE_HARI_PREFIX: ReSlot = LazyLock::new(|| Regex::new(r"(?i)^hari\s+"));
     static RE_DAYS: LazyLock<Result<Vec<(&'static str, Regex)>, regex::Error>> =
@@ -432,6 +445,7 @@ pub fn format_deadline_text(dl: String) -> Result<String, String> {
         ("hujung minggu hadapan", "Hujung minggu hadapan"),
         ("hujung minggu depan", "Hujung minggu depan"),
         ("hujung minggu ini", "Hujung minggu ini"),
+        ("hujung minggu ni", "Hujung minggu ini"),
         ("akhir bulan", "Akhir bulan"),
         ("hujung bulan", "Hujung bulan"),
         ("hujung minggu", "Hujung minggu"),
@@ -442,11 +456,34 @@ pub fn format_deadline_text(dl: String) -> Result<String, String> {
         }
     }
 
+    if let Some(m_cal) = re(&RE_CAL)?.captures(&s) {
+        let day_num = m_cal.get(1).map(|m| m.as_str()).unwrap_or("");
+        let mon_raw = m_cal.get(2).map(|m| m.as_str()).unwrap_or("");
+        let mon_cap = capitalize_first(&mon_raw.to_lowercase());
+        let yr_part = m_cal
+            .get(3)
+            .map(|m| format!(" {}", m.as_str()))
+            .unwrap_or_default();
+        return Ok(format!("{day_num} {mon_cap}{yr_part}"));
+    }
+    if let Some(m_rel) = re(&RE_REL_LAG)?.captures(&low) {
+        let rel_s = py_strip(m_rel.get(1).map(|m| m.as_str()).unwrap_or(""));
+        return Ok(capitalize_first(rel_s));
+    }
+    if let Some(m_sej) = re(&RE_SEJURUS)?.captures(&s) {
+        let sej_s = collapse_ws(m_sej.get(1).map(|m| m.as_str()).unwrap_or(""));
+        return Ok(capitalize_first(&sej_s));
+    }
+
     if re(&RE_WEEKDAY)?.is_match(&s) {
-        s = re(&RE_WEEKDAY_PREFIX)?.replace(&s, "Hari ").into_owned();
-        s = re(&RE_HARI_PREFIX)?.replace(&s, "Hari ").into_owned();
-        if !s.to_lowercase().starts_with("hari ") {
-            s = format!("Hari {s}");
+        if re(&RE_SEBELUM_PREFIX)?.is_match(&s) {
+            s = re(&RE_SEBELUM_PREFIX)?.replace(&s, "Sebelum ").into_owned();
+        } else {
+            s = re(&RE_WEEKDAY_PREFIX)?.replace(&s, "Hari ").into_owned();
+            s = re(&RE_HARI_PREFIX)?.replace(&s, "Hari ").into_owned();
+            if !s.to_lowercase().starts_with("hari ") {
+                s = format!("Hari {s}");
+            }
         }
         let day_res = RE_DAYS.as_ref().map_err(|e| format!("RuntimeError: {e}"))?;
         for (d_name, d_re) in day_res {
@@ -463,6 +500,8 @@ pub fn format_deadline_text(dl: String) -> Result<String, String> {
     } else if re(&RE_LUSA)?.is_match(&low) {
         s = if low.contains("pagi") {
             "Lusa pagi"
+        } else if low.contains("tengah hari") {
+            "Lusa tengah hari"
         } else if low.contains("petang") {
             "Lusa petang"
         } else {
@@ -472,6 +511,8 @@ pub fn format_deadline_text(dl: String) -> Result<String, String> {
     } else if re(&RE_ESOK)?.is_match(&low) {
         s = if low.contains("pagi") {
             "Esok pagi"
+        } else if low.contains("tengah hari") {
+            "Esok tengah hari"
         } else if low.contains("petang") {
             "Esok petang"
         } else {
@@ -867,6 +908,11 @@ pub fn normalize_meeting_title_string(
     static RE_START_KW: ReSlot =
         LazyLock::new(|| Regex::new(r"(?i)^(?:mesyuarat|minit|sesi|bengkel)\b"));
     static RE_MESY_MINIT: ReSlot = LazyLock::new(|| Regex::new(r"(?i)^(?:MESYUARAT\s+)+(MINIT\b)"));
+    static RE_TRAILING_VERB: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)\s+(?:(?:akan|telah|sudah)\s+)?(?:dimulakan|bermula|diadakan|dibuka|ditangguhkan)(?:\s+(?:sekarang|hari\s+ini|pada\s+hari\s+ini|pagi\s+ini|petang\s+ini))?\s*$",
+        )
+    });
 
     let mut s = py_strip(&clean_common_bm_typos(raw)?).to_string();
     s = py_strip(&re(&RE_PROMPT_ECHO)?.replace(&s, "")).to_string();
@@ -877,6 +923,7 @@ pub fn normalize_meeting_title_string(
     s = collapse_consecutive_duplicate_words(s)?;
     s = re(&RE_MESY_MINIT)?.replace(&s, "$1").into_owned();
     s = collapse_consecutive_duplicate_words(s)?;
+    s = py_strip(&re(&RE_TRAILING_VERB)?.replace(&s, "")).to_string();
     s = trim_dangling_heading_tail(s)?;
     Ok(py_strip(&s.to_uppercase()).to_string())
 }
@@ -926,6 +973,14 @@ pub fn sanitize_meeting_title(t: Option<String>) -> Result<String, String> {
     if raw.is_empty() {
         return Ok(String::new());
     }
+    static RE_LEAD_LEAK: ReSlot = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(?:(?:SEKS(?:I|Y|IY)?EN|SECTION)\s*\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|PERKARA\s+(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*)+",
+        )
+    });
+    static RE_MID_LEAK: ReSlot = LazyLock::new(|| {
+        Regex::new(r"(?i)(?:\s*[-–—:|]\s*)(?:SEKS(?:I|Y|IY)?EN|SECTION)\s*\d+\s*:.*$")
+    });
     static RE_BANNED: ReSlot = LazyLock::new(|| {
         Regex::new(
             r"\bmeeting\s+ni[h]?\b|\bmesyuarat\s+ni[h]?\b|\bbuat\s+minit\b|\btolong\b|\bsummarize\b|\bringkaskan\b|\bconvert\b|\btukar\b|\btranskrip\b|\btranscript\b|\b\.vtt\b|\b\.mp3\b|\b\.wav\b|\bdraf\s+minit\b|\bminit\s+mesyuarat\b|\btajuk\s+mesyuarat\b|\brecent\b|\blatest\b|\bdefault\b|\bnone\b|\baudio\b|\brapat\s+bah?aru\b|\bnama_peluang\b|\bmeeting\s+utama\b|\bmeeting\b$",
@@ -934,6 +989,17 @@ pub fn sanitize_meeting_title(t: Option<String>) -> Result<String, String> {
     static RE_SES: ReSlot = LazyLock::new(|| Regex::new(r"\bSES\b"));
 
     let mut s = collapse_consecutive_duplicate_words(py_strip(&raw).to_string())?;
+    s = re(&RE_LEAD_LEAK)?
+        .replace(&s, "")
+        .trim_matches(|c: char| matches!(c, ' ' | ':' | '-' | '–' | '—'))
+        .to_string();
+    if let Some(m_mid) = re(&RE_MID_LEAK)?.find(&s) {
+        let prefix = s[..m_mid.start()]
+            .trim_matches(|c: char| matches!(c, ' ' | ':' | '-' | '–' | '—' | '|'));
+        if py_split_ws(prefix).len() >= 3 {
+            s = prefix.to_string();
+        }
+    }
     if s.chars().count() < 4 || s.contains('_') {
         return Ok(String::new());
     }
@@ -1202,7 +1268,7 @@ pub fn split_sentences(text: String) -> Result<Vec<String>, String> {
     }
     static RE_SPLIT: FancySlot = LazyLock::new(|| {
         make_fre(
-            r"(?<!\bDr)(?<!\bProf)(?<!\bEn)(?<!\bPn)(?<!\bTn)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\d)(?<=[.!?])[\s\x1c-\x1f]+",
+            r"(?<!\bDr)(?<!\bProf)(?<!\bIr)(?<!\bTs)(?<!\bHj)(?<!\bHjh)(?<!\bEn)(?<!\bPn)(?<!\bTn)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\d)(?<=[.!?])[\s\x1c-\x1f]+",
         )
     });
 
@@ -1599,9 +1665,19 @@ pub fn find_ungrounded_quantitative_or_entity_tokens(
         .map(|m| m.as_str().replace(',', ""))
         .collect();
 
-    for &(word_phrase, digit_eq) in MALAY_NUM_WORDS {
-        if tr_low.contains(word_phrase) {
-            tr_digits.insert(digit_eq.to_string());
+    static RE_MALAY_NUM_WORDS: LazyLock<Result<Vec<(Regex, &'static str)>, regex::Error>> =
+        LazyLock::new(|| {
+            MALAY_NUM_WORDS
+                .iter()
+                .map(|&(w, d)| Ok((Regex::new(&format!(r"\b{}\b", regex::escape(w)))?, d)))
+                .collect()
+        });
+    let num_word_res = RE_MALAY_NUM_WORDS
+        .as_ref()
+        .map_err(|e| format!("RuntimeError: {e}"))?;
+    for (w_re, digit_eq) in num_word_res {
+        if w_re.is_match(&tr_low) {
+            tr_digits.insert((*digit_eq).to_string());
         }
     }
 
@@ -1704,7 +1780,7 @@ mod tests {
         );
         assert_eq!(
             format_deadline_text("sebelum hari jumat".to_string()).unwrap_or_default(),
-            "Hari Jumaat"
+            "Sebelum Jumaat"
         );
     }
 
