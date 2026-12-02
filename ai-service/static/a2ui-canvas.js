@@ -164,6 +164,23 @@
       inlineActionTranscribeVttDone: "Transcribed audio to VTT",
       inlineActionListFilesRunning: "Checking uploaded meeting files",
       inlineActionListFilesDone: "Checked uploaded meeting files",
+      // Live Pending Job Hydration
+      pendingJobQueued: "Your file is in queue (#{pos}) and will be processed in the background...",
+      pendingJobProcessing: "Your file is being processed in the background...",
+      pendingJobAutoUpdateHint: "This message will update automatically once completed.",
+      pendingJobFailed: "Background processing failed: {error}",
+      pendingJobCancelled: "Background processing was cancelled.",
+      pendingJobFileLabel: "File:",
+      pendingJobDownloadVttLabel: "Download VTT:",
+      pendingJobOpenCanvas: "Open A2UI Canvas",
+      pendingJobDurationLangSeg: "{duration}s, language: {lang}, {count} segments",
+      pendingJobCancelHintBefore: "Want to cancel? Click Cancel or manage it in ",
+      pendingJobCancelHintAfter: ".",
+      pendingJobCancelling: "Cancelling...",
+      composerLockMessage:
+        "A task is currently running in this chat. Wait for it to finish, cancel it above, or start a New Chat for another file.",
+      composerLockNewChat: "New Chat",
+      composerLockViewQueue: "View in AI Queue",
     },
     bm: {
       langSwitchAria: "Tukar bahasa antaramuka",
@@ -317,6 +334,23 @@
       inlineActionTranscribeVttDone: "Audio telah ditranskripsi ke VTT",
       inlineActionListFilesRunning: "Menyemak fail mesyuarat yang dimuat naik",
       inlineActionListFilesDone: "Fail mesyuarat telah disemak",
+      // Live Pending Job Hydration
+      pendingJobQueued: "Fail anda berada dalam giliran (#{pos}) dan akan diproses di latar belakang...",
+      pendingJobProcessing: "Fail anda sedang diproses di latar belakang...",
+      pendingJobAutoUpdateHint: "Mesej ini akan dikemas kini secara automatik sebaik sahaja selesai.",
+      pendingJobFailed: "Pemprosesan latar belakang gagal: {error}",
+      pendingJobCancelled: "Pemprosesan latar belakang telah dibatalkan.",
+      pendingJobFileLabel: "Fail:",
+      pendingJobDownloadVttLabel: "Muat Turun VTT:",
+      pendingJobOpenCanvas: "Buka Canvas A2UI",
+      pendingJobDurationLangSeg: "{duration}s, bahasa: {lang}, {count} segmen",
+      pendingJobCancelHintBefore: "Ingin batalkan? Klik Batal atau urus dalam ",
+      pendingJobCancelHintAfter: ".",
+      pendingJobCancelling: "Membatalkan...",
+      composerLockMessage:
+        "Satu tugasan sedang diproses dalam chat ini. Tunggu sehingga selesai, batalkan di atas, atau mulakan Chat Baharu untuk fail lain.",
+      composerLockNewChat: "Chat Baharu",
+      composerLockViewQueue: "Lihat Giliran AI",
     },
   };
 
@@ -399,6 +433,19 @@
       window.localStorage.setItem(LANG_STORAGE_KEY, currentLang);
     } catch {}
     applyLanguageToAllViews();
+    if (typeof pendingJobPollers !== "undefined") {
+      pendingJobPollers.forEach((entry, jobId) => {
+        if (!entry || !entry.lastData || !entry.bindings) return;
+        entry.bindings.forEach((boundCard, el) => {
+          if (el.isConnected && boundCard.isConnected) {
+            renderJobHydrationCard(el, boundCard, jobId, entry.lastData);
+          }
+        });
+      });
+    }
+    if (typeof syncChatComposerLock === "function") {
+      syncChatComposerLock();
+    }
   }
 
   function svgIcon(inner, extraClass = "") {
@@ -481,6 +528,66 @@
 
   const style = document.createElement("style");
   style.textContent = `
+    .plaud-composer-locked {
+      position: relative !important;
+    }
+    .plaud-composer-locked textarea,
+    .plaud-composer-locked input,
+    .plaud-composer-locked button,
+    .plaud-composer-locked [contenteditable="true"] {
+      pointer-events: none !important;
+      opacity: 0.52 !important;
+      cursor: not-allowed !important;
+    }
+    .plaud-composer-lock-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 0 auto 8px;
+      padding: 10px 14px;
+      max-width: 768px;
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid rgba(96, 165, 250, 0.35);
+      background: rgba(30, 41, 59, 0.82);
+      color: #e2e8f0;
+      font-size: 13px;
+      line-height: 1.45;
+      box-sizing: border-box;
+    }
+    .plaud-composer-lock-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .plaud-composer-lock-btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid rgba(148, 163, 184, 0.38);
+      background: rgba(51, 65, 85, 0.72);
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .plaud-composer-lock-btn:hover {
+      background: rgba(71, 85, 105, 0.9);
+    }
+    .plaud-composer-lock-link {
+      background: none;
+      border: none;
+      padding: 2px 4px;
+      color: #93c5fd;
+      text-decoration: underline;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
     :root,
     html.dark {
       --plaud-bg: #171717;
@@ -6666,6 +6773,549 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Live Async Job Poller & Chat Message Hydration (Agent 1 VTT & Agent 2 PDF)
+  // ---------------------------------------------------------------------------
+  const PENDING_JOB_ID_RE =
+    /(?:Job\s*ID|ID\s*Tugasan)\s*[:：]\s*`?([a-zA-Z0-9_-]{6,36})`?|\/api\/v1\/jobs\/([a-zA-Z0-9_-]{6,36})/i;
+  const pendingJobPollers = new Map(); // jobId -> { timerId, bindings: Map<HTMLElement, HTMLElement>, lastData, active }
+
+  function renderJobHydrationCard(container, card, jobId, data) {
+    const status = String((data && data.status) || "processing").toLowerCase();
+    const progress = Number((data && data.progress) || 0);
+    const qPos = Number((data && data.queue_position) || 1);
+    const sig = `${status}|${progress}|${qPos}|${currentLang}|${(data && data.vtt_download_url) || ""}|${(data && data.pdf_download_url) || ""}|${(data && data.error) || ""}`;
+    if (card.dataset.plaudRenderSig === sig) {
+      return;
+    }
+    card.dataset.plaudRenderSig = sig;
+    card.dataset.plaudJobStatus = status;
+    container.dataset.plaudJobHydrated = status;
+
+    // Keep React's original message container intact in the DOM, just hide it visually
+    if (container.style.display !== "none") {
+      container.style.display = "none";
+    }
+
+    card.textContent = "";
+
+    if (status === "completed") {
+      const hasVtt = Boolean(data.vtt_download_url);
+      const hasMinutes = Boolean(data.pdf_download_url || data.markdown_minutes);
+
+      if (hasVtt) {
+        const fname = String(data.filename || data.source_filename || "transcript.vtt");
+        const dur = Number(data.duration_seconds || 0).toFixed(2).replace(/\.00$/, "");
+        const lang = String(data.language || "auto");
+        const segs = Number(data.segment_count || 0);
+
+        const headerRow = document.createElement("div");
+        headerRow.style.cssText = "font-size:14px;line-height:1.5;";
+        const lbl = document.createElement("strong");
+        lbl.textContent = `${t("pendingJobFileLabel")} `;
+        const codeEl = document.createElement("code");
+        codeEl.textContent = fname;
+        const metaSpan = document.createElement("span");
+        metaSpan.style.opacity = "0.85";
+        metaSpan.textContent = ` (${t("pendingJobDurationLangSeg", { duration: dur, lang, count: segs })})`;
+        headerRow.append(lbl, codeEl, metaSpan);
+        card.appendChild(headerRow);
+
+        const actionsRow = document.createElement("div");
+        actionsRow.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;";
+
+        const vttLink = document.createElement("a");
+        vttLink.href = String(data.vtt_download_url);
+        vttLink.target = "_blank";
+        vttLink.rel = "noopener noreferrer";
+        vttLink.textContent = t("downloadVtt");
+        vttLink.style.cssText =
+          "display:inline-flex;align-items:center;padding:6px 12px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-size:13px;font-weight:500;";
+        actionsRow.appendChild(vttLink);
+
+        if (data.canvas_url) {
+          const canvasMatch = String(data.canvas_url).match(CANVAS_URL_RE);
+          const canvasJobId = data.canvas_job_id || (canvasMatch && canvasMatch[1]);
+          const canvasLink = document.createElement("a");
+          canvasLink.href = String(data.canvas_url);
+          canvasLink.className = "a2ui-canvas-pill";
+          canvasLink.dataset.plaudA2uiBound = "1";
+          canvasLink.textContent = t("pendingJobOpenCanvas");
+          canvasLink.style.cssText =
+            "display:inline-flex;align-items:center;padding:6px 12px;border-radius:8px;border:1px solid rgba(148,163,184,0.35);color:inherit;text-decoration:none;font-size:13px;font-weight:500;";
+          if (canvasJobId) {
+            canvasLink.addEventListener("click", (e) => {
+              e.preventDefault();
+              openCanvas(canvasJobId);
+            });
+          }
+          actionsRow.appendChild(canvasLink);
+        }
+        card.appendChild(actionsRow);
+
+        if (data.preview) {
+          const details = document.createElement("details");
+          details.style.cssText =
+            "border:1px solid rgba(148,163,184,0.22);border-radius:8px;padding:8px 10px;background:rgba(15,15,18,0.45);";
+          const summary = document.createElement("summary");
+          summary.textContent = t("transcriptPreview");
+          summary.style.cssText = "cursor:pointer;font-size:13px;font-weight:500;user-select:none;";
+          const pre = document.createElement("pre");
+          pre.textContent = String(data.preview);
+          pre.style.cssText =
+            "margin:8px 0 0;white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.45;max-height:260px;overflow:auto;";
+          details.append(summary, pre);
+          card.appendChild(details);
+        }
+      } else if (hasMinutes) {
+        const titleEl = document.createElement("div");
+        titleEl.style.cssText = "font-size:15px;font-weight:600;";
+        titleEl.textContent = String(data.title || data.filename || t("meetingMinutesFallback"));
+        card.appendChild(titleEl);
+
+        if (data.executive_summary) {
+          const summaryP = document.createElement("p");
+          summaryP.style.cssText = "margin:0;font-size:13px;line-height:1.5;opacity:0.9;";
+          summaryP.textContent = String(data.executive_summary);
+          card.appendChild(summaryP);
+        }
+
+        const actionsRow = document.createElement("div");
+        actionsRow.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;";
+
+        if (data.pdf_download_url) {
+          const pdfLink = document.createElement("a");
+          pdfLink.href = String(data.pdf_download_url);
+          pdfLink.target = "_blank";
+          pdfLink.rel = "noopener noreferrer";
+          pdfLink.textContent = t("downloadPdf");
+          pdfLink.style.cssText =
+            "display:inline-flex;align-items:center;padding:6px 12px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-size:13px;font-weight:500;";
+          actionsRow.appendChild(pdfLink);
+        }
+        if (data.docx_download_url) {
+          const docxLink = document.createElement("a");
+          docxLink.href = String(data.docx_download_url);
+          docxLink.target = "_blank";
+          docxLink.rel = "noopener noreferrer";
+          docxLink.textContent = t("downloadDocx");
+          docxLink.style.cssText =
+            "display:inline-flex;align-items:center;padding:6px 12px;border-radius:8px;border:1px solid rgba(148,163,184,0.35);color:inherit;text-decoration:none;font-size:13px;font-weight:500;";
+          actionsRow.appendChild(docxLink);
+        }
+        card.appendChild(actionsRow);
+      }
+    } else if (status === "failed" || status === "cancelled") {
+      const errDiv = document.createElement("div");
+      errDiv.style.cssText = "color:#f87171;font-size:13px;line-height:1.5;";
+      errDiv.textContent =
+        status === "cancelled"
+          ? t("pendingJobCancelled")
+          : t("pendingJobFailed", { error: String((data && data.error) || "Unknown error") });
+      card.appendChild(errDiv);
+    } else {
+      const fname = String((data && data.filename) || "");
+
+      const statusRow = document.createElement("div");
+      statusRow.style.cssText = "display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;";
+      const dot = document.createElement("span");
+      dot.style.cssText =
+        "width:8px;height:8px;border-radius:50%;background:#3b82f6;display:inline-block;flex-shrink:0;";
+      const statusText = document.createElement("span");
+      statusText.textContent =
+        status === "queued"
+          ? t("pendingJobQueued", { pos: qPos })
+          : t("pendingJobProcessing") + (progress > 0 ? ` (${progress}%)` : "");
+      statusRow.append(dot, statusText);
+      card.appendChild(statusRow);
+
+      if (fname) {
+        const fileLine = document.createElement("div");
+        fileLine.style.cssText = "font-size:13px;opacity:0.85;";
+        const lbl = document.createElement("strong");
+        lbl.textContent = `${t("pendingJobFileLabel")} `;
+        const codeEl = document.createElement("code");
+        codeEl.textContent = fname;
+        fileLine.append(lbl, codeEl);
+        card.appendChild(fileLine);
+      }
+
+      const hintLine = document.createElement("div");
+      hintLine.style.cssText = "font-size:12px;opacity:0.7;";
+      hintLine.textContent = `${t("pendingJobAutoUpdateHint")} (${jobId})`;
+      card.appendChild(hintLine);
+
+      const controlsRow = document.createElement("div");
+      controlsRow.style.cssText =
+        "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.16);";
+
+      const cancelHint = document.createElement("div");
+      cancelHint.style.cssText = "font-size:12px;opacity:0.8;line-height:1.4;";
+      const beforeTxt = document.createTextNode(t("pendingJobCancelHintBefore"));
+      const queueLinkBtn = document.createElement("button");
+      queueLinkBtn.type = "button";
+      queueLinkBtn.textContent = t("aiQueue");
+      queueLinkBtn.style.cssText =
+        "background:none;border:none;padding:0;margin:0;color:#60a5fa;text-decoration:underline;cursor:pointer;font:inherit;";
+      queueLinkBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!isQueueOpen) {
+          toggleQueuePanel();
+        } else {
+          fetchQueueStatus();
+        }
+      });
+      const afterTxt = document.createTextNode(t("pendingJobCancelHintAfter"));
+      cancelHint.append(beforeTxt, queueLinkBtn, afterTxt);
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.textContent = t("cancel");
+      cancelBtn.style.cssText =
+        "display:inline-flex;align-items:center;padding:4px 10px;border-radius:7px;border:1px solid rgba(248,113,113,0.45);background:rgba(239,68,68,0.12);color:#fca5a5;font-size:12px;font-weight:500;cursor:pointer;flex-shrink:0;";
+      cancelBtn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (cancelBtn.disabled) return;
+        cancelBtn.disabled = true;
+        cancelBtn.style.opacity = "0.6";
+        cancelBtn.style.cursor = "default";
+        cancelBtn.textContent = t("pendingJobCancelling");
+
+        await executeQueueControl(jobId, "/cancel", "POST", cancelBtn);
+
+        const pollerEntry = pendingJobPollers.get(jobId);
+        const cancelledData = {
+          ...(pollerEntry && pollerEntry.lastData ? pollerEntry.lastData : (data || {})),
+          status: "cancelled",
+        };
+        if (pollerEntry) {
+          pollerEntry.active = false;
+          if (pollerEntry.timerId) {
+            clearTimeout(pollerEntry.timerId);
+            pollerEntry.timerId = null;
+          }
+          pollerEntry.lastData = cancelledData;
+          pollerEntry.bindings.forEach((boundCard, el) => {
+            if (el.isConnected && boundCard.isConnected) {
+              renderJobHydrationCard(el, boundCard, jobId, cancelledData);
+            }
+          });
+        } else {
+          renderJobHydrationCard(container, card, jobId, cancelledData);
+        }
+        syncChatComposerLock();
+      });
+
+      controlsRow.append(cancelHint, cancelBtn);
+      card.appendChild(controlsRow);
+    }
+  }
+
+  function startPendingJobPoller(jobId, containerEl) {
+    let entry = pendingJobPollers.get(jobId);
+    if (!entry) {
+      entry = { timerId: null, bindings: new Map(), lastData: null, active: false };
+      pendingJobPollers.set(jobId, entry);
+    }
+
+    let card = entry.bindings.get(containerEl);
+    if (!card || !card.isConnected) {
+      card = document.createElement("div");
+      card.className = "plaud-live-job-card";
+      card.dataset.a2uiPendingJob = jobId;
+      card.dataset.plaudLiveJobId = jobId;
+      card.dataset.plaudJobStatus = "pending";
+      card.style.cssText =
+        "border:1px solid rgba(148,163,184,0.28);border-radius:12px;padding:14px 16px;background:rgba(30,30,34,0.72);color:inherit;display:flex;flex-direction:column;gap:10px;max-width:680px;";
+      containerEl.insertAdjacentElement("afterend", card);
+      entry.bindings.set(containerEl, card);
+      syncChatComposerLock();
+    }
+
+    if (entry.lastData) {
+      renderJobHydrationCard(containerEl, card, jobId, entry.lastData);
+      syncChatComposerLock();
+      const st = String(entry.lastData.status || "").toLowerCase();
+      if (st === "completed" || st === "failed" || st === "cancelled") {
+        return;
+      }
+    }
+
+    if (entry.active) return;
+    entry.active = true;
+
+    const pollOnce = async () => {
+      entry.bindings.forEach((boundCard, el) => {
+        if (!el.isConnected) {
+          if (boundCard && boundCard.isConnected) boundCard.remove();
+          entry.bindings.delete(el);
+        }
+      });
+      if (entry.bindings.size === 0) {
+        entry.active = false;
+        if (entry.timerId) clearTimeout(entry.timerId);
+        entry.timerId = null;
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/jobs/${encodeURIComponent(jobId)}`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          entry.lastData = data;
+          entry.bindings.forEach((boundCard, el) => {
+            if (el.isConnected && boundCard.isConnected) {
+              renderJobHydrationCard(el, boundCard, jobId, data);
+            }
+          });
+          syncChatComposerLock();
+          const st = String(data.status || "").toLowerCase();
+          if (st === "completed" || st === "failed" || st === "cancelled") {
+            entry.active = false;
+            entry.timerId = null;
+            return;
+          }
+        } else if (res.status === 404) {
+          entry.bindings.forEach((boundCard) => {
+            if (boundCard && boundCard.isConnected) {
+              boundCard.dataset.plaudJobStatus = "not_found";
+            }
+          });
+          entry.active = false;
+          entry.timerId = null;
+          syncChatComposerLock();
+          return;
+        }
+      } catch {
+        // Transient network error — retry on next interval
+      }
+      entry.timerId = setTimeout(pollOnce, 4000);
+    };
+
+    pollOnce();
+  }
+
+  function enhancePendingJobMessages() {
+    const candidates = document.querySelectorAll(
+      ".markdown:not([data-a2ui-pending-job]), .prose:not([data-a2ui-pending-job]), [data-testid='message-content']:not([data-a2ui-pending-job]), .message-render:not([data-a2ui-pending-job])",
+    );
+    candidates.forEach((el) => {
+      if (el.closest("#plaud-a2ui-panel, #plaud-queue-panel, .plaud-live-job-card, [data-a2ui-pending-job], [data-plaud-composer-lock-banner]")) return;
+      // Skip if this message already contains completed download links
+      if (el.querySelector('a[href*="/api/v1/vtt/"], a[href*="/api/v1/pdf/"]')) return;
+      // Avoid matching outer wrapper if an inner .markdown/.prose child exists
+      if (el.querySelector(".markdown, .prose")) return;
+
+      const text = (el.textContent || "").trim();
+      if (!text || text.length > 2000) return;
+      const m = text.match(PENDING_JOB_ID_RE);
+      if (!m) return;
+      const jobId = m[1] || m[2];
+      if (!jobId) return;
+
+      // Strict idempotency guard BEFORE any DOM mutation
+      el.dataset.a2uiPendingJob = jobId;
+      startPendingJobPoller(jobId, el);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Per-Chat Composer Lock (1 active task per chat) + Capture-Phase Blockers
+  // ---------------------------------------------------------------------------
+  let isChatComposerLocked = false;
+  let lastLockStateKey = "";
+
+  function getActiveChatPendingJobId() {
+    const cards = document.querySelectorAll(".plaud-live-job-card[data-plaud-live-job-id]");
+    for (const card of cards) {
+      if (!card.isConnected) continue;
+      const st = String(card.dataset.plaudJobStatus || "").toLowerCase();
+      if (st === "pending" || st === "queued" || st === "processing") {
+        return card.dataset.plaudLiveJobId || null;
+      }
+    }
+    return null;
+  }
+
+  function findLibreChatComposerForm() {
+    const forms = document.querySelectorAll("main form, form");
+    for (const form of forms) {
+      if (form.closest("#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-composer-lock-banner]")) continue;
+      if (form.querySelector("textarea, [contenteditable='true'], input[type='file']")) {
+        return form;
+      }
+    }
+    return null;
+  }
+
+  function triggerLibreChatNewChat() {
+    const selectors = [
+      'a[href="/c/new"]',
+      'button[data-testid="new-chat-button"]',
+      'a[data-testid="new-chat-button"]',
+      'button[aria-label*="New chat" i]',
+      'button[aria-label*="Chat baharu" i]',
+    ];
+    for (const sel of selectors) {
+      const btn = document.querySelector(sel);
+      if (btn && !btn.closest("#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-composer-lock-banner]")) {
+        btn.click();
+        return;
+      }
+    }
+    window.location.href = "/c/new";
+  }
+
+  function buildComposerLockBanner(jobId) {
+    const banner = document.createElement("div");
+    banner.className = "plaud-composer-lock-banner";
+    banner.setAttribute("data-plaud-composer-lock-banner", "true");
+    banner.setAttribute("role", "status");
+    banner.dataset.plaudLockJobId = jobId || "";
+
+    const msgSpan = document.createElement("span");
+    msgSpan.textContent = t("composerLockMessage");
+
+    const actions = document.createElement("div");
+    actions.className = "plaud-composer-lock-actions";
+
+    const newChatBtn = document.createElement("button");
+    newChatBtn.type = "button";
+    newChatBtn.className = "plaud-composer-lock-btn";
+    newChatBtn.textContent = t("composerLockNewChat");
+    newChatBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      triggerLibreChatNewChat();
+    });
+
+    const queueLink = document.createElement("button");
+    queueLink.type = "button";
+    queueLink.className = "plaud-composer-lock-link";
+    queueLink.textContent = t("composerLockViewQueue");
+    queueLink.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isQueueOpen) {
+        toggleQueuePanel();
+      } else {
+        fetchQueueStatus();
+      }
+    });
+
+    actions.append(newChatBtn, queueLink);
+    banner.append(msgSpan, actions);
+    return banner;
+  }
+
+  function syncChatComposerLock() {
+    const activeJobId = getActiveChatPendingJobId();
+    const shouldLock = Boolean(activeJobId);
+    const convPath = `${window.location.pathname}${window.location.search}`;
+    const stateKey = `${shouldLock}|${convPath}|${currentLang}|${activeJobId || ""}`;
+
+    const form = findLibreChatComposerForm();
+    const existingBanner = document.querySelector('[data-plaud-composer-lock-banner="true"]');
+
+    // Skip DOM mutations if state signature is unchanged and DOM matches expected lock state
+    if (
+      stateKey === lastLockStateKey &&
+      (!shouldLock || (form && form.classList.contains("plaud-composer-locked") && existingBanner && existingBanner.isConnected))
+    ) {
+      isChatComposerLocked = shouldLock;
+      return;
+    }
+
+    lastLockStateKey = stateKey;
+    isChatComposerLocked = shouldLock;
+
+    if (!shouldLock) {
+      document.querySelectorAll("form.plaud-composer-locked").forEach((f) => {
+        f.classList.remove("plaud-composer-locked");
+      });
+      document.querySelectorAll('[data-plaud-composer-lock-banner="true"]').forEach((b) => {
+        b.remove();
+      });
+      return;
+    }
+
+    if (!form) return;
+
+    document.querySelectorAll("form.plaud-composer-locked").forEach((f) => {
+      if (f !== form) f.classList.remove("plaud-composer-locked");
+    });
+    if (!form.classList.contains("plaud-composer-locked")) {
+      form.classList.add("plaud-composer-locked");
+    }
+
+    // Blur composer textarea if currently focused
+    if (document.activeElement && form.contains(document.activeElement) && typeof document.activeElement.blur === "function") {
+      try { document.activeElement.blur(); } catch {}
+    }
+
+    const newBanner = buildComposerLockBanner(activeJobId);
+    if (existingBanner && existingBanner.isConnected) {
+      existingBanner.replaceWith(newBanner);
+    } else {
+      form.insertAdjacentElement("beforebegin", newBanner);
+    }
+  }
+
+  function isTargetInsideLockedComposer(target) {
+    if (!isChatComposerLocked || !target || typeof target.closest !== "function") return false;
+    if (target.closest("#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-composer-lock-banner]")) return false;
+    return Boolean(target.closest("form.plaud-composer-locked"));
+  }
+
+  // Capture-phase blockers: 100% immune to React re-renders
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (!isChatComposerLocked) return;
+      if (isTargetInsideLockedComposer(e.target)) {
+        if (e.key === "Enter" || !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      }
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "submit",
+    (e) => {
+      if (!isChatComposerLocked) return;
+      if (isTargetInsideLockedComposer(e.target)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    },
+    true,
+  );
+
+  ["paste", "drop", "dragover"].forEach((evtName) => {
+    document.addEventListener(
+      evtName,
+      (e) => {
+        if (!isChatComposerLocked) return;
+        const target = e.target;
+        if (target && typeof target.closest === "function") {
+          if (target.closest("#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-composer-lock-banner]")) return;
+          if (target.closest("form.plaud-composer-locked") || (evtName !== "paste" && target.closest("main"))) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        }
+      },
+      true,
+    );
+  });
+
   function scanForCanvasLinks() {
     if (isScanningCanvasDom) return;
     isScanningCanvasDom = true;
@@ -6675,6 +7325,8 @@
         updateQueuePanelOffset();
       }
       enhanceInlineToolCalls();
+      enhancePendingJobMessages();
+      syncChatComposerLock();
       enhanceVttPreviews();
       enhanceVttDownloadCards();
       enhanceDocDownloadCards();
@@ -6685,6 +7337,20 @@
         if (a.closest("#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-doc-hidden='true']")) return;
         const m = (a.getAttribute("href") || "").match(CANVAS_URL_RE);
         if (!m) return;
+        const msgScope = a.closest(".markdown, .prose, [data-testid='message-content'], .message-render, article");
+        if (
+          msgScope &&
+          msgScope.querySelector('a[href*="/api/v1/pdf/"], a[href*="/api/v1/docx/"]') &&
+          !msgScope.querySelector('a[href*="/api/v1/vtt/"]')
+        ) {
+          const li = a.closest("li");
+          if (li && li.querySelectorAll("a").length === 1) {
+            li.style.display = "none";
+          } else {
+            a.style.display = "none";
+          }
+          return;
+        }
         const jobId = m[1];
         if (!a.dataset.plaudA2uiBound) {
           a.dataset.plaudA2uiBound = "1";
@@ -6797,7 +7463,7 @@
     true,
   );
 
-  // Close & unmount PDF preview panel cleanly when navigating to New Chat or another route
+  // Close & unmount PDF preview panel cleanly and re-sync composer lock on SPA route changes
   let lastObservedPath = window.location.pathname;
   function checkRouteChangeForPanel() {
     if (window.location.pathname !== lastObservedPath) {
@@ -6805,9 +7471,25 @@
       if (isOpen) {
         closePanel();
       }
+      syncChatComposerLock();
+      scheduleCanvasScan();
     }
   }
   window.addEventListener("popstate", checkRouteChangeForPanel);
+  try {
+    const _origPushState = history.pushState;
+    history.pushState = function () {
+      const ret = _origPushState.apply(this, arguments);
+      setTimeout(checkRouteChangeForPanel, 0);
+      return ret;
+    };
+    const _origReplaceState = history.replaceState;
+    history.replaceState = function () {
+      const ret = _origReplaceState.apply(this, arguments);
+      setTimeout(checkRouteChangeForPanel, 0);
+      return ret;
+    };
+  } catch {}
 
   function dismissToastEl(toastEl) {
     if (!toastEl || !toastEl.isConnected) return;
@@ -6977,7 +7659,16 @@
     });
   }
 
-  const observer = new MutationObserver(() => scanForCanvasLinks());
+  let scanDebounceTimer = null;
+  function scheduleCanvasScan() {
+    if (scanDebounceTimer !== null) return;
+    scanDebounceTimer = setTimeout(() => {
+      scanDebounceTimer = null;
+      scanForCanvasLinks();
+    }, 180);
+  }
+
+  const observer = new MutationObserver(() => scheduleCanvasScan());
   observer.observe(document.documentElement, {
     childList: true,
     subtree: true,

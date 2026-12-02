@@ -424,7 +424,7 @@ flowchart LR
        ```
      * Key Response Fields: `vtt_download_url`, `filename`, `duration_seconds`, `language`, `segment_count`, `preview`, `nextcloud_uploaded`, `nextcloud_path`, `job_id`, `canvas_url`.
    * **Agent 2 (`VTT to Meeting Minutes PDF`):**
-     * Endpoints: `POST /api/v1/tools/process-meeting` and `GET /api/v1/tools/list-meetings`
+     * Endpoint: `POST /api/v1/tools/process-meeting` (single-tool schema so `qwen3:4b` always routes directly to minutes generation)
      * Request Payload:
        ```json
        {

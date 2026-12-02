@@ -216,6 +216,19 @@ DEFAULT_MALAY_WHISPER_PROMPT = (
 )
 ASR_BACKEND = os.getenv("ASR_BACKEND", "local_whisper").strip().lower()
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
+DEFAULT_TOOL_FAST_PATH_TIMEOUT_SECONDS: float = 20.0
+
+
+def get_tool_fast_path_timeout_seconds() -> float:
+    """Return fast-path wait timeout for LibreChat tool calls before returning async queued/processing status."""
+    raw = os.getenv("TOOL_FAST_PATH_TIMEOUT_SECONDS", str(DEFAULT_TOOL_FAST_PATH_TIMEOUT_SECONDS))
+    try:
+        val = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return DEFAULT_TOOL_FAST_PATH_TIMEOUT_SECONDS
+    if not math.isfinite(val) or val < 0.0:
+        return DEFAULT_TOOL_FAST_PATH_TIMEOUT_SECONDS
+    return min(val, 240.0)
 
 try:
     from asr_client import transcribe_via_asr_api, check_asr_api_health
@@ -611,6 +624,7 @@ class AIQueueTracker:
             return s if s else None
 
         safe_outputs = cls._sanitize_outputs(rec.get("outputs")) if status_val == "completed" else {}
+        safe_result = cls._sanitize_result(rec.get("result")) if status_val == "completed" else None
         safe_flow_steps = cls._sanitize_flow_steps(rec.get("flow_steps"))
         created_at = _opt_float(rec.get("created_at") if rec.get("created_at") is not None else rec.get("enqueued_at"))
         started_at = _opt_float(rec.get("started_at"))
@@ -633,6 +647,7 @@ class AIQueueTracker:
             "duration_seconds": dur_val,
             "error": _opt_str(rec.get("error")),
             "outputs": safe_outputs,
+            "result": safe_result,
             "flow_steps": safe_flow_steps,
             "_file_path": _opt_str(rec.get("_file_path")),
             "_task_kwargs": cls._sanitize_json_kwargs(rec.get("_task_kwargs")),
@@ -796,6 +811,139 @@ class AIQueueTracker:
                 clean[url_key] = val
         return clean
 
+    @staticmethod
+    def _sanitize_result(raw_result: Any) -> Optional[Dict[str, Any]]:
+        if not isinstance(raw_result, dict):
+            return None
+        try:
+            # Ensure JSON-serializable shallow/deep copy
+            return json.loads(json.dumps(raw_result, ensure_ascii=False, default=str))
+        except Exception:
+            return None
+
+    def set_result(self, job_id: Optional[str], result_payload: Dict[str, Any]) -> None:
+        sanitized = self._sanitize_result(result_payload)
+        if sanitized is None:
+            return
+        with self._lock:
+            cur = self.active
+            if cur is not None and (job_id is None or cur.get("id") == job_id):
+                cur["result"] = dict(sanitized)
+            if job_id:
+                updated = False
+                for rec in self.recent:
+                    if rec.get("id") == job_id and rec.get("status") == "completed":
+                        rec["result"] = dict(sanitized)
+                        updated = True
+                        break
+                if updated:
+                    self._persist_locked()
+
+    def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:
+        """Return a normalized public status/result snapshot for a single job_id (active, queued, or recent)."""
+        jid = str(job_id or "").strip()
+        if not jid:
+            return None
+        status_url = f"{PUBLIC_BASE_URL}/api/v1/jobs/{jid}"
+        with self._lock:
+            if self.active is not None and self.active.get("id") == jid:
+                act = self.active
+                display_name = _clean_upload_basename(act.get("filename")) or act.get("filename") or "dokumen"
+                outputs = self._sanitize_outputs(act.get("outputs"))
+                canvas_jid = outputs.get("canvas_job_id")
+                canvas_url = f"{PUBLIC_BASE_URL}/api/v1/canvas/{canvas_jid}/surface" if canvas_jid else None
+                return {
+                    "job_id": jid,
+                    "task_type": str(act.get("task_type") or "Tugasan AI"),
+                    "status": "processing",
+                    "filename": display_name,
+                    "queue_position": 0,
+                    "progress": int(act.get("progress") or 0),
+                    "stage": str(act.get("stage") or "Mentranskrip"),
+                    "status_url": status_url,
+                    "canvas_url": canvas_url,
+                    "error": None,
+                    "message": f"Fail '{display_name}' sedang diproses di latar belakang.",
+                }
+
+            for idx, (q_id, item) in enumerate(self.queued.items(), start=1):
+                if q_id == jid:
+                    display_name = _clean_upload_basename(item.get("filename")) or item.get("filename") or "dokumen"
+                    return {
+                        "job_id": jid,
+                        "task_type": str(item.get("task_type") or "Tugasan AI"),
+                        "status": "queued",
+                        "filename": display_name,
+                        "queue_position": idx,
+                        "progress": 0,
+                        "stage": str(item.get("stage") or "Menunggu"),
+                        "status_url": status_url,
+                        "canvas_url": None,
+                        "error": None,
+                        "message": f"Fail '{display_name}' berada dalam giliran (#{idx}) dan akan diproses di latar belakang.",
+                    }
+
+            for rec in self.recent:
+                if rec.get("id") == jid:
+                    st = str(rec.get("status") or "completed").lower()
+                    display_name = _clean_upload_basename(rec.get("filename")) or rec.get("filename") or "dokumen"
+                    outputs = self._sanitize_outputs(rec.get("outputs"))
+                    canvas_jid = outputs.get("canvas_job_id")
+                    canvas_url = f"{PUBLIC_BASE_URL}/api/v1/canvas/{canvas_jid}/surface" if canvas_jid else None
+                    base_payload: Dict[str, Any] = {
+                        "job_id": jid,
+                        "task_type": str(rec.get("task_type") or "Tugasan AI"),
+                        "status": st,
+                        "filename": display_name,
+                        "queue_position": 0,
+                        "progress": int(rec.get("progress") or (100 if st == "completed" else 0)),
+                        "stage": str(rec.get("stage") or ("Selesai" if st == "completed" else "Gagal")),
+                        "status_url": status_url,
+                        "canvas_url": canvas_url,
+                        "error": rec.get("error"),
+                    }
+                    if st == "completed":
+                        res_data = rec.get("result")
+                        if isinstance(res_data, dict):
+                            merged = dict(base_payload)
+                            merged.update(res_data)
+                            merged["job_id"] = jid
+                            merged["status"] = "completed"
+                            merged["status_url"] = status_url
+                            merged["error"] = None
+                            return merged
+                        # Fallback if older history record has no `result` dict: hydrate from canvas_job if available
+                        if canvas_jid:
+                            cjob = load_canvas_job(canvas_jid)
+                            if isinstance(cjob, dict):
+                                vtt_url = cjob.get("vtt_download_url")
+                                cues = cjob.get("cues") or []
+                                preview_txt = ""
+                                vtt_path = cjob.get("vtt_path")
+                                if vtt_path and os.path.isfile(vtt_path):
+                                    try:
+                                        with open(vtt_path, "r", encoding="utf-8") as vf:
+                                            lines = vf.read().splitlines()
+                                        preview_txt = "\n".join(lines[:15]) + ("\n..." if len(lines) > 15 else "")
+                                    except OSError:
+                                        pass
+                                base_payload.update({
+                                    "filename": cjob.get("vtt_filename") or display_name,
+                                    "duration_seconds": cjob.get("duration_seconds", 0.0),
+                                    "language": cjob.get("language", "unknown"),
+                                    "segment_count": len(cues),
+                                    "vtt_download_url": vtt_url,
+                                    "pdf_download_url": cjob.get("pdf_download_url"),
+                                    "docx_download_url": cjob.get("docx_download_url"),
+                                    "canvas_job_id": canvas_jid,
+                                    "canvas_url": canvas_url,
+                                    "preview": preview_txt,
+                                    "nextcloud_uploaded": bool(cjob.get("nextcloud_path")),
+                                    "nextcloud_path": cjob.get("nextcloud_path"),
+                                })
+                    return base_payload
+        return None
+
     def set_outputs(self, job_id: Optional[str], outputs: Dict[str, Any]) -> None:
         sanitized = self._sanitize_outputs(outputs)
         with self._lock:
@@ -823,6 +971,7 @@ class AIQueueTracker:
         error_msg: Optional[str] = None,
     ) -> Dict[str, Any]:
         safe_outputs = self._sanitize_outputs(entry.get("outputs")) if status_str == "completed" else {}
+        safe_result = self._sanitize_result(entry.get("result")) if status_str == "completed" else None
         dur_clean = max(0, int(duration_seconds))
         created_ts = entry.get("created_at") if entry.get("created_at") is not None else entry.get("enqueued_at")
         fin_ts = finished_at if finished_at is not None else time.time()
@@ -843,6 +992,7 @@ class AIQueueTracker:
             "duration_seconds": dur_clean,
             "error": str(error_msg).strip() if error_msg else None,
             "outputs": safe_outputs,
+            "result": safe_result,
             "flow_steps": self._sanitize_flow_steps(entry.get("flow_steps")),
             "_file_path": entry.get("_file_path"),
             "_task_kwargs": self._sanitize_json_kwargs(entry.get("_task_kwargs")),
@@ -1765,6 +1915,7 @@ class ProcessMeetingToolRequest(BaseModel):
 
 class ProcessMeetingToolResponse(BaseModel):
     success: bool
+    status: str = "completed"
     title: str
     executive_summary: str
     key_decisions: List[str]
@@ -1776,6 +1927,9 @@ class ProcessMeetingToolResponse(BaseModel):
     canvas_url: Optional[str] = None
     queued: bool = False
     queue_position: Optional[int] = None
+    filename: Optional[str] = None
+    status_url: Optional[str] = None
+    message: Optional[str] = None
 
 class GeneratePdfToolRequest(BaseModel):
     title: Optional[str] = Field(default="Minit Mesyuarat Eksekutif", description="Meeting title")
@@ -1810,16 +1964,21 @@ class TranscribeToVttRequest(BaseModel):
 
 class TranscribeToVttResponse(BaseModel):
     success: bool
-    vtt_download_url: str
-    filename: str
-    duration_seconds: float
-    language: str
-    segment_count: int
-    preview: str
+    status: str = "completed"
+    vtt_download_url: str = ""
+    filename: str = ""
+    duration_seconds: float = 0.0
+    language: str = ""
+    segment_count: int = 0
+    preview: str = ""
     nextcloud_uploaded: bool = False
     nextcloud_path: Optional[str] = None
     job_id: Optional[str] = None
     canvas_url: Optional[str] = None
+    status_url: Optional[str] = None
+    queued: bool = False
+    queue_position: Optional[int] = None
+    message: Optional[str] = None
     asr_engine: str = "asr-tools-gpu"
     fallback_reason: Optional[str] = None
 
@@ -6646,17 +6805,36 @@ async def _execute_process_meeting_pipeline(
     canvas_job_id = canvas_job["job_id"]
     canvas_url = f"{PUBLIC_BASE_URL}/api/v1/canvas/{canvas_job_id}/surface"
 
-    # Download Links (PDF, Word DOCX & A2UI Canvas)
+    # Download Links (PDF & Word DOCX)
     md_lines.append(f"- **[Muat Turun PDF Rasmi Minit Mesyuarat (Format SV)]({download_url})**")
     md_lines.append(f"- **[Muat Turun Dokumen Word (.docx - Boleh Diedit)]({docx_download_url})**")
-    md_lines.append(f"- **[Buka Pratonton Canvas A2UI (Job: {canvas_job_id})]({canvas_url})**")
 
     markdown_report = "\n".join(md_lines)
 
     action_items_dicts = [a.model_dump() for a in minutes.action_items]
+    display_name = _clean_upload_basename(queue_filename) or queue_filename
+    queue_job_id = pre_registered_entry["id"] if isinstance(pre_registered_entry, dict) and pre_registered_entry.get("id") else None
+    if queue_job_id:
+        ai_queue_tracker.set_result(
+            queue_job_id,
+            {
+                "task_type": "Minit Mesyuarat",
+                "filename": display_name,
+                "title": minutes.title,
+                "executive_summary": minutes.executive_summary,
+                "key_decisions": minutes.decisions_made,
+                "action_items": action_items_dicts,
+                "pdf_download_url": download_url,
+                "docx_download_url": docx_download_url,
+                "markdown_minutes": markdown_report,
+                "canvas_job_id": canvas_job_id,
+                "canvas_url": canvas_url,
+            },
+        )
 
     return ProcessMeetingToolResponse(
         success=True,
+        status="completed",
         title=minutes.title,
         executive_summary=minutes.executive_summary,
         key_decisions=minutes.decisions_made,
@@ -6666,6 +6844,8 @@ async def _execute_process_meeting_pipeline(
         markdown_minutes=markdown_report,
         job_id=canvas_job_id,
         canvas_url=canvas_url,
+        filename=display_name,
+        status_url=f"{PUBLIC_BASE_URL}/api/v1/jobs/{queue_job_id}" if queue_job_id else None,
     )
 
 
@@ -6782,82 +6962,124 @@ async def process_meeting_file_tool(req: ProcessMeetingToolRequest):
             "queued_bg" if is_queue_busy else "active_sync",
         )
 
-        if is_queue_busy:
-            display_name = _clean_upload_basename(queue_filename) or queue_filename
+        display_name = _clean_upload_basename(queue_filename) or queue_filename
+        queue_job_id = entry["id"]
+        status_url = f"{PUBLIC_BASE_URL}/api/v1/jobs/{queue_job_id}"
 
-            async def _run_queued_meeting_bg() -> None:
-                try:
-                    await _execute_process_meeting_pipeline(
-                        req=req,
-                        target_path=target_path,
-                        queue_filename=queue_filename,
-                        meeting_file_path=meeting_file_path,
-                        meeting_media_type=meeting_media_type,
-                        meeting_init_stage=meeting_init_stage,
-                        pre_registered_entry=entry,
+        async def _run_meeting_job() -> ProcessMeetingToolResponse:
+            try:
+                return await _execute_process_meeting_pipeline(
+                    req=req,
+                    target_path=target_path,
+                    queue_filename=queue_filename,
+                    meeting_file_path=meeting_file_path,
+                    meeting_media_type=meeting_media_type,
+                    meeting_init_stage=meeting_init_stage,
+                    pre_registered_entry=entry,
+                )
+            except HTTPException as http_exc:
+                if http_exc.status_code == 499:
+                    logger.info("Background meeting job %s cancelled by user.", queue_job_id)
+                else:
+                    logger.warning(
+                        "Background meeting job %s failed (HTTP %s): %s",
+                        queue_job_id, http_exc.status_code, http_exc.detail
                     )
-                except HTTPException as http_exc:
-                    if http_exc.status_code == 499:
-                        logger.info("Background meeting job %s cancelled by user.", entry["id"])
-                    else:
-                        logger.warning(
-                            "Background meeting job %s failed (HTTP %s): %s",
-                            entry["id"], http_exc.status_code, http_exc.detail
-                        )
-                except JobCancelledError:
-                    logger.info("Background meeting job %s cancelled.", entry["id"])
-                except Exception as exc:
-                    logger.exception("Background meeting job %s failed unexpectedly: %s", entry["id"], exc)
-                finally:
-                    ai_queue_tracker.release_file_path_reservation(meeting_file_path)
+                raise
+            except JobCancelledError:
+                logger.info("Background meeting job %s cancelled.", queue_job_id)
+                raise
+            except Exception as exc:
+                logger.exception("Background meeting job %s failed unexpectedly: %s", queue_job_id, exc)
+                raise
+            finally:
+                ai_queue_tracker.release_file_path_reservation(meeting_file_path)
 
-            bg_task = asyncio.create_task(_run_queued_meeting_bg())
-            BACKGROUND_TASKS.add(bg_task)
-            bg_task.add_done_callback(BACKGROUND_TASKS.discard)
+        bg_task = asyncio.create_task(_run_meeting_job())
+        BACKGROUND_TASKS.add(bg_task)
 
+        def _consume_bg_meeting_exc(t: asyncio.Task) -> None:
+            BACKGROUND_TASKS.discard(t)
+            if not t.cancelled():
+                try:
+                    t.exception()
+                except Exception:
+                    pass
+
+        bg_task.add_done_callback(_consume_bg_meeting_exc)
+
+        if is_queue_busy:
             logger.info(
                 "process_meeting_file_tool: AI queue busy -> fast-ack queued job %s (%s) at position #%d",
-                entry["id"], display_name, queue_pos
+                queue_job_id, display_name, queue_pos
             )
 
             queued_md = (
                 f"### Tugasan Dimasukkan ke Giliran AI (#{queue_pos})\n\n"
                 f"- **Fail:** `{display_name}`\n"
-                f"- **Kedudukan Giliran:** `#{queue_pos}` (ID Tugasan: `{entry['id']}`)\n"
+                f"- **Kedudukan Giliran:** `#{queue_pos}` (Job ID: `{queue_job_id}`)\n"
                 f"- **Status:** Sedang menunggu tugasan semasa selesai diproses.\n\n"
                 f"Fail `{display_name}` sedang diproses secara automatik di latar belakang. "
-                f"Sila semak panel **Giliran AI** untuk memuat turun fail **PDF** dan **Word (.docx)** sebaik sahaja selesai."
+                f"Keputusan minit mesyuarat akan dipaparkan secara automatik di sini sebaik sahaja selesai."
             )
             return ProcessMeetingToolResponse(
                 success=True,
+                status="queued",
                 queued=True,
                 queue_position=queue_pos,
                 title=f"Dalam Giliran AI (#{queue_pos}): {display_name}",
                 executive_summary=(
                     f"Fail '{display_name}' telah dimasukkan ke dalam Giliran AI pada kedudukan #{queue_pos}. "
-                    "Fail PDF dan Word (.docx) yang siap akan dipaparkan dalam panel Giliran AI."
+                    "Fail PDF dan Word (.docx) yang siap akan dipaparkan secara automatik sebaik sahaja selesai."
                 ),
                 key_decisions=[],
                 action_items=[],
                 pdf_download_url="",
                 docx_download_url=None,
                 markdown_minutes=queued_md,
-                job_id=entry["id"],
+                job_id=queue_job_id,
                 canvas_url=None,
+                filename=display_name,
+                status_url=status_url,
+                message=f"Fail '{display_name}' berada dalam giliran (#{queue_pos}) dan sedang diproses di latar belakang.",
             )
 
+    fast_timeout = get_tool_fast_path_timeout_seconds()
     try:
-        return await _execute_process_meeting_pipeline(
-            req=req,
-            target_path=target_path,
-            queue_filename=queue_filename,
-            meeting_file_path=meeting_file_path,
-            meeting_media_type=meeting_media_type,
-            meeting_init_stage=meeting_init_stage,
-            pre_registered_entry=entry,
+        return await asyncio.wait_for(asyncio.shield(bg_task), timeout=fast_timeout)
+    except asyncio.TimeoutError:
+        cur_job = ai_queue_tracker.get_job(queue_job_id) or {}
+        cur_status = cur_job.get("status") if cur_job.get("status") in ("queued", "processing") else "processing"
+        cur_pos = cur_job.get("queue_position") if cur_status == "queued" else None
+        logger.info(
+            "process_meeting_file_tool: job %s (%s) exceeded fast-path %.1fs -> returning async status=%s",
+            queue_job_id, display_name, fast_timeout, cur_status
         )
-    finally:
-        ai_queue_tracker.release_file_path_reservation(meeting_file_path)
+        processing_md = (
+            f"### Sedang Memproses Minit Mesyuarat\n\n"
+            f"- **Fail:** `{display_name}`\n"
+            f"- **Job ID:** `{queue_job_id}`\n"
+            f"- **Status:** Sedang diproses di latar belakang.\n\n"
+            f"Minit mesyuarat untuk `{display_name}` sedang dijana di latar belakang dan akan dipaparkan secara automatik di sini sebaik sahaja selesai."
+        )
+        return ProcessMeetingToolResponse(
+            success=True,
+            status=cur_status,
+            queued=(cur_status == "queued"),
+            queue_position=cur_pos,
+            title=f"Sedang Diproses: {display_name}",
+            executive_summary=f"Fail '{display_name}' sedang diproses di latar belakang.",
+            key_decisions=[],
+            action_items=[],
+            pdf_download_url="",
+            docx_download_url=None,
+            markdown_minutes=processing_md,
+            job_id=queue_job_id,
+            canvas_url=cur_job.get("canvas_url"),
+            filename=display_name,
+            status_url=status_url,
+            message=f"Fail '{display_name}' sedang diproses di latar belakang. Hasil akan dipaparkan secara automatik sebaik sahaja selesai.",
+        )
 
 # ---------------------------------------------------------------------------
 # Core Tool 2: Direct PDF Generation from JSON / Notes
@@ -7184,122 +7406,214 @@ async def transcribe_to_vtt_tool(
 
     persistent_vtt_src = target_path if (target_path and temp_path is None and os.path.isfile(target_path)) else None
     vtt_media_type = detect_media_type(target_path or orig_name, default="audio")
+    display_name = _clean_upload_basename(orig_name) or orig_name
 
-    try:
-        async with ai_queue_tracker.track(
+    enqueue_lock = _get_process_meeting_enqueue_lock()
+    async with enqueue_lock:
+        sem = _get_ai_queue_semaphore()
+        is_queue_busy = sem.locked() or ai_queue_tracker.is_busy()
+        entry, queue_pos = ai_queue_tracker.enqueue_entry(
             "Audio to VTT",
             orig_name,
             file_path=persistent_vtt_src,
             media_type=vtt_media_type,
             retry_kind="transcribe_vtt" if persistent_vtt_src else None,
             task_kwargs={"language": req_language},
-            initial_stage="Mentranskrip",
-        ) as active_q_id:
+        )
+        queue_job_id = entry["id"]
+        status_url = f"{PUBLIC_BASE_URL}/api/v1/jobs/{queue_job_id}"
+
+        async def _run_transcribe_vtt_job() -> TranscribeToVttResponse:
             try:
-                (
-                    seg_dicts,
-                    full_transcript,
-                    audio_duration,
-                    detected_language,
-                    asr_engine,
-                    fallback_reason,
-                ) = await asyncio.to_thread(_transcribe_sync_with_meta, target_path, req_language)
-            except JobCancelledError:
-                raise
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Transkripsi gagal: {str(exc)}"
-                )
+                async with ai_queue_tracker.track(
+                    "Audio to VTT",
+                    orig_name,
+                    file_path=persistent_vtt_src,
+                    media_type=vtt_media_type,
+                    retry_kind="transcribe_vtt" if persistent_vtt_src else None,
+                    task_kwargs={"language": req_language},
+                    initial_stage="Mentranskrip",
+                    pre_registered_entry=entry,
+                ) as active_q_id:
+                    try:
+                        (
+                            seg_dicts,
+                            full_transcript,
+                            audio_duration,
+                            detected_language,
+                            asr_engine,
+                            fallback_reason,
+                        ) = await asyncio.to_thread(_transcribe_sync_with_meta, target_path, req_language)
+                    except JobCancelledError:
+                        raise
+                    except Exception as exc:
+                        raise HTTPException(
+                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            detail=f"Transkripsi gagal: {str(exc)}"
+                        )
 
-            ai_queue_tracker.check_cancelled(active_q_id)
-            ai_queue_tracker.push_flow_step(
-                active_q_id,
-                "vtt_save",
-                "Generating VTT subtitles and saving to Nextcloud",
-                "Menjana fail sarikata VTT dan menyimpan ke Nextcloud",
-                progress=97,
-                stage="Mentranskrip",
-            )
+                    ai_queue_tracker.check_cancelled(active_q_id)
+                    ai_queue_tracker.push_flow_step(
+                        active_q_id,
+                        "vtt_save",
+                        "Generating VTT subtitles and saving to Nextcloud",
+                        "Menjana fail sarikata VTT dan menyimpan ke Nextcloud",
+                        progress=97,
+                        stage="Mentranskrip",
+                    )
 
-            vtt_content = format_segments_to_vtt(seg_dicts, fallback_text=full_transcript)
-            vtt_filename = build_vtt_filename(orig_name)
-            vtt_output_path = os.path.join(VTT_DIR, vtt_filename)
-            with open(vtt_output_path, "w", encoding="utf-8") as vf:
-                vf.write(vtt_content)
+                    vtt_content = format_segments_to_vtt(seg_dicts, fallback_text=full_transcript)
+                    vtt_filename = build_vtt_filename(orig_name)
+                    vtt_output_path = os.path.join(VTT_DIR, vtt_filename)
+                    with open(vtt_output_path, "w", encoding="utf-8") as vf:
+                        vf.write(vtt_content)
 
-            log_generated_export("vtt", vtt_output_path)
-            cleanup_generated_exports()
+                    log_generated_export("vtt", vtt_output_path)
+                    cleanup_generated_exports()
 
-            t_nc = time.perf_counter()
-            nc_uploaded, nc_path = await asyncio.to_thread(_upload_vtt_to_nextcloud, vtt_filename, vtt_content)
-            nc_elapsed = time.perf_counter() - t_nc
+                    t_nc = time.perf_counter()
+                    nc_uploaded, nc_path = await asyncio.to_thread(_upload_vtt_to_nextcloud, vtt_filename, vtt_content)
+                    nc_elapsed = time.perf_counter() - t_nc
 
+                    logger.info(
+                        "[timing] transcribe_to_vtt_tool finished '%s' (engine=%s, audio=%.1fs, segments=%d, nextcloud=%.2fs, total=%.2fs).",
+                        orig_name,
+                        asr_engine,
+                        float(audio_duration or 0.0),
+                        len(seg_dicts),
+                        nc_elapsed,
+                        time.perf_counter() - t_req_start,
+                    )
+
+                    vtt_download_url = f"{PUBLIC_BASE_URL}/api/v1/vtt/{vtt_filename}"
+                    canvas_job = create_vtt_canvas_job(
+                        source_audio_path=target_path,
+                        vtt_filename=vtt_filename,
+                        vtt_path=vtt_output_path,
+                        vtt_download_url=vtt_download_url,
+                        segments=seg_dicts,
+                        duration_seconds=round(float(audio_duration or 0.0), 2),
+                        language=detected_language or "unknown",
+                        nextcloud_path=nc_path,
+                        source_filename=orig_name,
+                    )
+                    canvas_job_id = canvas_job["job_id"]
+                    canvas_url = f"{PUBLIC_BASE_URL}/api/v1/canvas/{canvas_job_id}/surface"
+                    ai_queue_tracker.set_outputs(
+                        active_q_id,
+                        {
+                            "canvas_job_id": canvas_job_id,
+                            "vtt_url": f"/api/v1/vtt/{vtt_filename}",
+                        },
+                    )
+                    ai_queue_tracker.push_flow_step(
+                        active_q_id,
+                        "vtt_done",
+                        "Transcript ready to view and edit",
+                        "Transkrip sedia untuk disemak dan disunting",
+                        progress=100,
+                    )
+
+                    preview_lines = vtt_content.splitlines()[:15]
+                    preview_text = "\n".join(preview_lines)
+                    if len(vtt_content.splitlines()) > 15:
+                        preview_text += "\n..."
+
+                    final_result = {
+                        "task_type": "Audio to VTT",
+                        "filename": vtt_filename,
+                        "source_filename": display_name,
+                        "duration_seconds": round(float(audio_duration or 0.0), 2),
+                        "language": detected_language or "unknown",
+                        "segment_count": len(seg_dicts),
+                        "vtt_download_url": vtt_download_url,
+                        "canvas_job_id": canvas_job_id,
+                        "canvas_url": canvas_url,
+                        "preview": preview_text,
+                        "nextcloud_uploaded": nc_uploaded,
+                        "nextcloud_path": nc_path,
+                        "asr_engine": asr_engine,
+                        "fallback_reason": fallback_reason,
+                    }
+                    ai_queue_tracker.set_result(active_q_id, final_result)
+
+                    return TranscribeToVttResponse(
+                        success=True,
+                        status="completed",
+                        vtt_download_url=vtt_download_url,
+                        filename=vtt_filename,
+                        duration_seconds=round(float(audio_duration or 0.0), 2),
+                        language=detected_language or "unknown",
+                        segment_count=len(seg_dicts),
+                        preview=preview_text,
+                        nextcloud_uploaded=nc_uploaded,
+                        nextcloud_path=nc_path,
+                        job_id=canvas_job_id,
+                        canvas_url=canvas_url,
+                        status_url=status_url,
+                        asr_engine=asr_engine,
+                        fallback_reason=fallback_reason,
+                    )
+            finally:
+                ai_queue_tracker.release_file_path_reservation(persistent_vtt_src)
+                if temp_path and os.path.exists(temp_path):
+                    try:
+                        os.unlink(temp_path)
+                    except OSError:
+                        pass
+
+        bg_task = asyncio.create_task(_run_transcribe_vtt_job())
+        BACKGROUND_TASKS.add(bg_task)
+
+        def _consume_bg_vtt_exc(t: asyncio.Task) -> None:
+            BACKGROUND_TASKS.discard(t)
+            if not t.cancelled():
+                try:
+                    t.exception()
+                except Exception:
+                    pass
+
+        bg_task.add_done_callback(_consume_bg_vtt_exc)
+
+        if is_queue_busy:
             logger.info(
-                "[timing] transcribe_to_vtt_tool finished '%s' (engine=%s, audio=%.1fs, segments=%d, nextcloud=%.2fs, total=%.2fs).",
-                orig_name,
-                asr_engine,
-                float(audio_duration or 0.0),
-                len(seg_dicts),
-                nc_elapsed,
-                time.perf_counter() - t_req_start,
+                "transcribe_to_vtt_tool: AI queue busy -> fast-ack queued job %s (%s) at position #%d",
+                queue_job_id, display_name, queue_pos
             )
-
-            vtt_download_url = f"{PUBLIC_BASE_URL}/api/v1/vtt/{vtt_filename}"
-            canvas_job = create_vtt_canvas_job(
-                source_audio_path=target_path,
-                vtt_filename=vtt_filename,
-                vtt_path=vtt_output_path,
-                vtt_download_url=vtt_download_url,
-                segments=seg_dicts,
-                duration_seconds=round(float(audio_duration or 0.0), 2),
-                language=detected_language or "unknown",
-                nextcloud_path=nc_path,
-                source_filename=orig_name,
-            )
-            canvas_job_id = canvas_job["job_id"]
-            canvas_url = f"{PUBLIC_BASE_URL}/api/v1/canvas/{canvas_job_id}/surface"
-            ai_queue_tracker.set_outputs(
-                active_q_id,
-                {
-                    "canvas_job_id": canvas_job_id,
-                    "vtt_url": f"/api/v1/vtt/{vtt_filename}",
-                },
-            )
-            ai_queue_tracker.push_flow_step(
-                active_q_id,
-                "vtt_done",
-                "Transcript ready to view and edit",
-                "Transkrip sedia untuk disemak dan disunting",
-                progress=100,
-            )
-
-            preview_lines = vtt_content.splitlines()[:15]
-            preview_text = "\n".join(preview_lines)
-            if len(vtt_content.splitlines()) > 15:
-                preview_text += "\n..."
-
             return TranscribeToVttResponse(
                 success=True,
-                vtt_download_url=vtt_download_url,
-                filename=vtt_filename,
-                duration_seconds=round(float(audio_duration or 0.0), 2),
-                language=detected_language or "unknown",
-                segment_count=len(seg_dicts),
-                preview=preview_text,
-                nextcloud_uploaded=nc_uploaded,
-                nextcloud_path=nc_path,
-                job_id=canvas_job_id,
-                canvas_url=canvas_url,
-                asr_engine=asr_engine,
-                fallback_reason=fallback_reason,
+                status="queued",
+                queued=True,
+                queue_position=queue_pos,
+                job_id=queue_job_id,
+                filename=display_name,
+                status_url=status_url,
+                canvas_url=None,
+                message=f"Fail '{display_name}' berada dalam giliran (#{queue_pos}) dan sedang diproses di latar belakang.",
             )
-    finally:
-        if temp_path and os.path.exists(temp_path):
-            try:
-                os.unlink(temp_path)
-            except OSError:
-                pass
+
+    fast_timeout = get_tool_fast_path_timeout_seconds()
+    try:
+        return await asyncio.wait_for(asyncio.shield(bg_task), timeout=fast_timeout)
+    except asyncio.TimeoutError:
+        cur_job = ai_queue_tracker.get_job(queue_job_id) or {}
+        cur_status = cur_job.get("status") if cur_job.get("status") in ("queued", "processing") else "processing"
+        cur_pos = cur_job.get("queue_position") if cur_status == "queued" else None
+        logger.info(
+            "transcribe_to_vtt_tool: job %s (%s) exceeded fast-path %.1fs -> returning async status=%s",
+            queue_job_id, display_name, fast_timeout, cur_status
+        )
+        return TranscribeToVttResponse(
+            success=True,
+            status=cur_status,
+            queued=(cur_status == "queued"),
+            queue_position=cur_pos,
+            job_id=queue_job_id,
+            filename=display_name,
+            status_url=status_url,
+            canvas_url=cur_job.get("canvas_url"),
+            message=f"Fail '{display_name}' sedang diproses di latar belakang. Hasil transkrip akan dipaparkan secara automatik sebaik sahaja selesai.",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -7646,6 +7960,20 @@ async def get_ai_queue_status(response: Response):
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
     return ai_queue_tracker.get_status()
+
+
+@app.get("/api/v1/jobs/{job_id}")
+async def get_ai_job_status(job_id: str, response: Response):
+    """Non-blocking status & final-result endpoint for an individual background AI job."""
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    if not QUEUE_JOB_ID_RE.match(str(job_id or "")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ID tugasan tidak sah.")
+    job = ai_queue_tracker.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Tugasan '{job_id}' tidak dijumpai.")
+    return job
 
 
 @app.get("/api/v1/queue/thumbnail/{job_id}")
