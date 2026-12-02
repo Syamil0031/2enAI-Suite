@@ -1901,6 +1901,12 @@ def validate_transcript_quality(transcript_text: str) -> str:
     if code == 400:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result)
     if code == 422:
+        word_count = len((transcript_text or "").strip().split())
+        if word_count < 15:
+            result = (
+                f"Transkrip terlalu pendek ({word_count} perkataan) untuk dijana sebagai minit mesyuarat. "
+                f"Sila muat naik transkrip yang mempunyai sekurang-kurangnya 15 patah perkataan / perbualan yang mencukupi."
+            )
         logger.warning(f"Transcript quality gate rejected transcript: {result[:120]}")
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=result)
     return result

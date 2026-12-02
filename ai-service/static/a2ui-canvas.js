@@ -1432,6 +1432,10 @@
     }
 
     /* Sleek Horizontal VTT File Download Card (React-safe) */
+    [data-plaud-action-kind] .shimmer-clip,
+    [data-plaud-action-kind] .shimmer-copy {
+      display: none !important;
+    }
     .plaud-vtt-file-card {
       display: flex;
       align-items: center;
@@ -1455,8 +1459,8 @@
       flex-shrink: 0;
     }
     .plaud-vtt-file-left {
-      min-width: 0;
-      flex: 1;
+      min-width: 180px;
+      flex: 1 1 180px;
       display: flex;
       align-items: center;
       gap: 10px;
@@ -6820,6 +6824,26 @@
 
   function enhanceVttStatusAndErrors() {
     if (!document.body) return;
+    const vttLabel = currentLang === "bm" ? "Mentranskripsi audio ke VTT" : "Transcribing audio to VTT";
+    const minutesLabel = currentLang === "bm" ? "Menyediakan minit mesyuarat" : "Preparing meeting minutes";
+
+    // Sync CSS shimmer overlay data-text and tooltip title so raw tool names never paint over localized labels
+    document.querySelectorAll('.shimmer-copy[data-text], .tool-status-text[title]').forEach((el) => {
+      if (el.closest("#plaud-a2ui-panel, #plaud-queue-panel")) return;
+      const dt = el.getAttribute("data-text") || "";
+      if (/Running\s+transcribe_aud/i.test(dt)) {
+        el.setAttribute("data-text", vttLabel);
+      } else if (/Running\s+process_meeting/i.test(dt)) {
+        el.setAttribute("data-text", minutesLabel);
+      }
+      const tt = el.getAttribute("title") || "";
+      if (/Running\s+transcribe_aud/i.test(tt)) {
+        el.setAttribute("title", vttLabel);
+      } else if (/Running\s+process_meeting/i.test(tt)) {
+        el.setAttribute("title", minutesLabel);
+      }
+    });
+
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node;
     while ((node = walker.nextNode())) {
@@ -6828,9 +6852,29 @@
       const parent = node.parentElement;
       if (!parent || parent.closest("#plaud-a2ui-panel, #plaud-queue-panel, script, style, textarea, input")) continue;
 
-      // 1. Prevent raw "Running transcribe_aud..." from overlapping "Transcribing audio to VTT"
+      // 1. Hide or replace raw "Running transcribe_aud..." / "Running process_meeting..." so they never overlap EN/BM status headers
       if (/Running\s+transcribe_aud/i.test(val)) {
-        node.nodeValue = currentLang === "bm" ? "Mentranskripsi audio ke VTT" : "Transcribing audio to VTT";
+        const headerContainer = parent.closest("button, [role='button'], [data-testid*='tool'], div");
+        const containerText = (headerContainer && headerContainer.textContent) || "";
+        if (/Mentranskripsi audio ke VTT|Transcribing audio to VTT/i.test(containerText)) {
+          node.nodeValue = "";
+          if (parent.childNodes.length === 1 && !(parent.textContent || "").trim()) {
+            parent.style.display = "none";
+          }
+        } else {
+          node.nodeValue = currentLang === "bm" ? "Mentranskripsi audio ke VTT" : "Transcribing audio to VTT";
+        }
+      } else if (/Running\s+process_meeting/i.test(val)) {
+        const headerContainer = parent.closest("button, [role='button'], [data-testid*='tool'], div");
+        const containerText = (headerContainer && headerContainer.textContent) || "";
+        if (/Menyediakan minit mesyuarat|Preparing meeting minutes|Generating meeting minutes/i.test(containerText)) {
+          node.nodeValue = "";
+          if (parent.childNodes.length === 1 && !(parent.textContent || "").trim()) {
+            parent.style.display = "none";
+          }
+        } else {
+          node.nodeValue = currentLang === "bm" ? "Menyediakan minit mesyuarat" : "Preparing meeting minutes";
+        }
       }
 
       // 2. Replace raw 400 transcribe error & fix false "Transcribed audio to VTT" header in the same turn
