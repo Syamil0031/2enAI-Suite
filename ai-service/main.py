@@ -3310,7 +3310,10 @@ def normalize_sv_minutes_pipeline(
     if turns:
         first_spk, first_utt = turns[0]
         first_spk_clean = re.sub(r'\(.*?\)', '', first_spk).strip()
-        chair_label = f"Pengerusi ({first_spk_clean})" if first_spk_clean else "Pengerusi"
+        if not first_spk_clean or first_spk_clean.lower() in ("pengerusi", "chairperson", "chairman"):
+            chair_label = "Pengerusi"
+        else:
+            chair_label = f"Pengerusi ({first_spk_clean})"
         first_utt_pre = _strip_leading_greetings_safe(first_utt)
         # Clean leading 'warga kerja.' if 'Selamat pagi semua' was partially stripped earlier
         first_utt_pre = re.sub(r'^(?:warga\s+kerja|warga\s+syarikat|ahli\s+mesyuarat|rakan-rakan)[\s.,!]+', '', first_utt_pre, flags=re.IGNORECASE).strip()

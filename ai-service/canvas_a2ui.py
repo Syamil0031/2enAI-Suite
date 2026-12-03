@@ -71,18 +71,40 @@ def persist_job_audio(job_id: str, source_audio_path: Optional[str]) -> Optional
         return source_audio_path
 
 
+_SPEAKER_FORBIDDEN_CHARS_RE = re.compile(r"[:<>\r\n]+")
+_SPEAKER_COLON_PREFIX_RE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9.'\-()&/]*(?:\s+[A-Za-z0-9.'\-()&/]+){0,12})\s*:\s+(.+)$"
+)
+_IGNORED_SPEAKER_PREFIXES = {
+    "webvtt", "note", "nota", "title", "date", "time", "agenda", "topic",
+    "http", "https", "tarikh", "masa", "tempat", "fokus", "tajuk",
+    "tindakan", "keputusan", "penutup", "transcript", "audio", "summary",
+}
+
+
+def sanitize_speaker_name(raw: Optional[str], max_len: int = 80) -> str:
+    """Sanitize a speaker label so it can never break WebVTT cue syntax."""
+    cleaned = _SPEAKER_FORBIDDEN_CHARS_RE.sub(" ", str(raw or ""))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if max_len > 0 and len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].strip()
+    return cleaned
+
+
 def segments_to_cues(segments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     cues: List[Dict[str, Any]] = []
     for idx, seg in enumerate(segments or [], 1):
         if not isinstance(seg, dict):
             continue
         raw_text = str(seg.get("text") or "").strip()
-        speaker = str(seg.get("speaker") or seg.get("speaker_id") or "").strip()
+        speaker = sanitize_speaker_name(seg.get("speaker") or seg.get("speaker_id") or "")
         if not speaker and ":" in raw_text:
-            prefix, rest = raw_text.split(":", 1)
-            if 1 <= len(prefix.strip()) <= 32 and " " not in prefix.strip():
-                speaker = prefix.strip()
-                raw_text = rest.strip()
+            m = _SPEAKER_COLON_PREFIX_RE.match(raw_text)
+            if m:
+                cand = sanitize_speaker_name(m.group(1))
+                if cand and cand.lower() not in _IGNORED_SPEAKER_PREFIXES:
+                    speaker = cand
+                    raw_text = m.group(2).strip()
         cues.append({
             "id": f"cue_{idx}",
             "start": round(float(seg.get("start") or 0.0), 2),
@@ -102,7 +124,7 @@ def cues_to_vtt(cues: List[Dict[str, Any]]) -> str:
     for c in sorted_cues:
         start = float(c.get("start") or 0.0)
         end = max(start, float(c.get("end") or start))
-        speaker = str(c.get("speaker") or "").strip()
+        speaker = sanitize_speaker_name(c.get("speaker") or "")
         text = str(c.get("text") or "").strip()
         cue_line = f"{speaker}: {text}" if (speaker and not text.startswith(f"{speaker}:")) else text
         lines.append(f"{_format_ts(start)} --> {_format_ts(end)}")

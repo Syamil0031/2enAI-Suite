@@ -30,10 +30,24 @@
       mute: "Mute",
       unmute: "Unmute",
       // Speakers & Segments
-      speakersHeading: "Speakers",
-      speakerPlaceholder: "Speaker name...",
-      renameBtn: "Rename",
-      speakerRenamedNotice: "Speaker '{oldName}' renamed to '{newName}'. Click 'Save to Nextcloud' to save changes.",
+      speakersHeading: "Speaker Mapping",
+      speakerPlaceholder: "New speaker name...",
+      renameBtn: "Rename All",
+      speakerRenamedNotice: "Speaker '{oldName}' renamed to '{newName}' ({count} segments). Click 'Save to Nextcloud' to save.",
+      speakerMergedNotice: "Merged '{oldName}' into '{newName}' ({count} segments updated). Click 'Save to Nextcloud' to save.",
+      speakerUndoBtn: "Undo Rename",
+      speakerUndoneNotice: "Reverted last speaker rename.",
+      speakerSegmentsCount: "{count} seg",
+      speakerPlaySample: "Play Sample",
+      speakerStopSample: "Stop",
+      speakerNoAudioSample: "Audio unavailable for sample playback",
+      speakerRoleNone: "Role (optional)",
+      speakerRoleChair: "Chairperson",
+      speakerRoleSecretary: "Secretary",
+      speakerRoleMember: "Member",
+      speakerRolePresenter: "Presenter",
+      speakerAddNewOption: "+ New speaker...",
+      speakerEmptyState: "No speaker labels detected. Edit a segment below to add one.",
       segmentsHeading: "Segments",
       findReplaceBtn: "Find & Replace",
       addSegmentBtn: "Add Segment",
@@ -49,6 +63,14 @@
       rsiApprove: "Approve",
       rsiBlock: "Block",
       rsiDelete: "Delete",
+      rsiConfirmDelete: "Confirm?",
+      rsiCancelDelete: "Cancel",
+      rsiDeleting: "Deleting...",
+      rsiDeletedNotice: 'Deleted: "{label}"',
+      rsiUndoDelete: "Undo",
+      rsiRestoring: "Restoring...",
+      rsiDeleteFailed: "Failed to delete item. Check if RSI service (:8002) is running.",
+      rsiUndoFailed: "Failed to restore item. Please try Undo again.",
       rsiKamusTitle: "RSI Dictionary & Growth",
       rsiVerified: "Verified",
       rsiCandidates: "Candidates",
@@ -236,10 +258,24 @@
       mute: "Senyapkan",
       unmute: "Nyahsenyap",
       // Speakers & Segments
-      speakersHeading: "Penutur",
-      speakerPlaceholder: "Nama penutur...",
-      renameBtn: "Tukar",
-      speakerRenamedNotice: "Penutur '{oldName}' ditukar kepada '{newName}'. Klik 'Simpan ke Nextcloud' untuk menyimpan perubahan.",
+      speakersHeading: "Pemetaan Penutur",
+      speakerPlaceholder: "Nama penutur baharu...",
+      renameBtn: "Tukar Semua",
+      speakerRenamedNotice: "Penutur '{oldName}' ditukar kepada '{newName}' ({count} segmen). Klik 'Simpan ke Nextcloud' untuk menyimpan.",
+      speakerMergedNotice: "Penutur '{oldName}' digabung ke '{newName}' ({count} segmen dikemas kini). Klik 'Simpan ke Nextcloud' untuk menyimpan.",
+      speakerUndoBtn: "Batal Tukar Nama",
+      speakerUndoneNotice: "Pertukaran nama penutur terakhir telah dibatalkan.",
+      speakerSegmentsCount: "{count} segmen",
+      speakerPlaySample: "Dengar Sampel",
+      speakerStopSample: "Henti",
+      speakerNoAudioSample: "Audio tidak tersedia untuk sampel",
+      speakerRoleNone: "Peranan (pilihan)",
+      speakerRoleChair: "Pengerusi",
+      speakerRoleSecretary: "Setiausaha",
+      speakerRoleMember: "Ahli",
+      speakerRolePresenter: "Pembentang",
+      speakerAddNewOption: "+ Penutur baharu...",
+      speakerEmptyState: "Tiada label penutur dikesan. Sunting segmen di bawah untuk menambah.",
       segmentsHeading: "Segmen",
       findReplaceBtn: "Cari & Ganti",
       addSegmentBtn: "Tambah Segmen",
@@ -255,6 +291,14 @@
       rsiApprove: "Luluskan",
       rsiBlock: "Sekat",
       rsiDelete: "Padam",
+      rsiConfirmDelete: "Sahkan?",
+      rsiCancelDelete: "Batal",
+      rsiDeleting: "Memadam...",
+      rsiDeletedNotice: 'Dipadam: "{label}"',
+      rsiUndoDelete: "Batal Padam",
+      rsiRestoring: "Memulihkan...",
+      rsiDeleteFailed: "Gagal memadam item. Sila semak sama ada servis RSI (:8002) aktif.",
+      rsiUndoFailed: "Gagal memulihkan item. Sila cuba Batal Padam sekali lagi.",
       rsiKamusTitle: "Kamus & Pertumbuhan RSI",
       rsiVerified: "Disahkan",
       rsiCandidates: "Calon",
@@ -506,6 +550,7 @@
       window.localStorage.setItem(LANG_STORAGE_KEY, currentLang);
     } catch {}
     applyLanguageToAllViews();
+    if (isRsiKamusOpen) renderRsiKamusDrawer();
     if (typeof pendingJobPollers !== "undefined") {
       pendingJobPollers.forEach((entry, jobId) => {
         if (!entry || !entry.lastData || !entry.bindings) return;
@@ -578,6 +623,12 @@
   let rsiReplayConflictByRule = {};
   let rsiKamusLoading = false;
   let rsiKamusError = "";
+  let rsiPendingDeleteKey = null;
+  let rsiPendingDeleteTimer = null;
+  let rsiDeletingKey = null;
+  let rsiUndoState = null;
+  let rsiUndoTimer = null;
+  let rsiKamusKeydownBound = false;
   let isOpen = false;
   let isBusy = false;
   let busyAction = null;
@@ -587,6 +638,8 @@
   let audioEl = null;
   let activeCueId = null;
   let previewStopAt = null;
+  let activeSampleSpeaker = null;
+  let speakerUndoStack = [];
   let isProgrammaticSeek = false;
   let hasUnsavedChanges = false;
   let unsavedIndicatorEl = null;
@@ -2805,6 +2858,112 @@
     return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
   }
 
+  function sanitizeSpeakerName(raw, maxLen = 80) {
+    let cleaned = String(raw || "")
+      .replace(/[:<>\r\n]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (maxLen > 0 && cleaned.length > maxLen) {
+      cleaned = cleaned.slice(0, maxLen).trim();
+    }
+    return cleaned;
+  }
+
+  function formatSpeakerWithRole(rawName, roleLabel) {
+    const cleanName = sanitizeSpeakerName(rawName);
+    const cleanRole = sanitizeSpeakerName(roleLabel, 32);
+    if (!cleanName) return "";
+    if (!cleanRole) return cleanName;
+    if (/\([^)]*\)\s*$/.test(cleanName)) return cleanName;
+    return sanitizeSpeakerName(`${cleanName} (${cleanRole})`);
+  }
+
+  function renderPanelPreserveScroll() {
+    const scrollEl = panel ? panel.querySelector(".a2ui-body") : null;
+    const prevTop = scrollEl ? scrollEl.scrollTop : 0;
+    renderPanel();
+    const nextScrollEl = panel ? panel.querySelector(".a2ui-body") : null;
+    if (nextScrollEl) {
+      nextScrollEl.scrollTop = prevTop;
+    }
+  }
+
+  function pickSampleCueForSpeaker(spk) {
+    const matches = (cuesState || []).filter(
+      (c) => String(c?.speaker || "").trim() === spk && String(c?.text || "").trim().length > 0
+    );
+    if (matches.length === 0) return null;
+    const clearCue = matches.find((c) => (Number(c.end) || 0) - (Number(c.start) || 0) >= 1.5);
+    return clearCue || matches[0];
+  }
+
+  function updateSampleButtonsDom() {
+    if (!panel) return;
+    panel.querySelectorAll(".a2ui-sample-btn").forEach((btn) => {
+      const spk = btn.dataset.speaker || "";
+      const isPlaying = activeSampleSpeaker === spk && audioEl && !audioEl.paused;
+      btn.textContent = isPlaying ? `■ ${t("speakerStopSample")}` : `▶ ${t("speakerPlaySample")}`;
+      btn.classList.toggle("active", Boolean(isPlaying));
+    });
+  }
+
+  function toggleSpeakerSample(spk) {
+    if (!audioEl) return;
+    if (activeSampleSpeaker === spk && !audioEl.paused) {
+      previewStopAt = null;
+      activeSampleSpeaker = null;
+      audioEl.pause();
+      updateSampleButtonsDom();
+      return;
+    }
+    const sampleCue = pickSampleCueForSpeaker(spk);
+    if (!sampleCue) return;
+    const start = Math.max(0, Number(sampleCue.start) || 0);
+    const end = Math.max(start + 0.5, Number(sampleCue.end) || start + 3.0);
+    const stopAt = Math.min(end, start + 5.0);
+    activeSampleSpeaker = spk;
+    playFrom(start, sampleCue.id, stopAt);
+    updateSampleButtonsDom();
+  }
+
+  function bulkRenameSpeaker(oldName, rawNewName, roleLabel = "") {
+    const newName = formatSpeakerWithRole(rawNewName, roleLabel);
+    if (!newName || newName === oldName) return false;
+    const existingSpeakers = new Set(
+      (cuesState || []).map((c) => String(c?.speaker || "").trim()).filter(Boolean)
+    );
+    const isMerge = existingSpeakers.has(newName);
+    let updatedCount = 0;
+    speakerUndoStack.push(JSON.parse(JSON.stringify(cuesState)));
+    if (speakerUndoStack.length > 20) speakerUndoStack.shift();
+    cuesState = cuesState.map((c) => {
+      if (String(c?.speaker || "").trim() === oldName) {
+        updatedCount += 1;
+        return { ...c, speaker: newName };
+      }
+      return c;
+    });
+    if (activeSampleSpeaker === oldName) activeSampleSpeaker = newName;
+    setUnsavedChanges(true);
+    const noticeKey = isMerge ? "speakerMergedNotice" : "speakerRenamedNotice";
+    statusI18n = { key: noticeKey, vars: { oldName, newName, count: updatedCount } };
+    statusMsg = t(noticeKey, { oldName, newName, count: updatedCount });
+    statusType = "info";
+    renderPanelPreserveScroll();
+    return true;
+  }
+
+  function undoSpeakerRename() {
+    if (speakerUndoStack.length === 0) return;
+    const snapshot = speakerUndoStack.pop();
+    cuesState = JSON.parse(JSON.stringify(snapshot));
+    setUnsavedChanges(true);
+    statusI18n = { key: "speakerUndoneNotice", vars: {} };
+    statusMsg = t("speakerUndoneNotice");
+    statusType = "info";
+    renderPanelPreserveScroll();
+  }
+
   function cuesToVtt(cues) {
     const lines = ["WEBVTT", ""];
     const sorted = (cues || [])
@@ -2814,11 +2973,28 @@
     for (const c of sorted) {
       const start = Number(c.start) || 0;
       const end = Math.max(start, Number(c.end ?? start) || start);
-      const speaker = String(c.speaker || "").trim();
+      const speaker = sanitizeSpeakerName(c.speaker || "");
       const text = String(c.text || "").trim();
       const cueLine = speaker && !text.startsWith(`${speaker}:`) ? `${speaker}: ${text}` : text;
       lines.push(`${fmtVttTs(start)} --> ${fmtVttTs(end)}`);
       lines.push(cueLine);
+      lines.push("");
+    }
+    return lines.join("\n").replace(/\s+$/, "") + "\n";
+  }
+
+  function cuesToVttTextOnly(cues) {
+    const lines = ["WEBVTT", ""];
+    const sorted = (cues || [])
+      .filter((c) => String(c?.text || "").trim().length > 0)
+      .slice()
+      .sort((a, b) => (Number(a?.start) || 0) - (Number(b?.start) || 0));
+    for (const c of sorted) {
+      const start = Number(c.start) || 0;
+      const end = Math.max(start, Number(c.end ?? start) || start);
+      const text = String(c.text || "").trim();
+      lines.push(`${fmtVttTs(start)} --> ${fmtVttTs(end)}`);
+      lines.push(text);
       lines.push("");
     }
     return lines.join("\n").replace(/\s+$/, "") + "\n";
@@ -3165,20 +3341,28 @@
       audio.addEventListener("timeupdate", () => {
         if (previewStopAt !== null && audio.currentTime >= previewStopAt) {
           previewStopAt = null;
+          activeSampleSpeaker = null;
           audio.pause();
+          updateSampleButtonsDom();
         }
         syncLiveCueHighlight(audio);
       });
       audio.addEventListener("pause", () => {
         previewStopAt = null;
+        activeSampleSpeaker = null;
+        updateSampleButtonsDom();
       });
       audio.addEventListener("ended", () => {
         previewStopAt = null;
+        activeSampleSpeaker = null;
+        updateSampleButtonsDom();
         clearLiveCueHighlight();
       });
       audio.addEventListener("seeking", () => {
         if (!isProgrammaticSeek) {
           previewStopAt = null;
+          activeSampleSpeaker = null;
+          updateSampleButtonsDom();
         }
         syncLiveCueHighlight(audio);
       });
@@ -3567,12 +3751,18 @@
 
     if (mode === "vtt") {
       const speakers = Array.from(new Set(cuesState.map((c) => c.speaker || "Speaker_1")));
-      if (speakers.length > 0) {
+      {
         const spkCard = document.createElement("div");
         spkCard.className = "a2ui-card";
+        const spkHeadRow = document.createElement("div");
+        spkHeadRow.style.display = "flex";
+        spkHeadRow.style.alignItems = "center";
+        spkHeadRow.style.gap = "8px";
+
         const spkToggle = document.createElement("button");
         spkToggle.type = "button";
         spkToggle.className = "a2ui-collapsible-head";
+        spkToggle.style.flex = "1";
         spkToggle.setAttribute("aria-expanded", isSpeakersOpen ? "true" : "false");
         const spkHeading = document.createElement("span");
         spkHeading.className = "a2ui-section-title";
@@ -3583,40 +3773,104 @@
         spkToggle.append(spkHeading, spkChevron);
         spkToggle.onclick = () => {
           isSpeakersOpen = !isSpeakersOpen;
-          renderPanel();
+          renderPanelPreserveScroll();
         };
-        spkCard.appendChild(spkToggle);
+        spkHeadRow.appendChild(spkToggle);
+
+        if (speakerUndoStack.length > 0) {
+          const undoSpkBtn = document.createElement("button");
+          undoSpkBtn.type = "button";
+          undoSpkBtn.className = "a2ui-btn a2ui-btn-secondary";
+          undoSpkBtn.style.padding = "4px 8px";
+          undoSpkBtn.style.fontSize = "12px";
+          undoSpkBtn.textContent = t("speakerUndoBtn");
+          undoSpkBtn.onclick = () => undoSpeakerRename();
+          spkHeadRow.appendChild(undoSpkBtn);
+        }
+        spkCard.appendChild(spkHeadRow);
 
         if (isSpeakersOpen) {
-          speakers.forEach((spk) => {
-            const row = document.createElement("div");
-            row.className = "a2ui-speaker-row";
-            const lbl = document.createElement("span");
-            lbl.className = "a2ui-speaker-label";
-            lbl.title = spk;
-            lbl.textContent = spk;
-            const inp = document.createElement("input");
-            inp.type = "text";
-            inp.className = "a2ui-input";
-            inp.style.flex = "1";
-            inp.placeholder = t("speakerPlaceholder");
-            const applyBtn = document.createElement("button");
-            applyBtn.type = "button";
-            applyBtn.className = "a2ui-btn a2ui-btn-secondary";
-            applyBtn.textContent = t("renameBtn");
-            applyBtn.onclick = () => {
-              const newName = inp.value.trim();
-              if (!newName || newName === spk) return;
-              cuesState = cuesState.map((c) => (c.speaker === spk ? { ...c, speaker: newName } : c));
-              setUnsavedChanges(true);
-              statusI18n = { key: "speakerRenamedNotice", vars: { oldName: spk, newName } };
-              statusMsg = t("speakerRenamedNotice", { oldName: spk, newName });
-              statusType = "info";
-              renderPanel();
-            };
-            row.append(lbl, inp, applyBtn);
-            spkCard.appendChild(row);
-          });
+          if (speakers.length === 0) {
+            const emptyMsg = document.createElement("div");
+            emptyMsg.style.fontSize = "12px";
+            emptyMsg.style.opacity = "0.75";
+            emptyMsg.style.padding = "6px 2px";
+            emptyMsg.textContent = t("speakerEmptyState");
+            spkCard.appendChild(emptyMsg);
+          } else {
+            const countsMap = new Map();
+            cuesState.forEach((c) => {
+              const s = String(c?.speaker || "").trim();
+              if (s) countsMap.set(s, (countsMap.get(s) || 0) + 1);
+            });
+            const roleOptions = [
+              { val: "", label: t("speakerRoleNone") },
+              { val: "Pengerusi", label: t("speakerRoleChair") },
+              { val: "Setiausaha", label: t("speakerRoleSecretary") },
+              { val: "Ahli", label: t("speakerRoleMember") },
+              { val: "Pembentang", label: t("speakerRolePresenter") },
+            ];
+            speakers.forEach((spk) => {
+              const row = document.createElement("div");
+              row.className = "a2ui-speaker-row";
+              row.style.flexWrap = "wrap";
+              row.style.gap = "6px";
+
+              const lbl = document.createElement("span");
+              lbl.className = "a2ui-speaker-label";
+              lbl.title = spk;
+              lbl.textContent = `${spk} · ${t("speakerSegmentsCount", { count: countsMap.get(spk) || 0 })}`;
+
+              const sampleBtn = document.createElement("button");
+              sampleBtn.type = "button";
+              sampleBtn.className = "a2ui-btn a2ui-btn-secondary a2ui-sample-btn";
+              sampleBtn.dataset.speaker = spk;
+              sampleBtn.style.padding = "4px 8px";
+              sampleBtn.style.fontSize = "12px";
+              const isPlayingThis = activeSampleSpeaker === spk && audioEl && !audioEl.paused;
+              sampleBtn.textContent = isPlayingThis ? `■ ${t("speakerStopSample")}` : `▶ ${t("speakerPlaySample")}`;
+              if (!audioEl) {
+                sampleBtn.disabled = true;
+                sampleBtn.title = t("speakerNoAudioSample");
+              } else {
+                sampleBtn.onclick = () => toggleSpeakerSample(spk);
+              }
+
+              const inp = document.createElement("input");
+              inp.type = "text";
+              inp.className = "a2ui-input";
+              inp.style.flex = "1";
+              inp.style.minWidth = "130px";
+              inp.placeholder = t("speakerPlaceholder");
+
+              const roleSel = document.createElement("select");
+              roleSel.className = "a2ui-input";
+              roleSel.style.width = "124px";
+              roleOptions.forEach((opt) => {
+                const o = document.createElement("option");
+                o.value = opt.val;
+                o.textContent = opt.label;
+                roleSel.appendChild(o);
+              });
+
+              const applyBtn = document.createElement("button");
+              applyBtn.type = "button";
+              applyBtn.className = "a2ui-btn a2ui-btn-secondary";
+              applyBtn.textContent = t("renameBtn");
+              applyBtn.onclick = () => {
+                bulkRenameSpeaker(spk, inp.value, roleSel.value);
+              };
+              inp.addEventListener("keydown", (ev) => {
+                if (ev.key === "Enter") {
+                  ev.preventDefault();
+                  bulkRenameSpeaker(spk, inp.value, roleSel.value);
+                }
+              });
+
+              row.append(lbl, sampleBtn, inp, roleSel, applyBtn);
+              spkCard.appendChild(row);
+            });
+          }
         }
         body.appendChild(spkCard);
       }
@@ -3838,24 +4092,74 @@
         const top = document.createElement("div");
         top.className = "a2ui-cue-top";
 
+        const spkWrap = document.createElement("span");
+        spkWrap.style.display = "inline-flex";
+        spkWrap.style.alignItems = "center";
+        spkWrap.style.gap = "4px";
+
+        const curSpk = String(cue.speaker || "Speaker_1").trim() || "Speaker_1";
+        const spkSel = document.createElement("select");
+        spkSel.className = "a2ui-input";
+        spkSel.style.width = "164px";
+        spkSel.setAttribute("aria-label", t("segmentSpeakerAria"));
+        const spkOpts = speakers.includes(curSpk) ? speakers : [curSpk, ...speakers];
+        spkOpts.forEach((sOpt) => {
+          const o = document.createElement("option");
+          o.value = sOpt;
+          o.textContent = sOpt;
+          if (sOpt === curSpk) o.selected = true;
+          spkSel.appendChild(o);
+        });
+        const addNewOpt = document.createElement("option");
+        addNewOpt.value = "__ADD_NEW__";
+        addNewOpt.textContent = t("speakerAddNewOption");
+        spkSel.appendChild(addNewOpt);
+
         const spkInp = document.createElement("input");
         spkInp.type = "text";
         spkInp.className = "a2ui-input";
         spkInp.style.width = "148px";
-        spkInp.value = cue.speaker || "Speaker_1";
+        spkInp.style.display = "none";
+        spkInp.placeholder = t("speakerPlaceholder");
         spkInp.setAttribute("aria-label", t("segmentSpeakerAria"));
-        spkInp.oninput = (e) => {
-          if (cuesState[idx].speaker !== e.target.value) {
-            cuesState[idx].speaker = e.target.value;
+
+        const commitCustomSpeaker = () => {
+          const cleaned = sanitizeSpeakerName(spkInp.value);
+          if (cleaned && cleaned !== cuesState[idx].speaker) {
+            cuesState[idx].speaker = cleaned;
             setUnsavedChanges(true);
+            renderPanelPreserveScroll();
+          } else {
+            spkInp.style.display = "none";
+            spkSel.value = curSpk;
           }
         };
-        spkInp.onchange = (e) => {
-          if (cuesState[idx].speaker !== e.target.value) {
-            cuesState[idx].speaker = e.target.value;
+
+        spkSel.onchange = (e) => {
+          if (e.target.value === "__ADD_NEW__") {
+            spkInp.style.display = "inline-block";
+            spkInp.value = "";
+            spkInp.focus();
+            return;
+          }
+          const nextSpk = sanitizeSpeakerName(e.target.value);
+          if (nextSpk && cuesState[idx].speaker !== nextSpk) {
+            cuesState[idx].speaker = nextSpk;
             setUnsavedChanges(true);
+            renderPanelPreserveScroll();
           }
         };
+        spkInp.onkeydown = (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            commitCustomSpeaker();
+          } else if (ev.key === "Escape") {
+            spkInp.style.display = "none";
+            spkSel.value = curSpk;
+          }
+        };
+        spkInp.onblur = () => commitCustomSpeaker();
+        spkWrap.append(spkSel, spkInp);
 
         const delBtn = document.createElement("button");
         delBtn.type = "button";
@@ -3880,7 +4184,7 @@
           renderPanel();
         };
 
-        top.append(spkInp, delBtn);
+        top.append(spkWrap, delBtn);
 
         const tsRow = document.createElement("div");
         tsRow.className = "a2ui-cue-ts-row";
@@ -7999,7 +8303,37 @@
       .rsi-rule-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
       .rsi-rule-pair { font-weight: 600; color: #f5f5f5; word-break: break-word; }
       .rsi-rule-meta { font-size: 11px; color: #a3a3a3; }
-      .rsi-rule-actions { display: flex; gap: 4px; flex-shrink: 0; }
+      .rsi-rule-actions { display: flex; gap: 4px; flex-shrink: 0; align-items: center; }
+      .rsi-chip-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+      .rsi-chip-confirm { background: #dc2626; color: #ffffff; border: 1px solid #ef4444; font-weight: 600; }
+      .rsi-chip-cancel { background: #333333; color: #e5e5e5; border: 1px solid #4b5563; }
+      .rsi-undo-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 12px;
+        background: #1f2937;
+        border: 1px solid #3b82f6;
+        border-radius: 8px;
+        color: #f3f4f6;
+        font-size: 12px;
+      }
+      .rsi-undo-bar.rsi-undo-error { border-color: #ef4444; background: #2c1618; }
+      .rsi-undo-text { flex: 1; min-width: 0; word-break: break-word; }
+      .rsi-undo-err-msg { color: #fca5a5; font-size: 11px; margin-top: 3px; }
+      .rsi-undo-btn {
+        background: #2563eb;
+        color: #ffffff;
+        border: none;
+        border-radius: 6px;
+        padding: 4px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .rsi-undo-btn:disabled { opacity: 0.6; cursor: not-allowed; }
       .rsi-status-badge {
         display: inline-block;
         padding: 1px 6px;
@@ -8072,7 +8406,7 @@
     renderPanel();
 
     try {
-      const currentVtt = cuesToVtt(cuesState);
+      const currentVtt = cuesToVttTextOnly(cuesState);
       const resp = await fetch(`${RSI_API_BASE}/api/v1/rsi/normalize`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -8190,15 +8524,250 @@
     }
   }
 
+  function truncateRsiLabel(str, maxLen = 48) {
+    const clean = String(str || "").replace(/\s+/g, " ").trim();
+    if (clean.length <= maxLen) return clean;
+    return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+  }
+
+  function clearRsiPendingDelete(shouldRender = false) {
+    if (rsiPendingDeleteTimer) {
+      clearTimeout(rsiPendingDeleteTimer);
+      rsiPendingDeleteTimer = null;
+    }
+    const hadPending = rsiPendingDeleteKey !== null;
+    rsiPendingDeleteKey = null;
+    if (shouldRender && hadPending && isRsiKamusOpen) {
+      renderRsiKamusDrawer();
+    }
+  }
+
+  function armRsiPendingDelete(key) {
+    if (rsiDeletingKey) return;
+    if (rsiPendingDeleteTimer) {
+      clearTimeout(rsiPendingDeleteTimer);
+      rsiPendingDeleteTimer = null;
+    }
+    rsiPendingDeleteKey = key;
+    rsiPendingDeleteTimer = setTimeout(() => {
+      rsiPendingDeleteTimer = null;
+      if (rsiPendingDeleteKey === key && !rsiDeletingKey) {
+        rsiPendingDeleteKey = null;
+        if (isRsiKamusOpen) renderRsiKamusDrawer();
+      }
+    }, 5000);
+    if (isRsiKamusOpen) renderRsiKamusDrawer();
+  }
+
+  function clearRsiUndoState(shouldRender = false) {
+    if (rsiUndoTimer) {
+      clearTimeout(rsiUndoTimer);
+      rsiUndoTimer = null;
+    }
+    const hadUndo = rsiUndoState !== null;
+    rsiUndoState = null;
+    if (shouldRender && hadUndo && isRsiKamusOpen) {
+      renderRsiKamusDrawer();
+    }
+  }
+
+  function scheduleRsiUndoDismiss() {
+    if (rsiUndoTimer) {
+      clearTimeout(rsiUndoTimer);
+      rsiUndoTimer = null;
+    }
+    rsiUndoTimer = setTimeout(() => {
+      rsiUndoTimer = null;
+      if (rsiUndoState && !rsiUndoState.restoring) {
+        rsiUndoState = null;
+        if (isRsiKamusOpen) renderRsiKamusDrawer();
+      }
+    }, 8000);
+  }
+
+  function onRsiKamusKeydown(ev) {
+    if (ev.key === "Escape" && isRsiKamusOpen && rsiPendingDeleteKey && !rsiDeletingKey) {
+      ev.preventDefault();
+      clearRsiPendingDelete(true);
+    }
+  }
+
+  async function executeRsiDelete(kind, item) {
+    const key = `${kind}:${item.id}`;
+    if (rsiDeletingKey) return;
+
+    let snapshot;
+    let label;
+    let url;
+    if (kind === "rule") {
+      snapshot = {
+        source_text: item.source_text,
+        target_text: item.target_text,
+        profile: item.profile || "global_malay_dialects",
+        category: item.category || "dialect",
+        is_regex: Boolean(item.is_regex),
+        case_sensitive: Boolean(item.case_sensitive),
+        status: item.status || "verified",
+        confidence: typeof item.confidence === "number" ? item.confidence : 0.95,
+        requires_context: Boolean(item.requires_context),
+        context_threshold: typeof item.context_threshold === "number" ? item.context_threshold : 0.62,
+      };
+      label = truncateRsiLabel(`${item.source_text} → ${item.target_text}`);
+      url = `${RSI_API_BASE}/api/v1/rsi/rules/${item.id}`;
+    } else {
+      snapshot = {
+        text: item.text,
+        profile: item.profile || "global_malay_dialects",
+        notes: item.notes || "",
+        source_app: item.source_app || "rsi_kamus",
+      };
+      label = truncateRsiLabel(item.text);
+      url = `${RSI_API_BASE}/api/v1/rsi/golden-set/${item.id}`;
+    }
+
+    if (rsiPendingDeleteTimer) {
+      clearTimeout(rsiPendingDeleteTimer);
+      rsiPendingDeleteTimer = null;
+    }
+    rsiDeletingKey = key;
+    rsiKamusError = "";
+    renderRsiKamusDrawer();
+
+    try {
+      const resp = await fetch(url, { method: "DELETE" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      rsiDeletingKey = null;
+      rsiPendingDeleteKey = null;
+      rsiUndoState = { kind, snapshot, label, restoring: false, error: "" };
+      scheduleRsiUndoDismiss();
+      await fetchRsiKamusData();
+    } catch (_err) {
+      rsiDeletingKey = null;
+      rsiPendingDeleteKey = null;
+      rsiKamusError = t("rsiDeleteFailed");
+      renderRsiKamusDrawer();
+    }
+  }
+
+  async function executeRsiUndo() {
+    if (!rsiUndoState || rsiUndoState.restoring) return;
+    if (rsiUndoTimer) {
+      clearTimeout(rsiUndoTimer);
+      rsiUndoTimer = null;
+    }
+    rsiUndoState.restoring = true;
+    rsiUndoState.error = "";
+    renderRsiKamusDrawer();
+
+    const url =
+      rsiUndoState.kind === "rule"
+        ? `${RSI_API_BASE}/api/v1/rsi/rules`
+        : `${RSI_API_BASE}/api/v1/rsi/golden-set`;
+    try {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(rsiUndoState.snapshot),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      clearRsiUndoState(false);
+      await fetchRsiKamusData();
+    } catch (_err) {
+      if (rsiUndoState) {
+        rsiUndoState.restoring = false;
+        rsiUndoState.error = t("rsiUndoFailed");
+        scheduleRsiUndoDismiss();
+      }
+      renderRsiKamusDrawer();
+    }
+  }
+
+  function createRsiDeleteControls(kind, item) {
+    const key = `${kind}:${item.id}`;
+    const isConfirming = rsiPendingDeleteKey === key || rsiDeletingKey === key;
+    const isDeleting = rsiDeletingKey === key;
+    const wrap = document.createElement("span");
+    wrap.style.display = "inline-flex";
+    wrap.style.gap = "4px";
+    wrap.style.alignItems = "center";
+
+    if (isConfirming) {
+      const confirmBtn = document.createElement("button");
+      confirmBtn.type = "button";
+      confirmBtn.className = "rsi-chip-btn rsi-chip-confirm";
+      confirmBtn.textContent = isDeleting ? t("rsiDeleting") : t("rsiConfirmDelete");
+      confirmBtn.disabled = isDeleting;
+      confirmBtn.onclick = () => executeRsiDelete(kind, item);
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "rsi-chip-btn rsi-chip-cancel";
+      cancelBtn.textContent = t("rsiCancelDelete");
+      cancelBtn.disabled = isDeleting;
+      cancelBtn.onclick = () => clearRsiPendingDelete(true);
+
+      wrap.append(confirmBtn, cancelBtn);
+    } else {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "rsi-chip-btn rsi-chip-reject";
+      delBtn.textContent = t("rsiDelete");
+      delBtn.disabled = Boolean(rsiDeletingKey);
+      delBtn.onclick = () => armRsiPendingDelete(key);
+      wrap.appendChild(delBtn);
+    }
+    return wrap;
+  }
+
+  function buildRsiUndoBar() {
+    if (!rsiUndoState) return null;
+    const bar = document.createElement("div");
+    bar.className = `rsi-undo-bar${rsiUndoState.error ? " rsi-undo-error" : ""}`;
+    bar.setAttribute("role", "status");
+
+    const textCol = document.createElement("div");
+    textCol.className = "rsi-undo-text";
+    const msg = document.createElement("div");
+    msg.textContent = t("rsiDeletedNotice", { label: rsiUndoState.label });
+    textCol.appendChild(msg);
+    if (rsiUndoState.error) {
+      const errLine = document.createElement("div");
+      errLine.className = "rsi-undo-err-msg";
+      errLine.textContent = rsiUndoState.error;
+      textCol.appendChild(errLine);
+    }
+
+    const undoBtn = document.createElement("button");
+    undoBtn.type = "button";
+    undoBtn.className = "rsi-undo-btn";
+    undoBtn.textContent = rsiUndoState.restoring ? t("rsiRestoring") : t("rsiUndoDelete");
+    undoBtn.disabled = Boolean(rsiUndoState.restoring);
+    undoBtn.onclick = () => executeRsiUndo();
+
+    bar.append(textCol, undoBtn);
+    return bar;
+  }
+
   function openRsiKamusDrawer() {
     ensureRsiStyles();
     isRsiKamusOpen = true;
+    if (!rsiKamusKeydownBound) {
+      window.addEventListener("keydown", onRsiKamusKeydown);
+      rsiKamusKeydownBound = true;
+    }
     renderRsiKamusDrawer();
     fetchRsiKamusData();
   }
 
   function closeRsiKamusDrawer() {
     isRsiKamusOpen = false;
+    if (rsiKamusKeydownBound) {
+      window.removeEventListener("keydown", onRsiKamusKeydown);
+      rsiKamusKeydownBound = false;
+    }
+    clearRsiPendingDelete(false);
+    clearRsiUndoState(false);
+    rsiDeletingKey = null;
     const existing = document.getElementById("plaud-rsi-kamus-backdrop");
     if (existing) existing.remove();
   }
@@ -8209,6 +8778,8 @@
       if (backdrop) backdrop.remove();
       return;
     }
+    const prevBody = backdrop ? backdrop.querySelector(".rsi-kamus-body") : null;
+    const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
     if (!backdrop) {
       backdrop = document.createElement("div");
       backdrop.id = "plaud-rsi-kamus-backdrop";
@@ -8281,12 +8852,18 @@
       tb.className = `rsi-pill${rsiKamusTab === tab.id ? " active" : ""}`;
       tb.textContent = tab.lbl;
       tb.onclick = () => {
+        if (rsiKamusTab !== tab.id) {
+          clearRsiPendingDelete(false);
+        }
         rsiKamusTab = tab.id;
         renderRsiKamusDrawer();
       };
       tabBar.appendChild(tb);
     });
     body.appendChild(tabBar);
+
+    const undoBar = buildRsiUndoBar();
+    if (undoBar) body.appendChild(undoBar);
 
     if (rsiKamusTab === "golden") {
       const gForm = document.createElement("form");
@@ -8353,21 +8930,15 @@
           meta.className = "rsi-rule-meta";
           meta.textContent = `${g.profile}${g.notes ? ` · ${g.notes}` : ""}`;
           main.append(txt, meta);
-          const delBtn = document.createElement("button");
-          delBtn.type = "button";
-          delBtn.className = "rsi-chip-btn rsi-chip-reject";
-          delBtn.textContent = t("rsiDelete");
-          delBtn.onclick = async () => {
-            await fetch(`${RSI_API_BASE}/api/v1/rsi/golden-set/${g.id}`, { method: "DELETE" }).catch(() => {});
-            fetchRsiKamusData();
-          };
-          row.append(main, delBtn);
+          const delCtrl = createRsiDeleteControls("golden", g);
+          row.append(main, delCtrl);
           gList.appendChild(row);
         });
       }
       body.appendChild(gList);
       drawer.append(head, body);
       backdrop.appendChild(drawer);
+      body.scrollTop = prevScrollTop;
       return;
     }
 
@@ -8672,17 +9243,8 @@
             }).catch(() => {});
             fetchRsiKamusData();
           };
-          const delBtn = document.createElement("button");
-          delBtn.type = "button";
-          delBtn.className = "rsi-chip-btn rsi-chip-reject";
-          delBtn.textContent = t("rsiDelete");
-          delBtn.onclick = async () => {
-            await fetch(`${RSI_API_BASE}/api/v1/rsi/rules/${rule.id}`, {
-              method: "DELETE",
-            }).catch(() => {});
-            fetchRsiKamusData();
-          };
-          acts.append(toggleBtn, delBtn);
+          const delCtrl = createRsiDeleteControls("rule", rule);
+          acts.append(toggleBtn, delCtrl);
         }
 
         row.append(main, acts);
@@ -8693,6 +9255,7 @@
 
     drawer.append(head, body);
     backdrop.appendChild(drawer);
+    body.scrollTop = prevScrollTop;
   }
 
   window.openPlaudA2UICanvas = openCanvas;

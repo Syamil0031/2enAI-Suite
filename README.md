@@ -175,6 +175,8 @@ AI Minute Meeting pdf/
 │   └── database/                      # MySQL schema scripts
 ├── test_production_verification.py    # 65 production unit & integration tests (5W1H grounding, anti-hallucination, security, API)
 ├── test_adversarial_domains.py        # 4 unseen-domain adversarial tests (Academic, Legal, Daily Standup, DevOps Manglish)
+├── test_remediation_verification.py   # 9 remediation & security verification tests (safe DOM, URL sanitization, RAG resilience)
+├── test_speaker_mapping.py            # 8 Speaker Mapping & Bulk Rename tests (VTT sanitization, role tags, RSI isolation, chair_label)
 ├── Jalankan_PLAUD.bat / _RUST.bat     # Master Fast Launcher (AI Microservice + LibreChat)
 └── README.md                          # Main project documentation
 ```
@@ -237,15 +239,14 @@ AI Minute Meeting pdf/
 
 ## ✅ 9. Automated Testing & Quality Verification
 
-This repository includes an automated verification suite covering **69 unit, integration, and adversarial tests (69/69 passing)** (`test_production_verification.py` = 65 tests + `test_adversarial_domains.py` = 4 tests):
+This repository includes an automated verification suite covering **86 unit, integration, adversarial, remediation, and speaker-mapping tests (86/86 passing)** (`test_production_verification.py` = 65 + `test_adversarial_domains.py` = 4 + `test_remediation_verification.py` = 9 + `test_speaker_mapping.py` = 8):
 
 ```powershell
 # Python syntax verification
 .\ai-service\venv\Scripts\python.exe -m py_compile ai-service/main.py ai-service/grounding.py ai-service/minutes_core.py ai-service/pdf_generator.py ai-service/docx_generator.py
 
-# Run all 69 automated tests
-.\ai-service\venv\Scripts\python.exe test_production_verification.py
-.\ai-service\venv\Scripts\python.exe test_adversarial_domains.py
+# Run all 86 automated tests
+.\ai-service\venv\Scripts\python.exe -m unittest test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
 ```
 
 ### Verified Test Scope (69/69 Passing)
@@ -505,12 +506,10 @@ curl.exe -s http://localhost:8000/health
 curl.exe -s http://localhost:8001/health       # if nextcloud-rag-service is enabled
 curl.exe -s http://127.0.0.1:8081/actuator/health  # if external asr-api is enabled
 
-# 2. Run unit, integration, adversarial & remediation verification tests
-.\ai-service\venv\Scripts\python.exe test_production_verification.py
-.\ai-service\venv\Scripts\python.exe test_adversarial_domains.py
-.\ai-service\venv\Scripts\python.exe test_remediation_verification.py
+# 2. Run unit, integration, adversarial, remediation & speaker-mapping verification tests
+.\ai-service\venv\Scripts\python.exe -m unittest test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
 ```
-Expected result: `Ran 65 tests ... OK`, `Ran 4 tests ... OK` (**69/69 core tests passed**), and all remediation verification checks passing.
+Expected result: `Ran 86 tests ... OK` (**86/86 tests passed**).
 
 ---
 
@@ -524,7 +523,9 @@ A standalone, CPU-first **Recursive Self-Improvement (RSI)** text normalization 
 - **Format Adapters (`plain`, `vtt`, `ocr_blocks`):** Shared by both `/normalize` and `/learn` so WebVTT timestamps/headers and OCR bounding-box metadata are never corrupted.
 - **Context-Aware Disambiguation (`nomic-embed-text`):** Optional Ollama embedding gate for ambiguous terms (`requires_context = 1`, e.g., `cek → saya` vs. `cek bank RM500`) with batched `/api/embed` calls, LRU cache, and a **60-second fail-fast circuit breaker**.
 - **Golden Set Self-Replay Regression Gate:** Automatically replays candidate rules against curated `golden_set` reference sentences before promotion, holding promotion on any conflict unless explicitly overridden (`override_replay: true`).
-- **A2UI Canvas Integration (`ai-service/static/a2ui-canvas.js`):** Includes a **Normalize (RSI)** + **Undo RSI** toolbar with Tier 2 **Suggestion Chips**, silent fire-and-forget auto-learning on **Save VTT**, and the **RSI Kamus** slide-over drawer (Rules & Golden Set management). Fails open gracefully if port `8002` is offline.
+- **A2UI Canvas Integration (`ai-service/static/a2ui-canvas.js`):**
+  - **Speaker Mapping & Bulk Rename:** Pinned `Original Recording` audio waveform player, bilingual (`EN | BM`) `Speaker Mapping` panel with segment counts, `▶ Play Sample` / `■ Stop` audio preview (auto-disabled when no audio is attached), bulk rename with optional role tags (`Pengerusi`, `Setiausaha`, `Ahli`, `Pembentang`), speaker merge + `Undo Rename`, per-cue inline `<select>` with `+ New speaker...` (scroll-preserved), VTT-breaking character sanitization (`:`, `<`, `>`, newlines), strict RSI speaker isolation (only `cue.text` is normalized), and clean `chair_label` integration (`Pengerusi (Encik Ahmad)` without double parentheses).
+  - **RSI Toolbar & Safe-Delete `RSI Kamus` Drawer:** **Normalize (RSI)** + **Undo RSI** toolbar with Tier 2 **Suggestion Chips**, silent fire-and-forget auto-learning on **Save VTT**, and the **RSI Kamus** slide-over drawer (`Rules` & `Golden Set` tabs) featuring **Inline 2-Step Delete Confirmation** (`Delete` → `Confirm?` / `Cancel`, single active confirm, 5s auto-reset, `Escape`/tab-switch/close cleanup, in-flight guards) and an **8-second Inline Undo Bar** that restores deleted rules (preserving exact `status`) and golden sentences without scroll jump. Fails open gracefully if port `8002` is offline.
 
 ### Running with Docker Compose
 ```powershell
