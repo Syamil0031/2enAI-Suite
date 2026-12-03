@@ -359,3 +359,44 @@ def extract_corrections(
         pairs.append((src_phrase, tgt_phrase))
 
     return pairs
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Anti-Poisoning PII / Injection Filter & Whisper Glossary Sanitizer
+# ---------------------------------------------------------------------------
+
+_MALAYSIAN_PHONE_RE = re.compile(r"\b(?:\+?60|0)1\d[-\s]?\d{3,4}[-\s]?\d{4}\b|\b0[3-9][-\s]?\d{7,8}\b")
+_LONG_ACCOUNT_DIGITS_RE = re.compile(r"\b\d{9,}\b")
+_PROMPT_INJECTION_CHARS_RE = re.compile(r"[{}<>\[\]\x00-\x1f]")
+_WHISPER_TERM_STRIP_RE = re.compile(r"[\r\n\t\"'`{}<>\[\]\x00-\x1f]+")
+
+
+def is_safe_for_golden_set(sentence: str) -> bool:
+    """
+    Validate that a candidate sentence for Auto-Growing Golden Set is clean,
+    free of PII (MyKad, phone, account numbers, RM currency, emails, URLs),
+    and free of prompt-injection control characters.
+    """
+    s = (sentence or "").strip()
+    if len(s) < 25 or len(s) > 220:
+        return False
+    if len(s.split()) < 5:
+        return False
+    if _PROMPT_INJECTION_CHARS_RE.search(s):
+        return False
+    if _MALAYSIAN_PHONE_RE.search(s):
+        return False
+    if _LONG_ACCOUNT_DIGITS_RE.search(s):
+        return False
+    masker = ProtectedSpanMasker()
+    _, spans = masker.mask(s)
+    if spans:
+        return False
+    return True
+
+
+def sanitize_whisper_term(term: str) -> str:
+    """Strip newlines, quotes, and control/bracket characters from a Whisper glossary term."""
+    cleaned = _WHISPER_TERM_STRIP_RE.sub(" ", str(term or ""))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,;:")
+    return cleaned

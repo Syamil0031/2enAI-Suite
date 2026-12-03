@@ -276,3 +276,63 @@ async def search_nextcloud(req: SearchNextcloudRequest):
         total_indexed_chunks=total_chunks,
         results=[SearchNextcloudResultItem(**h) for h in hits],
     )
+
+
+# ------------------------------------------------------------------
+# RSL Style Memory Endpoints (Isolated `minutes_style_fewshot` Collection)
+# ------------------------------------------------------------------
+
+
+class StyleMemoryLearnRequest(BaseModel):
+    document_id: str = Field(default="unknown", max_length=128)
+    topic_summary: str = Field(..., min_length=5, max_length=500)
+    example_text: str = Field(..., min_length=10, max_length=1500)
+    section: str = Field(default="sec2", max_length=32)
+
+
+class StyleMemoryRetrieveRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=1000)
+    top_k: int = Field(default=2, ge=1, le=3)
+    max_chars: int = Field(default=1200, ge=100, le=1600)
+
+
+@app.post(
+    "/api/v1/style-memory/learn",
+    operation_id="learn_style_memory",
+    summary="Store a PII-filtered meeting minutes style example for RSL Dynamic Few-Shot",
+)
+async def style_memory_learn(req: StyleMemoryLearnRequest):
+    if os.getenv("ENABLE_RSL_STYLE_MEMORY", "true").strip().lower() in ("0", "false", "no"):
+        return {"stored": False, "reason": "style_memory_disabled"}
+    try:
+        return await asyncio.to_thread(
+            rag_engine.learn_style_example,
+            req.document_id,
+            req.topic_summary,
+            req.example_text,
+            req.section,
+        )
+    except Exception as exc:
+        logger.warning("Style memory learn failed (fail-open): %s", exc)
+        return {"stored": False, "reason": "embed_error"}
+
+
+@app.post(
+    "/api/v1/style-memory/retrieve",
+    operation_id="retrieve_style_memory",
+    summary="Retrieve 1-2 closest minutes style examples from isolated minutes_style_fewshot collection",
+)
+async def style_memory_retrieve(req: StyleMemoryRetrieveRequest):
+    if os.getenv("ENABLE_RSL_STYLE_MEMORY", "true").strip().lower() in ("0", "false", "no"):
+        return {"examples": []}
+    try:
+        examples = await asyncio.to_thread(
+            rag_engine.retrieve_style_examples,
+            req.query,
+            req.top_k,
+            req.max_chars,
+        )
+        return {"examples": examples}
+    except Exception as exc:
+        logger.warning("Style memory retrieve failed (fail-open): %s", exc)
+        return {"examples": []}

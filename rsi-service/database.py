@@ -129,6 +129,18 @@ class RSIDatabase:
 
                 CREATE INDEX IF NOT EXISTS idx_learning_logs_profile
                     ON learning_logs(profile);
+
+                CREATE TABLE IF NOT EXISTS rsi_telemetry (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_type TEXT NOT NULL,
+                    source_app TEXT NOT NULL DEFAULT 'ai-service',
+                    document_id TEXT,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_rsi_telemetry_type_date
+                    ON rsi_telemetry(event_type, created_at);
                 """
             )
 
@@ -146,6 +158,19 @@ class RSIDatabase:
             for col_name, col_def in migrations:
                 if col_name not in existing_cols:
                     conn.execute(f"ALTER TABLE rules ADD COLUMN {col_name} {col_def}")
+
+            # Idempotent migrations for golden_set (Phase 4: Auto-Growing Golden Set)
+            golden_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(golden_set)").fetchall()
+            }
+            golden_migrations = [
+                ("source_type", "TEXT NOT NULL DEFAULT 'seed'"),
+                ("normalized_hash", "TEXT NOT NULL DEFAULT ''"),
+            ]
+            for col_name, col_def in golden_migrations:
+                if col_name not in golden_cols:
+                    conn.execute(f"ALTER TABLE golden_set ADD COLUMN {col_name} {col_def}")
 
             # Clean up erroneous "Oleh -> oleh" seed rule if present
             conn.execute(
@@ -535,6 +560,9 @@ class RSIDatabase:
         reject_count = int(rule["reject_count"])
         confidence = float(rule["confidence"])
         status = str(rule["status"])
+        context_threshold = float(rule.get("context_threshold", 0.62))
+        old_threshold = context_threshold
+        threshold_tuned = False
         last_replay_status = rule["last_replay_status"]
         last_replay_conflicts = rule["last_replay_conflicts"]
         replay_blocked = False
@@ -542,6 +570,11 @@ class RSIDatabase:
         if decision == "accept":
             evidence_count += 1
             confidence = min(0.98, round(confidence + 0.12, 4))
+            if rule.get("requires_context"):
+                new_thr = max(0.55, round(context_threshold - 0.02, 4))
+                if new_thr != context_threshold:
+                    context_threshold = new_thr
+                    threshold_tuned = True
             wants_promote = force_verify or (evidence_count >= threshold and reject_count == 0)
             if wants_promote and status != "verified":
                 if override_replay:
@@ -568,6 +601,11 @@ class RSIDatabase:
         elif decision == "reject":
             reject_count += 1
             confidence = max(0.0, round(confidence - 0.25, 4))
+            if rule.get("requires_context"):
+                new_thr = min(0.95, round(context_threshold + 0.05, 4))
+                if new_thr != context_threshold:
+                    context_threshold = new_thr
+                    threshold_tuned = True
             if reject_count >= 2 or confidence < 0.60:
                 status = "blocked"
         else:
@@ -579,7 +617,7 @@ class RSIDatabase:
                 """
                 UPDATE rules
                 SET evidence_count = ?, reject_count = ?, confidence = ?, status = ?,
-                    last_replay_status = ?, last_replay_conflicts = ?, updated_at = ?
+                    context_threshold = ?, last_replay_status = ?, last_replay_conflicts = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -587,12 +625,33 @@ class RSIDatabase:
                     reject_count,
                     confidence,
                     status,
+                    context_threshold,
                     last_replay_status,
                     json.dumps(last_replay_conflicts),
                     now,
                     rule_id,
                 ),
             )
+            if threshold_tuned:
+                conn.execute(
+                    """
+                    INSERT INTO rsi_telemetry (event_type, source_app, document_id, payload_json, created_at)
+                    VALUES ('threshold_tune', ?, NULL, ?, ?)
+                    """,
+                    (
+                        source_app,
+                        json.dumps(
+                            {
+                                "rule_id": rule_id,
+                                "source_text": rule["source_text"],
+                                "decision": decision,
+                                "old_threshold": old_threshold,
+                                "new_threshold": context_threshold,
+                            }
+                        ),
+                        now,
+                    ),
+                )
             fb_hash = hashlib.sha256(
                 f"fb|{rule_id}|{decision}|{now}|{evidence_count}|{reject_count}".encode("utf-8")
             ).hexdigest()
@@ -796,6 +855,172 @@ class RSIDatabase:
             "conflicts": conflicts,
         }
 
+    # ------------------------------------------------------------------
+    # Phase 4: Auto-Growing Golden Set, Whisper Glossary, and Telemetry
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _normalize_sentence_hash(text: str) -> str:
+        norm = " ".join((text or "").strip().lower().split())
+        return hashlib.sha256(norm.encode("utf-8")).hexdigest()
+
+    def add_auto_golden_sentences(
+        self,
+        segments: list[str],
+        profile: str = "global_malay_dialects",
+        source_app: str = "auto_learned",
+        max_per_session: int = 5,
+        max_per_day: int = 20,
+    ) -> int:
+        """
+        Safely grow golden_set from clean, PII-free, conflict-free sentences
+        extracted from user-verified VTT/text segments.
+        """
+        import re as _re
+        from engine import is_safe_for_golden_set, normalize_text_with_context
+
+        if not segments or max_per_session <= 0 or max_per_day <= 0:
+            return 0
+
+        today_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        with self.connect() as conn:
+            today_count = conn.execute(
+                "SELECT COUNT(*) FROM golden_set WHERE source_type = 'auto_learned' AND created_at LIKE ?",
+                (f"{today_prefix}%",),
+            ).fetchone()[0]
+            remaining_daily = max(0, max_per_day - int(today_count))
+            if remaining_daily == 0:
+                return 0
+            existing_rows = conn.execute("SELECT text, normalized_hash FROM golden_set").fetchall()
+
+        existing_texts = {r["text"].strip() for r in existing_rows}
+        existing_hashes = {
+            r["normalized_hash"] or self._normalize_sentence_hash(r["text"])
+            for r in existing_rows
+        }
+
+        verified_rules = self.get_rules_by_status("verified", profiles=[profile])
+        session_cap = min(max_per_session, remaining_daily)
+        candidates: list[tuple[str, str]] = []
+
+        for seg in segments:
+            if len(candidates) >= session_cap:
+                break
+            for raw_sent in _re.split(r"(?<=[.!?])\s+|\n+", str(seg or "")):
+                if len(candidates) >= session_cap:
+                    break
+                sent = " ".join(raw_sent.strip().split())
+                if not is_safe_for_golden_set(sent):
+                    continue
+                norm_hash = self._normalize_sentence_hash(sent)
+                if sent in existing_texts or norm_hash in existing_hashes:
+                    continue
+                # Must be conflict-free against all verified rules
+                mutated, _, _ = normalize_text_with_context(
+                    sent,
+                    verified_rules=verified_rules,
+                    candidate_rules=[],
+                    db=self,
+                )
+                if mutated != sent:
+                    continue
+                existing_texts.add(sent)
+                existing_hashes.add(norm_hash)
+                candidates.append((sent, norm_hash))
+
+        if not candidates:
+            return 0
+
+        now = _utc_now()
+        added = 0
+        with self.connect() as conn:
+            for sent, norm_hash in candidates:
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO golden_set (text, profile, source_app, notes, source_type, normalized_hash, created_at)
+                    VALUES (?, ?, ?, 'Auto-learned clean regression sentence', 'auto_learned', ?, ?)
+                    """,
+                    (sent, profile, source_app, norm_hash, now),
+                )
+                if cur.rowcount > 0:
+                    added += 1
+        return added
+
+    def get_whisper_glossary(
+        self,
+        profile: str = "global_malay_dialects",
+        max_terms: int = 28,
+        max_chars: int = 400,
+    ) -> dict[str, Any]:
+        """Return prioritized, sanitized verified target terms for Whisper initial_prompt."""
+        from engine import sanitize_whisper_term
+
+        safe_max_terms = max(1, min(50, int(max_terms)))
+        safe_max_chars = max(50, min(450, int(max_chars)))
+
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT target_text FROM rules
+                WHERE status = 'verified' AND is_regex = 0 AND profile = ?
+                ORDER BY hit_count DESC, confidence DESC, evidence_count DESC, id ASC
+                LIMIT ?
+                """,
+                (profile, safe_max_terms * 2),
+            ).fetchall()
+
+        terms: list[str] = []
+        seen_lower: set[str] = set()
+        used_chars = 0
+
+        for row in rows:
+            if len(terms) >= safe_max_terms:
+                break
+            clean = sanitize_whisper_term(row["target_text"])
+            if not clean or len(clean) < 2:
+                continue
+            low = clean.lower()
+            if low in seen_lower:
+                continue
+            sep_len = 2 if terms else 0
+            if used_chars + sep_len + len(clean) > safe_max_chars:
+                continue
+            seen_lower.add(low)
+            terms.append(clean)
+            used_chars += sep_len + len(clean)
+
+        fragment = ", ".join(terms)
+        return {
+            "profile": profile,
+            "terms": terms,
+            "prompt_fragment": fragment,
+            "char_count": len(fragment),
+        }
+
+    def record_telemetry(
+        self,
+        event_type: str,
+        metrics: dict[str, Any],
+        source_app: str = "ai-service",
+        document_id: str | None = None,
+    ) -> dict[str, Any]:
+        now = _utc_now()
+        with self.connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO rsi_telemetry (event_type, source_app, document_id, payload_json, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (event_type, source_app, document_id, json.dumps(metrics), now),
+            )
+            return {
+                "id": cur.lastrowid,
+                "event_type": event_type,
+                "source_app": source_app,
+                "document_id": document_id,
+                "created_at": now,
+            }
+
     def get_stats(self) -> dict[str, Any]:
         from context_embedder import is_ollama_embeddings_available
 
@@ -808,9 +1033,55 @@ class RSIDatabase:
             ).fetchone()
             log_count = conn.execute("SELECT COUNT(*) FROM learning_logs").fetchone()[0]
             golden_count = conn.execute("SELECT COUNT(*) FROM golden_set").fetchone()[0]
+            auto_golden_count = conn.execute(
+                "SELECT COUNT(*) FROM golden_set WHERE source_type = 'auto_learned'"
+            ).fetchone()[0]
             replay_blocked_count = conn.execute(
                 "SELECT COUNT(*) FROM rules WHERE last_replay_status = 'failed'"
             ).fetchone()[0]
+            threshold_tuning_count = conn.execute(
+                "SELECT COUNT(*) FROM rsi_telemetry WHERE event_type = 'threshold_tune'"
+            ).fetchone()[0]
+            grounding_rows = conn.execute(
+                "SELECT payload_json FROM rsi_telemetry WHERE event_type = 'grounding_stats'"
+            ).fetchall()
+            edit_rate_rows = conn.execute(
+                "SELECT payload_json FROM rsi_telemetry WHERE event_type = 'canvas_edit_rate' ORDER BY id ASC"
+            ).fetchall()
+
+        grounding_breakdown = {
+            "rejected_numbers": 0,
+            "rejected_past_work": 0,
+            "rejected_ungrounded_quotes": 0,
+            "rejected_deadlines": 0,
+        }
+        for r in grounding_rows:
+            try:
+                p = json.loads(r["payload_json"])
+                for k in grounding_breakdown:
+                    grounding_breakdown[k] += int(p.get(k, 0))
+            except (ValueError, TypeError):
+                continue
+        grounding_blocked_total = sum(grounding_breakdown.values())
+
+        edit_rates: list[float] = []
+        for r in edit_rate_rows:
+            try:
+                p = json.loads(r["payload_json"])
+                if "edit_rate_pct" in p and p["edit_rate_pct"] is not None:
+                    edit_rates.append(float(p["edit_rate_pct"]))
+            except (ValueError, TypeError):
+                continue
+
+        edit_rate_trend_pct: float | None = None
+        if len(edit_rates) >= 2:
+            window = min(5, len(edit_rates) // 2)
+            early_avg = sum(edit_rates[:window]) / window
+            recent_avg = sum(edit_rates[-window:]) / window
+            if early_avg > 0:
+                edit_rate_trend_pct = round(((recent_avg - early_avg) / early_avg) * 100.0, 1)
+            else:
+                edit_rate_trend_pct = 0.0
 
         by_status = {r["status"]: r["cnt"] for r in status_rows}
         return {
@@ -823,6 +1094,11 @@ class RSIDatabase:
             "total_rejects": int(totals["rejects"]),
             "learning_events": int(log_count),
             "golden_set_count": int(golden_count),
+            "auto_golden_count": int(auto_golden_count),
             "replay_blocked_count": int(replay_blocked_count),
+            "threshold_tuning_count": int(threshold_tuning_count),
+            "grounding_blocked_total": int(grounding_blocked_total),
+            "grounding_breakdown": grounding_breakdown,
+            "edit_rate_trend_pct": edit_rate_trend_pct,
             "ollama_embeddings_available": is_ollama_embeddings_available(),
         }

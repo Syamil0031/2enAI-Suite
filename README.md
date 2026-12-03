@@ -149,6 +149,18 @@ graph TD
 * **Automatic `Semakan 5W1H` Reminder:** Whenever any action item contains `"Tidak dinyatakan"` for its assignee (`who`) or target date (`when`), the engine automatically appends a `Semakan 5W1H` reminder under `PERKARA UNTUK PENGESAHAN SEBELUM EDARAN RASMI` listing the relevant `Bil.` numbers.
 * **Loopback-Only Host Enforcement:** `validate_ollama_host()` restricts `OLLAMA_HOST` / `OLLAMA_BASE_URL` to loopback addresses (`127.0.0.1`, `localhost`, `::1`) to prevent accidental leakage of meeting data, unless explicitly overridden via `OLLAMA_ALLOW_NON_LOOPBACK=true`.
 
+### Hybrid Architecture: RSL (Recursive Self-Learning) ↔ RSI (Recursive Self-Improvement)
+To continuously improve transcription and minutes quality **without fine-tuning model weights or exceeding the 4GB VRAM ceiling**, the suite coordinates two complementary, fail-open feedback loops across `:8000`, `:8001`, and `:8002`:
+* **RSI Loop (`rsi-service`, `:8002`) — Autonomous Rule, Regression & Threshold Governance:**
+  * **Auto-Growing Golden Set:** Clean, conflict-free sentences from user-saved VTTs are automatically promoted into `golden_set` (`source_type='auto_learned'`, capped at **5/session** and **20/day**) after passing `ProtectedSpanMasker` + Malaysian phone/account/URL/`RM` PII and prompt-injection (`{}<>[]`) filters, plus exact & normalized deduplication.
+  * **Self-Tuning Context Threshold:** For context-gated rules (`requires_context=1`), `POST /api/v1/rsi/feedback` automatically raises `context_threshold` (`+0.05`, ceiling `0.95`) on `reject` and lowers it slightly (`-0.02`, floor `0.55`) on `accept`, logging every adjustment in `rsi_telemetry`.
+  * **Active Whisper Glossary & Telemetry APIs:** `GET /api/v1/rsi/whisper-glossary` serves prioritized, sanitized `verified` terms (`≤ 400` chars); `POST /api/v1/rsi/telemetry` and `GET /api/v1/rsi/stats` track `auto_golden_count`, `threshold_tuning_count`, `grounding_blocked_total` (`grounding_breakdown`), and `edit_rate_trend_pct`.
+* **RSL Loop (`ai-service` `:8000`, `nextcloud-rag-service` `:8001`, `persistent_worker.py`) — Context & Parameter Adaptation:**
+  * **Dynamic Whisper Initial Prompt:** Both local `faster-whisper` and `services/asr-tools/python/persistent_worker.py` pull active `verified` terms from `:8002/api/v1/rsi/whisper-glossary` (*fail-open*, timeout `≤ 1.5s`) and merge them into `WHISPER_INITIAL_PROMPT`, strictly capped at **450 characters** (~224 Whisper tokens).
+  * **Dynamic Few-Shot Style Memory (`minutes_style_fewshot`):** Stored in an isolated ChromaDB collection in `nextcloud-rag-service` (`:8001`, separate from `nextcloud_minit_mesyuarat`) via `POST /api/v1/style-memory/learn` & `/retrieve` with PII/injection filtering. Injected into Ollama's **shared 3-call prefix** (`hint_block`) to preserve KV-cache reuse, and automatically skipped whenever estimated prompt + transcript tokens exceed **2,800 tokens** (`OLLAMA_NUM_CTX=4096`).
+  * **Closed-Loop DOCX Feedback:** `POST /api/v1/minutes/finalize-feedback` accepts human-edited final `.docx` files (strict `.docx` extension + **10MB** max size validation) to feed terminology diffs to `:8002/api/v1/rsi/learn` and clean style excerpts to `:8001/api/v1/style-memory/learn` (*fail-open*).
+  * **Grounding & Edit-Rate Telemetry:** `grounding.py` records hallucination rejections (`rejected_numbers`, `rejected_past_work`, `rejected_ungrounded_quotes`, `rejected_deadlines`) and A2UI Canvas reports cue-level edit rates (`edited_cues / total_cues`, guarded against `total_cues === 0`), surfaced in 4 live proof KPI cards inside the RSI drawer.
+
 ---
 
 ## 📁 5. Directory Structure
@@ -219,6 +231,11 @@ AI Minute Meeting pdf/
 | `POST` | `/api/v1/canvas/{job_id}/action` | Saves VTT edits to Nextcloud (`save_vtt_nextcloud`) or executes other Canvas actions. |
 | `POST` | `/api/v1/process-audio` | Direct `multipart/form-data` audio upload for transcription & summarization. |
 | `POST` | `/api/v1/summarize-text` | Generates structured minutes directly from raw transcript text. |
+| `POST` | `/api/v1/minutes/finalize-feedback` | **Closed-Loop DOCX:** Validates final `.docx` (≤ 10MB), sends term diffs to `rsi-service` (`:8002`) and clean style excerpts to `nextcloud-rag-service` (`:8001`). |
+| `GET` | `(:8002) /api/v1/rsi/whisper-glossary` | Returns prioritized, sanitized `verified` RSI terms (`≤ 400` chars) for dynamic Whisper `initial_prompt` injection. |
+| `POST` | `(:8002) /api/v1/rsi/telemetry` | Records `grounding_stats`, `canvas_edit_rate`, and `threshold_tune` telemetry events (aggregated in `GET /api/v1/rsi/stats`). |
+| `POST` | `(:8001) /api/v1/style-memory/learn` | Stores PII-filtered minutes style examples in the isolated `minutes_style_fewshot` ChromaDB collection. |
+| `POST` | `(:8001) /api/v1/style-memory/retrieve` | Retrieves 1–2 closest style examples from `minutes_style_fewshot` for KV-cache-safe Ollama Dynamic Few-Shot. |
 | `GET` | `/health` | Health check for Whisper, Ollama, and document generators. |
 
 ---
@@ -239,17 +256,23 @@ AI Minute Meeting pdf/
 
 ## ✅ 9. Automated Testing & Quality Verification
 
-This repository includes an automated verification suite covering **86 unit, integration, adversarial, remediation, and speaker-mapping tests (86/86 passing)** (`test_production_verification.py` = 65 + `test_adversarial_domains.py` = 4 + `test_remediation_verification.py` = 9 + `test_speaker_mapping.py` = 8):
+This repository includes an automated verification suite covering **95 unit, integration, adversarial, remediation, speaker-mapping, and RSL ↔ RSI tests (95/95 passing, 100%)** plus **9/9 live End-to-End verification tests passing** across `:8000`, `:8001`, `:8002`, and `:3080`:
+* **86 Existing Regression Tests:** `test_production_verification.py` (65) + `test_adversarial_domains.py` (4) + `test_remediation_verification.py` (9) + `test_speaker_mapping.py` (8) — **86/86 passing**.
+* **9 New RSL ↔ RSI Phase 4 Tests:** `rsi-service/tests/test_rsl_rsi_phase4.py` (5) + `ai-service/tests/test_rsl_integration.py` (3) + `nextcloud-rag-service/tests/test_style_memory.py` (1) — **9/9 passing**.
+* **9 Live End-to-End Verification Checks:** Verified live across `ai-service` (`:8000`), `nextcloud-rag-service` (`:8001`), `rsi-service` (`:8002`), and LibreChat A2UI Canvas (`:3080`) with 0 console errors, 0 failed network requests, and 0 data pollution.
 
 ```powershell
 # Python syntax verification
-.\ai-service\venv\Scripts\python.exe -m py_compile ai-service/main.py ai-service/grounding.py ai-service/minutes_core.py ai-service/pdf_generator.py ai-service/docx_generator.py
+.\ai-service\venv\Scripts\python.exe -m py_compile ai-service/main.py ai-service/grounding.py ai-service/minutes_core.py ai-service/pdf_generator.py ai-service/docx_generator.py rsi-service/main.py rsi-service/database.py rsi-service/engine.py nextcloud-rag-service/app.py nextcloud-rag-service/rag_engine.py services/asr-tools/python/persistent_worker.py
 
-# Run all 86 automated tests
+# Run all 86 existing regression tests
 .\ai-service\venv\Scripts\python.exe -m unittest test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
+
+# Run Phase 4 RSL <-> RSI tests
+.\rsi-service\.venv\Scripts\python.exe -m pytest rsi-service\tests\test_rsl_rsi_phase4.py -v
 ```
 
-### Verified Test Scope (69/69 Passing)
+### Verified Test Scope (95/95 Automated + 9/9 Live E2E Passing)
 * **Quote & 5W1H Grounding (Tacet-Inspired):** Hallucination-injection tests confirm 100% rejection of fabricated decisions, false actions citing real `line_id`s, hallucinated figures (e.g., `2GB`), invented deadlines, completed past work (`sudah menukar`), answered questions, stripping of ungrounded optional 5W1H fields (`where`/`how`/`why`), and automatic `Semakan 5W1H` note generation.
 * **Host Security & 4GB VRAM Guardrails:** Tests loopback-only `OLLAMA_HOST` enforcement, 4GB-safe `num_ctx` limits, and Whisper lazy-loading with zero GPU overhead for `.vtt` files.
 * **Zero Benchmark Overfitting:** Source-code scan verifies no hardcoded domain keywords/names, paired with adversarial tests across 4 unseen domains (Academic, Legal, Daily Standup, DevOps Manglish).
@@ -259,7 +282,18 @@ This repository includes an automated verification suite covering **86 unit, int
 
 ---
 
-## 📝 10. Recent Changelog (v2.3)
+## 📝 10. Recent Changelog (v2.4)
+
+### v2.4 — Hybrid RSL ↔ RSI Architecture, A2UI Speaker Mapping & RSI 2-Step Safe Delete
+* **A2UI Canvas — Speaker Mapping & Bulk Rename (`ai-service/static/a2ui-canvas.js`):**
+  * Pinned waveform audio player with **`▶ Play Sample`** per speaker (graceful *audio-less mode* when no audio file is attached).
+  * **Bulk Rename**, role tagging (`Pengerusi`, `Setiausaha`, etc.), **Merge** 2 speakers into one, **Undo Rename** history (`speakerUndoStack`), and per-cue speaker reassignment (`+ New speaker...`).
+  * Strict VTT delimiter sanitization (strips `:`, `<`, `>`, and newlines) and full isolation from the RSI text engine (`Normalize (RSI)` never mutates `cue.speaker`), with complete bilingual `EN | BM` labels.
+* **A2UI Canvas — RSI 2-Step Safe Delete + Inline Undo Bar:**
+  * Inline 2-step delete confirmation (`Delete` → `Confirm?` / `Cancel`) across both `Rules` and `Golden Set` tabs with 5-second auto-reset, `Escape` key cancellation, single-active-confirm enforcement, and in-flight guard (zero modal pop-ups, zero scroll jumps).
+  * 8-second inline notice + 1-click **`Undo`** bar that restores deleted records via `POST /api/v1/rsi/...` without losing their original status.
+* **Hybrid RSL ↔ RSI Engine & Proof Dashboard:**
+  * Added Auto-Growing Golden Set, Self-Tuning Context Threshold, `GET /api/v1/rsi/whisper-glossary`, `POST /api/v1/rsi/telemetry`, isolated `minutes_style_fewshot` ChromaDB style memory, KV-cache-safe Ollama Dynamic Few-Shot, Closed-Loop `.docx` feedback (`POST /api/v1/minutes/finalize-feedback`), and 4 live bilingual proof KPI cards (*Edit Trend*, *Auto-Golden*, *Threshold Tunes*, *Guardrail Blocked*) in the RSI drawer.
 
 ### v2.3 — A2UI Interactive Canvas (Bilingual `EN | BM` UI, VTT Review & Timestamp Editor)
 * **Bilingual UI Toggle (`EN | BM`):** Zero-dependency i18n dictionary and compact `EN | BM` switcher in the A2UI Canvas header, PDF preview header, and AI Queue topbar (defaults to `EN`, persisted in `localStorage` under `plaud_ui_lang`). Toggling updates all visible UI strings instantly in-place without reloading, losing unsaved VTT edits, or resetting audio playback position — while keeping the core Bahasa Melayu minutes engine strictly untouched.
@@ -340,7 +374,8 @@ flowchart LR
 | **Ollama LLM** | Host `ollama serve` | `11434` | Local LLM inference (`qwen3:4b-instruct-2507-q4_K_M`) & embeddings (`nomic-embed-text`) |
 | **LibreChat Frontend** | Customized LibreChat repo (Docker) | `3080` | Chat UI, custom submenu, 2-Agent OpenAPI actions, A2UI Canvas panel |
 | **Nextcloud** | `nextcloud-local/docker-compose.yml` or Cloud | `8088` (local) / `443` | WebDAV storage for `.vtt` transcripts (`Transkrip_VTT`), synced `.pdf` minutes (`/Minit_Mesyuarat`), and optional ASR audio (`asr-poc`) |
-| **Nextcloud RAG Service** | `nextcloud-rag-service/` (`app.py`) | `8001` | Watches `ai-service/generated_pdfs/`, uploads PDFs to Nextcloud WebDAV, and indexes into ChromaDB |
+| **Nextcloud RAG Service** | `nextcloud-rag-service/` (`app.py`) | `8001` | Watches `ai-service/generated_pdfs/`, uploads PDFs to Nextcloud WebDAV, indexes into `nextcloud_minit_mesyuarat`, and serves isolated `minutes_style_fewshot` RSL Style Memory |
+| **RSI Normalization Service** | `rsi-service/` (Docker `rsi-service`) | `8002` | Deterministic Malay/dialect normalization, Golden Set Self-Replay, Auto-Golden Set, Self-Tuning Threshold, Whisper Glossary, and RSI Telemetry |
 | **ASR API (Optional)** | `services/asr-api/` (`start_asr_api.ps1`) | `8081` | External ASR job orchestrator (Spring Boot + PostgreSQL `:5432` + Temporal `:7233`/:8233) |
 | **ASR Tools Worker (Optional)** | `services/asr-tools/` (`start_worker.ps1`) | `8082` | Dedicated GPU/CPU Whisper worker (`persistent_worker.py`) |
 | **MinIO (Optional)** | `services/docker-compose.yml` (`asr-minio`) | `9000` / `9001` | S3-compatible object store when `ASR_BACKEND=external_api` and `STORAGE_BACKEND=minio` |
@@ -393,6 +428,11 @@ flowchart LR
 | `LIBRECHAT_MONGO_SYNC` | `1` | Enables attachment metadata lookup from LibreChat MongoDB (`0` to disable). |
 | `LIBRECHAT_MONGO_CONTAINER` / `LIBRECHAT_MONGO_DB` | `chat-mongodb` / `LibreChat` | Docker container name and DB name for LibreChat MongoDB. |
 | `PUBLIC_BASE_URL` | `http://localhost:8000` | Public base URL used to build `pdf_download_url`, `docx_download_url`, `vtt_download_url`, and `canvas_url`. |
+| `RSI_SERVICE_URL` / `NEXTCLOUD_RAG_URL` | `http://127.0.0.1:8002` / `http://127.0.0.1:8001` | Cross-service URLs for RSL ↔ RSI calls (all fail-open with `≤ 1.5s` read / `≤ 2.5s` write timeouts). |
+| `ENABLE_RSL_WHISPER_PROMPT` | `true` | Enables fail-open RSI glossary injection (`≤ 450` chars) into Whisper `initial_prompt` (`ai-service` & `persistent_worker.py`). |
+| `ENABLE_RSL_STYLE_MEMORY` | `true` | Enables isolated `minutes_style_fewshot` Dynamic Few-Shot retrieval/learning (`ai-service` & `nextcloud-rag-service`). |
+| `ENABLE_RSI_AUTO_GOLDEN` | `true` | Enables PII-filtered Auto-Growing Golden Set (5/session, 20/day) in `rsi-service`. |
+| `ENABLE_RSI_TELEMETRY` | `true` | Enables fail-open grounding & edit-rate telemetry (`rsi-service` & `ai-service`). |
 
 #### `nextcloud-rag-service/.env` Reference (Copy from [`nextcloud-rag-service/.env.example`](nextcloud-rag-service/.env.example))
 * `NEXTCLOUD_BASE_URL`, `NEXTCLOUD_USERNAME`, `NEXTCLOUD_PASSWORD` (`REPLACE_WITH_NEXTCLOUD_APP_PASSWORD`), `NEXTCLOUD_TARGET_FOLDER=/Minit_Mesyuarat`, `NEXTCLOUD_VERIFY_TLS=true`

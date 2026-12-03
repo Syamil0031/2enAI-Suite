@@ -41,7 +41,7 @@ def _patched_av_open(*args, **kwargs):
 av.open = _patched_av_open
 
 import httpx
-from fastapi import FastAPI, File, UploadFile, HTTPException, Query, Request, Response, status
+from fastapi import FastAPI, File, Form, UploadFile, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -1623,6 +1623,95 @@ def build_whisper_initial_prompt(
         return base[:max_chars] if base else None
     merged = header + ", ".join(selected)
     return merged[:max_chars].rstrip(", ")
+
+
+RSI_SERVICE_URL = os.getenv("RSI_SERVICE_URL", "http://127.0.0.1:8002").rstrip("/")
+NEXTCLOUD_RAG_URL = os.getenv("NEXTCLOUD_RAG_URL", "http://127.0.0.1:8001").rstrip("/")
+RSL_WHISPER_PROMPT_MAX_CHARS = 450
+RSL_FEWSHOT_TOKEN_GUARD = 2800
+
+
+def _env_flag_enabled(name: str, default: bool = True) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() not in ("0", "false", "no", "off")
+
+
+def fetch_rsi_whisper_glossary(timeout: float = 1.5) -> List[str]:
+    """Fail-open fetch of prioritized verified terms from rsi-service (:8002) for Whisper initial_prompt."""
+    if not _env_flag_enabled("ENABLE_RSL_WHISPER_PROMPT", True):
+        return []
+    try:
+        resp = httpx.get(
+            f"{RSI_SERVICE_URL}/api/v1/rsi/whisper-glossary",
+            params={"profile": "global_malay_dialects", "max_terms": 28, "max_chars": 400},
+            timeout=min(1.5, max(0.2, float(timeout))),
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            terms = data.get("terms") or []
+            if isinstance(terms, list):
+                return [str(t) for t in terms if isinstance(t, str) and t.strip()]
+    except Exception as exc:
+        logger.debug("RSI whisper glossary fetch skipped (fail-open): %s", exc)
+    return []
+
+
+async def fetch_rsl_style_examples(query: str, timeout: float = 1.5) -> List[Dict[str, Any]]:
+    """Fail-open async fetch of 1-2 closest minutes style examples from nextcloud-rag-service (:8001)."""
+    if not _env_flag_enabled("ENABLE_RSL_STYLE_MEMORY", True):
+        return []
+    clean_q = (query or "").strip()[:500]
+    if len(clean_q) < 10:
+        return []
+    safe_timeout = min(1.5, max(0.2, float(timeout)))
+
+    def _sync_fetch() -> List[Dict[str, Any]]:
+        resp = httpx.post(
+            f"{NEXTCLOUD_RAG_URL}/api/v1/style-memory/retrieve",
+            json={"query": clean_q, "top_k": 2, "max_chars": 1200},
+            timeout=safe_timeout,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            examples = data.get("examples") or []
+            if isinstance(examples, list):
+                return examples
+        return []
+
+    try:
+        return await asyncio.to_thread(_sync_fetch)
+    except Exception as exc:
+        logger.debug("RSL style memory fetch skipped (fail-open): %s", exc)
+    return []
+
+
+async def _post_rsi_telemetry_bg(
+    event_type: str,
+    metrics: Dict[str, Any],
+    document_id: Optional[str] = None,
+) -> None:
+    """Fire-and-forget fail-open telemetry push to rsi-service (:8002)."""
+    if not _env_flag_enabled("ENABLE_RSI_TELEMETRY", True):
+        return
+
+    def _sync_push() -> None:
+        httpx.post(
+            f"{RSI_SERVICE_URL}/api/v1/rsi/telemetry",
+            json={
+                "event_type": event_type,
+                "source_app": "ai-service",
+                "document_id": str(document_id) if document_id else None,
+                "metrics": metrics,
+            },
+            timeout=2.5,
+        )
+
+    try:
+        await asyncio.to_thread(_sync_push)
+    except Exception as exc:
+        logger.debug("RSI telemetry push skipped (fail-open): %s", exc)
 
 
 def build_ollama_glossary_hint(
@@ -6024,6 +6113,30 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
         else _chunk_transcript_by_speaker_turns(source_for_chunking, max_chunk_chars=max(3600, int(single_pass_budget * 0.75)))
     )
 
+    # RSL Dynamic Few-Shot: inject into shared hint_block ONLY when token budget <= 2,800
+    # so Ollama KV-cache stays 100% shared across Call 1, Call 2, and Call 3.
+    first_chunk_len = len(transcript_chunks[0]) if transcript_chunks else 0
+    est_base_tokens = int((len(system_prompt) + len(hint_block) + first_chunk_len) / 3.1)
+    if est_base_tokens <= RSL_FEWSHOT_TOKEN_GUARD:
+        style_query = " ".join(
+            part for part in [clean_custom_title or "", " ".join(s["derived_heading"] for s in chrono_segments[:3])] if part
+        ).strip() or source_for_chunking[:300]
+        style_examples = await fetch_rsl_style_examples(style_query, timeout=1.5)
+        if style_examples:
+            ex_lines = [
+                f"- {str(ex.get('example_text') or '').strip()}"
+                for ex in style_examples[:2]
+                if str(ex.get("example_text") or "").strip()
+            ]
+            if ex_lines:
+                fewshot_block = (
+                    "CONTOH GAYA PENULISAN MINIT RASMI (Rujukan gaya sahaja — JANGAN salin fakta):\n"
+                    + "\n".join(ex_lines)
+                    + "\n\n"
+                )
+                if int((len(system_prompt) + len(hint_block) + len(fewshot_block) + first_chunk_len) / 3.1) <= (RSL_FEWSHOT_TOKEN_GUARD + 400):
+                    hint_block = f"{hint_block}{fewshot_block}"
+
     def _build_section_payload(
         shared_user_prefix: str,
         section_instruction: str,
@@ -6175,7 +6288,10 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
                 progress=max(cur_prog, 92 if cur_prog >= 60 else 85),
                 stage="Meringkas",
             )
-            parsed_json = ground_minutes_output(parsed_json, indexed_lines, chair_deadline)
+            grounding_stats: Dict[str, int] = {}
+            parsed_json = ground_minutes_output(parsed_json, indexed_lines, chair_deadline, stats_out=grounding_stats)
+            if any(grounding_stats.values()):
+                asyncio.create_task(_post_rsi_telemetry_bg("grounding_stats", grounding_stats, document_id=active_id))
 
             # Deterministic Guardrail: Validate Section 4 action items and run focused retry if flagged
             if not no_action_meeting:
@@ -6338,11 +6454,13 @@ def _transcribe_sync_with_meta(
         "initial_prompt": (os.getenv("WHISPER_INITIAL_PROMPT") or "").strip() or DEFAULT_MALAY_WHISPER_PROMPT,
     }
     glossary_terms = load_glossary_terms()
-    if glossary_terms:
+    rsi_glossary_terms = fetch_rsi_whisper_glossary(timeout=1.5)
+    combined_glossary_terms = list(glossary_terms) + list(rsi_glossary_terms)
+    if combined_glossary_terms:
         merged_prompt = build_whisper_initial_prompt(
             kwargs.get("initial_prompt"),
-            glossary_terms,
-            max_chars=WHISPER_PROMPT_MAX_CHARS,
+            combined_glossary_terms,
+            max_chars=RSL_WHISPER_PROMPT_MAX_CHARS,
         )
         if merged_prompt:
             kwargs["initial_prompt"] = merged_prompt
@@ -8197,3 +8315,104 @@ async def process_audio(
     finally:
         if os.path.exists(temp_path):
             os.unlink(temp_path)
+
+
+MAX_FINALIZE_DOCX_BYTES = 10 * 1024 * 1024  # 10 MB
+
+
+@app.post("/api/v1/minutes/finalize-feedback")
+async def finalize_minutes_feedback(
+    file: UploadFile = File(...),
+    draft_text: str = Form(default=""),
+    topic_summary: str = Form(default=""),
+    document_id: Optional[str] = Form(default=None),
+):
+    """
+    Closed-loop DOCX feedback endpoint:
+    Validates .docx extension and <= 10MB size, extracts final human-edited text,
+    pushes term diffs to rsi-service (:8002/api/v1/rsi/learn) and clean style
+    excerpts to nextcloud-rag-service (:8001/api/v1/style-memory/learn) (fail-open).
+    """
+    filename = (file.filename or "").strip()
+    if not filename.lower().endswith(".docx"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Hanya fail .docx dibenarkan untuk maklum balas minit muktamad.",
+        )
+
+    raw_bytes = await file.read(MAX_FINALIZE_DOCX_BYTES + 1)
+    if len(raw_bytes) > MAX_FINALIZE_DOCX_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Saiz fail .docx melebihi had maksimum 10MB.",
+        )
+
+    try:
+        import io as _io
+        import docx as _docx
+
+        doc = _docx.Document(_io.BytesIO(raw_bytes))
+        parts: List[str] = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                cells = [c.text.strip() for c in row.cells if c.text.strip()]
+                if cells:
+                    parts.append(" | ".join(cells))
+        final_text = "\n".join(parts).strip()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Gagal membaca fail .docx: {exc}",
+        )
+
+    if not final_text:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Fail .docx tidak mengandungi teks yang boleh diekstrak.",
+        )
+
+    rsi_sent = False
+    style_sent = False
+
+    async with httpx.AsyncClient(timeout=2.5) as client:
+        if draft_text.strip():
+            try:
+                r1 = await client.post(
+                    f"{RSI_SERVICE_URL}/api/v1/rsi/learn",
+                    json={
+                        "original_text": draft_text.strip(),
+                        "corrected_text": final_text,
+                        "format": "plain",
+                        "profile": "global_malay_dialects",
+                        "source_app": "docx_finalize",
+                        "document_id": document_id,
+                    },
+                )
+                rsi_sent = r1.status_code < 400
+            except Exception as exc:
+                logger.debug("Finalize DOCX -> RSI learn skipped (fail-open): %s", exc)
+
+        if _env_flag_enabled("ENABLE_RSL_STYLE_MEMORY", True):
+            try:
+                excerpt = final_text[:900]
+                topic = (topic_summary or filename.rsplit(".", 1)[0]).strip()[:300]
+                r2 = await client.post(
+                    f"{NEXTCLOUD_RAG_URL}/api/v1/style-memory/learn",
+                    json={
+                        "document_id": document_id or filename,
+                        "topic_summary": topic,
+                        "example_text": excerpt,
+                        "section": "sec2",
+                    },
+                )
+                style_sent = r2.status_code < 400
+            except Exception as exc:
+                logger.debug("Finalize DOCX -> Style memory skipped (fail-open): %s", exc)
+
+    return {
+        "status": "ok",
+        "filename": filename,
+        "extracted_chars": len(final_text),
+        "rsi_feedback_sent": rsi_sent,
+        "style_memory_sent": style_sent,
+    }

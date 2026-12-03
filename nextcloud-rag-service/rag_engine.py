@@ -122,6 +122,10 @@ class NextcloudRAGEngine:
             name=self.collection_name,
             metadata={"hnsw:space": "cosine"},
         )
+        self._style_collection = self._chroma_client.get_or_create_collection(
+            name="minutes_style_fewshot",
+            metadata={"hnsw:space": "cosine"},
+        )
 
     def _init_db(self) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self.state_db_path)), exist_ok=True)
@@ -342,6 +346,102 @@ class NextcloudRAGEngine:
                     "chunk_index": int((meta or {}).get("chunk_index", 0)),
                     "score": score,
                     "excerpt": doc_txt,
+                }
+            )
+        return results
+
+    # ------------------------------------------------------------------
+    # RSL Style Memory (Isolated ChromaDB Collection: minutes_style_fewshot)
+    # ------------------------------------------------------------------
+
+    _PII_PATTERNS = [
+        re.compile(r"\b\d{6}-\d{2}-\d{4}\b"),
+        re.compile(r"\b(?:\+?60|0)1\d[-\s]?\d{3,4}[-\s]?\d{4}\b|\b0[3-9][-\s]?\d{7,8}\b"),
+        re.compile(r"\b\d{9,}\b"),
+        re.compile(r"\b(?:RM|MYR|USD|SGD|EUR|GBP)\s?\d[\d,]*(?:\.\d{1,2})?\b", re.IGNORECASE),
+        re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE),
+        re.compile(r"\bwww\.[^\s<>\"']+", re.IGNORECASE),
+        re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+        re.compile(r"[{}<>\[\]\x00-\x1f]"),
+    ]
+
+    @classmethod
+    def contains_sensitive_pii_or_injection(cls, text: str) -> bool:
+        s = text or ""
+        return any(pat.search(s) for pat in cls._PII_PATTERNS)
+
+    def learn_style_example(
+        self,
+        document_id: str,
+        topic_summary: str,
+        example_text: str,
+        section: str = "sec2",
+    ) -> Dict[str, Any]:
+        """Store a PII-free, clean minutes style example in the isolated `minutes_style_fewshot` collection."""
+        clean_topic = " ".join((topic_summary or "").split()).strip()[:300]
+        clean_example = " ".join((example_text or "").split()).strip()[:1000]
+        if len(clean_topic) < 10 or len(clean_example) < 20:
+            return {"stored": False, "reason": "too_short"}
+        if self.contains_sensitive_pii_or_injection(clean_topic) or self.contains_sensitive_pii_or_injection(clean_example):
+            return {"stored": False, "reason": "pii_filtered"}
+
+        emb = self.embed_text(clean_topic)
+        doc_hash = hashlib.sha256(f"{section}|{clean_topic.lower()}|{clean_example.lower()}".encode("utf-8")).hexdigest()[:24]
+        item_id = f"style::{section}::{doc_hash}"
+        now_iso = datetime.now(timezone.utc).isoformat()
+        self._style_collection.upsert(
+            ids=[item_id],
+            embeddings=[emb],
+            documents=[clean_example],
+            metadatas=[
+                {
+                    "document_id": (document_id or "unknown")[:128],
+                    "topic_summary": clean_topic,
+                    "section": section,
+                    "created_at": now_iso,
+                }
+            ],
+        )
+        return {"stored": True, "id": item_id, "total_style_examples": int(self._style_collection.count())}
+
+    def retrieve_style_examples(
+        self,
+        query: str,
+        top_k: int = 2,
+        max_chars: int = 1200,
+        min_score: float = 0.55,
+    ) -> List[Dict[str, Any]]:
+        """Retrieve 1-2 closest style examples from `minutes_style_fewshot`, capped at max_chars."""
+        total = int(self._style_collection.count())
+        if total == 0 or not (query or "").strip():
+            return []
+        n_results = max(1, min(int(top_k), total, 3))
+        query_emb = self.embed_text(query.strip()[:500])
+        res = self._style_collection.query(
+            query_embeddings=[query_emb],
+            n_results=n_results,
+            include=["documents", "metadatas", "distances"],
+        )
+        docs = (res.get("documents") or [[]])[0]
+        metas = (res.get("metadatas") or [[]])[0]
+        dists = (res.get("distances") or [[]])[0]
+
+        results: List[Dict[str, Any]] = []
+        used_chars = 0
+        for doc_txt, meta, dist in zip(docs, metas, dists):
+            score = round(max(0.0, 1.0 - float(dist)), 4)
+            if score < min_score:
+                continue
+            if used_chars + len(doc_txt) > max_chars:
+                continue
+            used_chars += len(doc_txt)
+            results.append(
+                {
+                    "document_id": (meta or {}).get("document_id", "unknown"),
+                    "topic_summary": (meta or {}).get("topic_summary", ""),
+                    "section": (meta or {}).get("section", "sec2"),
+                    "score": score,
+                    "example_text": doc_txt,
                 }
             )
         return results

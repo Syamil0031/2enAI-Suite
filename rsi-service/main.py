@@ -82,7 +82,24 @@ class LearnResponse(BaseModel):
     replay_blocked: bool = False
     conflicts: list[dict[str, Any]] = Field(default_factory=list)
     skipped_duplicates: int
+    auto_golden_added: int = 0
     latency_ms: float
+
+
+class TelemetryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: Literal["grounding_stats", "canvas_edit_rate", "threshold_tune"]
+    source_app: str = Field(default="ai-service", min_length=1, max_length=64)
+    document_id: str | None = Field(default=None, max_length=128)
+    metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class WhisperGlossaryResponse(BaseModel):
+    profile: str
+    terms: list[str]
+    prompt_fragment: str
+    char_count: int
 
 
 class FeedbackRequest(BaseModel):
@@ -345,6 +362,14 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 any_replay_blocked = True
                 all_conflicts.extend(outcome.get("conflicts", []))
 
+        auto_golden_added = 0
+        if os.environ.get("ENABLE_RSI_AUTO_GOLDEN", "true").strip().lower() not in ("0", "false", "no"):
+            auto_golden_added = db.add_auto_golden_sentences(
+                segments=corr_segments,
+                profile=payload.profile,
+                source_app="auto_learned",
+            )
+
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return LearnResponse(
             extracted_pairs=extracted_pairs,
@@ -353,6 +378,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             replay_blocked=any_replay_blocked,
             conflicts=all_conflicts,
             skipped_duplicates=skipped_duplicates,
+            auto_golden_added=auto_golden_added,
             latency_ms=latency_ms,
         )
 
@@ -500,6 +526,35 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def delete_golden_set(golden_id: int, request: Request) -> None:
         if not _get_db(request).delete_golden_sentence(golden_id):
             raise HTTPException(status_code=404, detail=f"Golden sentence {golden_id} not found.")
+
+    # ------------------------------------------------------------------
+    # Phase 4: Whisper Glossary & RSI Telemetry Endpoints
+    # ------------------------------------------------------------------
+
+    @router.get("/whisper-glossary", response_model=WhisperGlossaryResponse)
+    def whisper_glossary(
+        request: Request,
+        profile: str = Query(default="global_malay_dialects"),
+        max_terms: int = Query(default=28, ge=1, le=50),
+        max_chars: int = Query(default=400, ge=50, le=450),
+    ) -> dict[str, Any]:
+        return _get_db(request).get_whisper_glossary(
+            profile=profile,
+            max_terms=max_terms,
+            max_chars=max_chars,
+        )
+
+    @router.post("/telemetry", status_code=201)
+    def record_telemetry(payload: TelemetryRequest, request: Request) -> dict[str, Any]:
+        if os.environ.get("ENABLE_RSI_TELEMETRY", "true").strip().lower() in ("0", "false", "no"):
+            return {"stored": False, "reason": "telemetry_disabled"}
+        rec = _get_db(request).record_telemetry(
+            event_type=payload.event_type,
+            metrics=payload.metrics,
+            source_app=payload.source_app,
+            document_id=payload.document_id,
+        )
+        return {"stored": True, **rec}
 
     app.include_router(router)
     return app

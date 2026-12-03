@@ -87,6 +87,10 @@
       rsiTabRules: "Rules",
       rsiTabGoldenSet: "Golden Set",
       rsiGoldenSetCount: "Golden Set",
+      rsiEditReduction: "Edit Trend",
+      rsiAutoGolden: "Auto-Golden",
+      rsiThresholdTunes: "Threshold Tunes",
+      rsiHallucinationsBlocked: "Guardrail Blocked",
       rsiGoldenAddPlaceholder: "Add clean reference sentence...",
       rsiGoldenNotesPlaceholder: "Notes (optional)",
       rsiGoldenAddBtn: "Add Golden",
@@ -315,6 +319,10 @@
       rsiTabRules: "Peraturan",
       rsiTabGoldenSet: "Set Emas",
       rsiGoldenSetCount: "Set Emas",
+      rsiEditReduction: "Trend Suntingan",
+      rsiAutoGolden: "Set Emas Auto",
+      rsiThresholdTunes: "Talaan Ambang",
+      rsiHallucinationsBlocked: "Halusinasi Disekat",
       rsiGoldenAddPlaceholder: "Tambah ayat rujukan bersih...",
       rsiGoldenNotesPlaceholder: "Nota (pilihan)",
       rsiGoldenAddBtn: "Tambah Set Emas",
@@ -8495,6 +8503,37 @@
         document_id: docId ? String(docId) : null,
       }),
     }).catch(() => {});
+
+    // Compute cue-level edit rate safely (guard against total_cues === 0)
+    const extractCueLines = (vtt) =>
+      String(vtt || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && l !== "WEBVTT" && !/^\d+$/.test(l) && !l.includes("-->"));
+    const origCues = extractCueLines(originalVtt);
+    const corrCues = extractCueLines(correctedVtt);
+    const totalCues = Math.max(origCues.length, corrCues.length);
+    if (totalCues > 0) {
+      let editedCues = 0;
+      for (let i = 0; i < totalCues; i += 1) {
+        if ((origCues[i] || "") !== (corrCues[i] || "")) editedCues += 1;
+      }
+      const editRatePct = Number(((editedCues / totalCues) * 100).toFixed(2));
+      fetch(`${RSI_API_BASE}/api/v1/rsi/telemetry`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event_type: "canvas_edit_rate",
+          source_app: "a2ui_canvas",
+          document_id: docId ? String(docId) : null,
+          metrics: {
+            edited_cues: editedCues,
+            total_cues: totalCues,
+            edit_rate_pct: editRatePct,
+          },
+        }),
+      }).catch(() => {});
+    }
   }
 
   async function fetchRsiKamusData() {
@@ -8839,6 +8878,36 @@
       kpiGrid.appendChild(card);
     });
     body.appendChild(kpiGrid);
+
+    // 1b. RSL <-> RSI Growth & Guardrail Proof Row
+    const proofGrid = document.createElement("div");
+    proofGrid.className = "rsi-kpi-grid";
+    proofGrid.style.gridTemplateColumns = "repeat(4, 1fr)";
+    proofGrid.style.marginTop = "6px";
+    const trendVal = rsiKamusStats?.edit_rate_trend_pct;
+    const trendDisplay =
+      typeof trendVal === "number" && Number.isFinite(trendVal)
+        ? `${trendVal > 0 ? "+" : ""}${trendVal}%`
+        : "—";
+    const proofKpis = [
+      { lbl: t("rsiEditReduction"), val: trendDisplay },
+      { lbl: t("rsiAutoGolden"), val: rsiKamusStats?.auto_golden_count ?? "-" },
+      { lbl: t("rsiThresholdTunes"), val: rsiKamusStats?.threshold_tuning_count ?? "-" },
+      { lbl: t("rsiHallucinationsBlocked"), val: rsiKamusStats?.grounding_blocked_total ?? "-" },
+    ];
+    proofKpis.forEach((k) => {
+      const card = document.createElement("div");
+      card.className = "rsi-kpi-card";
+      const v = document.createElement("div");
+      v.className = "rsi-kpi-val";
+      v.textContent = String(k.val);
+      const l = document.createElement("div");
+      l.className = "rsi-kpi-lbl";
+      l.textContent = k.lbl;
+      card.append(v, l);
+      proofGrid.appendChild(card);
+    });
+    body.appendChild(proofGrid);
 
     // Tab Toggle: Rules | Golden Set
     const tabBar = document.createElement("div");

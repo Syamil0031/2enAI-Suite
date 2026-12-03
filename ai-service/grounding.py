@@ -514,6 +514,7 @@ def ground_minutes_output(
     parsed_json: Dict[str, Any],
     indexed_lines: Dict[str, Dict[str, Any]],
     chair_deadline: Optional[str] = None,
+    stats_out: Optional[Dict[str, int]] = None,
 ) -> Dict[str, Any]:
     """
     Pure deterministic validator that runs BEFORE PDF/DOCX rendering:
@@ -522,9 +523,18 @@ def ground_minutes_output(
     - Rejects items with hallucinated numbers not present in the cited transcript line.
     - Verifies action item deadlines against the cited line or `chair_deadline`; otherwise resets to 'Tidak dinyatakan'.
     - Strips `line_id` and `quote` before passing data downstream to pdf_generator.py / docx_generator.py.
+    - Optionally populates `stats_out` in-place with rejection counts for RSI telemetry.
     """
     if not isinstance(parsed_json, dict):
         return {}
+
+    counts: Dict[str, int] = {
+        "rejected_numbers": 0,
+        "rejected_past_work": 0,
+        "rejected_ungrounded_quotes": 0,
+        "rejected_deadlines": 0,
+        "rejected_non_decision": 0,
+    }
 
     result = dict(parsed_json)
 
@@ -538,17 +548,21 @@ def ground_minutes_output(
                 line_id = _normalize_line_id(item.get("line_id"))
                 quote = str(item.get("quote") or "").strip()
                 if not teks or not line_id or line_id not in indexed_lines:
+                    counts["rejected_ungrounded_quotes"] += 1
                     logger.debug("Grounding dropped decision (invalid line_id=%r): %s", line_id, teks[:80])
                     continue
                 line_entry = indexed_lines[line_id]
                 line_text = str(line_entry.get("text") or "")
                 if not _quote_matches_line(quote, line_text):
+                    counts["rejected_ungrounded_quotes"] += 1
                     logger.debug("Grounding dropped decision (quote mismatch on %s): %s", line_id, teks[:80])
                     continue
                 if _has_hallucinated_numbers(teks, line_text):
+                    counts["rejected_numbers"] += 1
                     logger.debug("Grounding dropped decision (hallucinated number on %s): %s", line_id, teks[:80])
                     continue
                 if not (has_decision_stem(teks) or has_decision_stem(line_text)):
+                    counts["rejected_non_decision"] += 1
                     logger.debug("Grounding dropped non-decision status/metric on %s: %s", line_id, teks[:80])
                     continue
                 grounded_decisions.append(teks)
@@ -560,6 +574,7 @@ def ground_minutes_output(
                         grounded_decisions.append(cleaned_s)
                 else:
                     # In strict line-indexed mode, plain strings without line_id/quote are ungrounded
+                    counts["rejected_ungrounded_quotes"] += 1
                     logger.debug("Grounding dropped unindexed plain-string decision: %s", item[:80])
         result["keputusan_mesyuarat"] = grounded_decisions
 
@@ -583,17 +598,21 @@ def ground_minutes_output(
                 line_id = _normalize_line_id(item.get("line_id"))
                 quote = str(item.get("quote") or "").strip()
                 if not line_id or line_id not in indexed_lines:
+                    counts["rejected_ungrounded_quotes"] += 1
                     logger.debug("Grounding dropped action (invalid line_id=%r): %s", line_id, what[:80])
                     continue
                 line_entry = indexed_lines[line_id]
                 line_text = str(line_entry.get("text") or "")
                 if not _quote_matches_line(quote, line_text):
+                    counts["rejected_ungrounded_quotes"] += 1
                     logger.debug("Grounding dropped action (quote mismatch on %s): %s", line_id, what[:80])
                     continue
                 if _is_completed_past_action_or_answered_question(quote, line_id, indexed_lines):
+                    counts["rejected_past_work"] += 1
                     logger.debug("Grounding dropped past/question action on %s: %s", line_id, what[:80])
                     continue
                 if _has_hallucinated_numbers(what, line_text):
+                    counts["rejected_numbers"] += 1
                     logger.debug("Grounding dropped action (hallucinated number on %s): %s", line_id, what[:80])
                     continue
                 adj_context = _get_adjacent_same_speaker_context(line_id, indexed_lines)
@@ -602,6 +621,12 @@ def ground_minutes_output(
                 grounded_why = _ground_optional_5w1h_field(why, adj_context)
                 composed_tindakan = compose_5w1h_action_sentence(what, grounded_where, grounded_how, grounded_why)
                 verified_deadline = _verify_deadline(when, line_text, chair_deadline)
+                if (
+                    when
+                    and when.lower() not in {"tidak dinyatakan", "-", "n/a", "tiada", "none"}
+                    and verified_deadline == "Tidak dinyatakan"
+                ):
+                    counts["rejected_deadlines"] += 1
             else:
                 composed_tindakan = compose_5w1h_action_sentence(what, where, how, why)
                 verified_deadline = when or "Tidak dinyatakan"
@@ -612,5 +637,9 @@ def ground_minutes_output(
                 "sasaran_status": verified_deadline,
             })
         result["tindakan_susulan"] = grounded_actions
+
+    if isinstance(stats_out, dict):
+        for k, v in counts.items():
+            stats_out[k] = int(stats_out.get(k, 0)) + v
 
     return result
