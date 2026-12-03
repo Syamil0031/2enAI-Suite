@@ -1,5 +1,6 @@
 # Byte-compiled / optimized / DLL files
 __pycache__/
+**/__pycache__/
 *.py[cod]
 *$py.class
 *.pyd.old
@@ -8,6 +9,7 @@ __pycache__/
 venv/
 */venv/
 .venv/
+rsi-service/.venv/
 env/
 ENV/
 
@@ -50,6 +52,8 @@ backend/uploads/docs/*
 !backend/uploads/docs/.gitkeep
 nextcloud-rag-service/data/*
 !nextcloud-rag-service/data/.gitkeep
+rsi-service/data/
+rsi-service/*.db*
 
 # Logs & temp
 *.log

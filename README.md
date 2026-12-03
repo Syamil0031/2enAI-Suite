@@ -511,3 +511,48 @@ curl.exe -s http://127.0.0.1:8081/actuator/health  # if external asr-api is enab
 .\ai-service\venv\Scripts\python.exe test_remediation_verification.py
 ```
 Expected result: `Ran 65 tests ... OK`, `Ran 4 tests ... OK` (**69/69 core tests passed**), and all remediation verification checks passing.
+
+---
+
+## 🧠 RSI Text Normalization Microservice (`rsi-service`, port `8002`)
+
+A standalone, CPU-first **Recursive Self-Improvement (RSI)** text normalization microservice built with FastAPI + SQLite (WAL mode). It is completely decoupled from `ai-service/` and core ASR/transcription scripts so any client (**VTT transcripts**, **OCR document scans**, **forms**, or **plain text**) can call it over HTTP without GPU contention.
+
+### Core Capabilities
+- **3-Tier Confidence Model:** `verified` (auto-applied in a single pass), `candidate` (returned as Tier 2 `suggestions[]`), and `blocked` (auto-demoted on repeated rejections).
+- **Protected Spans Guardrail:** Preserves honorific & place-name proper nouns (`Encik Ayor`, `Kampung Ayor`, `Dr.`, `Tan Sri`, `Jalan`, `Taman`, `Sungai`), currency (`RM 1,500.00`), dates, timestamps, MyKad numbers, URLs, emails, inline code, and VTT speaker tags.
+- **Format Adapters (`plain`, `vtt`, `ocr_blocks`):** Shared by both `/normalize` and `/learn` so WebVTT timestamps/headers and OCR bounding-box metadata are never corrupted.
+- **Context-Aware Disambiguation (`nomic-embed-text`):** Optional Ollama embedding gate for ambiguous terms (`requires_context = 1`, e.g., `cek → saya` vs. `cek bank RM500`) with batched `/api/embed` calls, LRU cache, and a **60-second fail-fast circuit breaker**.
+- **Golden Set Self-Replay Regression Gate:** Automatically replays candidate rules against curated `golden_set` reference sentences before promotion, holding promotion on any conflict unless explicitly overridden (`override_replay: true`).
+- **A2UI Canvas Integration (`ai-service/static/a2ui-canvas.js`):** Includes a **Normalize (RSI)** + **Undo RSI** toolbar with Tier 2 **Suggestion Chips**, silent fire-and-forget auto-learning on **Save VTT**, and the **RSI Kamus** slide-over drawer (Rules & Golden Set management). Fails open gracefully if port `8002` is offline.
+
+### Running with Docker Compose
+```powershell
+docker compose up -d --build rsi-service
+```
+
+### Quick API Reference
+| Endpoint | Purpose |
+| :--- | :--- |
+| `GET /health` | Service health & active rule counts |
+| `POST /api/v1/rsi/normalize` | Normalize `plain`, `vtt`, or `ocr_blocks` text (returns `applied_rules` + `suggestions`) |
+| `POST /api/v1/rsi/learn` | Learn deduplicated diffs from `(original_text, corrected_text)` with Self-Replay gate |
+| `POST /api/v1/rsi/feedback` | Human-in-the-loop `accept` / `reject` feedback (`force_verify`, `override_replay`) |
+| `GET/POST/PATCH/DELETE /api/v1/rsi/rules` | Manage normalization rules (`status`, `profile`, `search` filters) |
+| `GET/POST/DELETE /api/v1/rsi/golden-set` | Manage Golden Set regression reference sentences |
+| `GET /api/v1/rsi/stats` | Rule counts, learning events, Golden Set count, and Ollama availability |
+
+#### Example: VTT Transcript Normalization
+```bash
+curl -s -X POST http://localhost:8002/api/v1/rsi/normalize \
+  -H "Content-Type: application/json" \
+  -d '{"format":"vtt","profiles":["global_malay_dialects"],"text":"WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nEncik Ayor minum ayor dgn cepat."}'
+```
+
+#### Example: OCR Document Scan (`ocr_blocks`)
+```bash
+curl -s -X POST http://localhost:8002/api/v1/rsi/normalize \
+  -H "Content-Type: application/json" \
+  -d '{"format":"ocr_blocks","profiles":["ocr_visual_fixes"],"text":[{"id":"b1","text":"Dokurnen rnesyuarat kerajaaan","bbox":[10,20,300,50]}]}'
+```
+

@@ -8,6 +8,7 @@
   window.__PLAUD_A2UI_CANVAS_LOADED__ = true;
 
   const API_BASE = "http://localhost:8000";
+  const RSI_API_BASE = "http://localhost:8002";
   const CANVAS_URL_RE = /\/api\/v1\/canvas\/([a-zA-Z0-9_-]{6,32})\/surface/;
   const LANG_STORAGE_KEY = "plaud_ui_lang";
 
@@ -36,6 +37,42 @@
       segmentsHeading: "Segments",
       findReplaceBtn: "Find & Replace",
       addSegmentBtn: "Add Segment",
+      rsiNormalizeBtn: "Normalize (RSI)",
+      rsiNormalizingBtn: "Normalizing...",
+      rsiUndoBtn: "Undo RSI",
+      rsiKamusBtn: "RSI Kamus",
+      rsiOfflineNotice: "RSI service offline (port 8002)",
+      rsiNoChanges: "No dialect/OCR changes needed.",
+      rsiAutoFixedSummary: "{count} auto-fixed ({examples})",
+      rsiAccept: "Accept",
+      rsiReject: "Reject",
+      rsiApprove: "Approve",
+      rsiBlock: "Block",
+      rsiDelete: "Delete",
+      rsiKamusTitle: "RSI Dictionary & Growth",
+      rsiVerified: "Verified",
+      rsiCandidates: "Candidates",
+      rsiBlocked: "Blocked",
+      rsiLearningEvents: "Learning Events",
+      rsiAll: "All",
+      rsiSearchPlaceholder: "Search source or target...",
+      rsiAddRuleHeading: "Quick Add Rule",
+      rsiSourcePlaceholder: "Source term (e.g. ayor)",
+      rsiTargetPlaceholder: "Target term (e.g. air)",
+      rsiCategoryPlaceholder: "Category (e.g. dialect)",
+      rsiAddRuleBtn: "Add Rule",
+      rsiNoRules: "No rules match the current filter.",
+      rsiTabRules: "Rules",
+      rsiTabGoldenSet: "Golden Set",
+      rsiGoldenSetCount: "Golden Set",
+      rsiGoldenAddPlaceholder: "Add clean reference sentence...",
+      rsiGoldenNotesPlaceholder: "Notes (optional)",
+      rsiGoldenAddBtn: "Add Golden",
+      rsiGoldenEmpty: "No golden sentences yet.",
+      rsiReplayBtn: "Replay",
+      rsiReplayPassed: "Replay Passed",
+      rsiReplayBlocked: "Replay Blocked ({count})",
+      rsiForceApprove: "Force Approve",
       findPlaceholder: "Find...",
       findAria: "Find text in segments",
       replacePlaceholder: "Replace with...",
@@ -206,6 +243,42 @@
       segmentsHeading: "Segmen",
       findReplaceBtn: "Cari & Ganti",
       addSegmentBtn: "Tambah Segmen",
+      rsiNormalizeBtn: "Normalisasi (RSI)",
+      rsiNormalizingBtn: "Menormalisasi...",
+      rsiUndoBtn: "Batal RSI",
+      rsiKamusBtn: "RSI Kamus",
+      rsiOfflineNotice: "Perkhidmatan RSI luar talian (port 8002)",
+      rsiNoChanges: "Tiada pembetulan dialek/OCR diperlukan.",
+      rsiAutoFixedSummary: "{count} dibaiki automatik ({examples})",
+      rsiAccept: "Terima",
+      rsiReject: "Tolak",
+      rsiApprove: "Luluskan",
+      rsiBlock: "Sekat",
+      rsiDelete: "Padam",
+      rsiKamusTitle: "Kamus & Pertumbuhan RSI",
+      rsiVerified: "Disahkan",
+      rsiCandidates: "Calon",
+      rsiBlocked: "Disekat",
+      rsiLearningEvents: "Peristiwa Belajar",
+      rsiAll: "Semua",
+      rsiSearchPlaceholder: "Cari istilah asal atau sasaran...",
+      rsiAddRuleHeading: "Tambah Peraturan Pantas",
+      rsiSourcePlaceholder: "Istilah asal (cth. ayor)",
+      rsiTargetPlaceholder: "Istilah sasaran (cth. air)",
+      rsiCategoryPlaceholder: "Kategori (cth. dialect)",
+      rsiAddRuleBtn: "Tambah Peraturan",
+      rsiNoRules: "Tiada peraturan sepadan dengan penapis.",
+      rsiTabRules: "Peraturan",
+      rsiTabGoldenSet: "Set Emas",
+      rsiGoldenSetCount: "Set Emas",
+      rsiGoldenAddPlaceholder: "Tambah ayat rujukan bersih...",
+      rsiGoldenNotesPlaceholder: "Nota (pilihan)",
+      rsiGoldenAddBtn: "Tambah Set Emas",
+      rsiGoldenEmpty: "Tiada ayat rujukan lagi.",
+      rsiReplayBtn: "Uji Semula",
+      rsiReplayPassed: "Lulus Uji",
+      rsiReplayBlocked: "Disekat ({count})",
+      rsiForceApprove: "Paksa Lulus",
       findPlaceholder: "Cari...",
       findAria: "Cari teks dalam segmen",
       replacePlaceholder: "Ganti dengan...",
@@ -487,6 +560,24 @@
   let currentJobId = null;
   let currentSurface = null;
   let cuesState = [];
+  // Phase 2 RSI state (fail-open; never blocks core VTT editor)
+  let initialVttText = "";
+  let preRsiCuesSnapshot = null;
+  let rsiSummaryText = "";
+  let rsiSuggestions = [];
+  let rsiOfflineNotice = "";
+  let isRsiNormalizing = false;
+  let isRsiKamusOpen = false;
+  let rsiKamusFilterStatus = "all";
+  let rsiKamusFilterProfile = "all";
+  let rsiKamusSearch = "";
+  let rsiKamusStats = null;
+  let rsiKamusRules = [];
+  let rsiKamusGoldenSet = [];
+  let rsiKamusTab = "rules";
+  let rsiReplayConflictByRule = {};
+  let rsiKamusLoading = false;
+  let rsiKamusError = "";
   let isOpen = false;
   let isBusy = false;
   let busyAction = null;
@@ -2500,6 +2591,16 @@
 
     const headerActions = document.createElement("div");
     headerActions.className = "a2ui-header-actions";
+
+    const kamusBtn = document.createElement("button");
+    kamusBtn.type = "button";
+    kamusBtn.className = "a2ui-btn a2ui-btn-secondary";
+    kamusBtn.style.padding = "5px 10px";
+    kamusBtn.style.fontSize = "12px";
+    kamusBtn.textContent = t("rsiKamusBtn");
+    kamusBtn.onclick = () => openRsiKamusDrawer();
+    headerActions.appendChild(kamusBtn);
+
     headerActions.appendChild(createLangToggle());
 
     pdfCloseBtnEl = document.createElement("button");
@@ -2675,6 +2776,11 @@
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       currentSurface = await resp.json();
       cuesState = JSON.parse(JSON.stringify(currentSurface.dataModel?.cues || []));
+      initialVttText = cuesToVtt(cuesState);
+      preRsiCuesSnapshot = null;
+      rsiSummaryText = "";
+      rsiSuggestions = [];
+      rsiOfflineNotice = "";
       setUnsavedChanges(false);
       statusMsg = "";
       renderPanel();
@@ -2773,6 +2879,12 @@
         cuesState = JSON.parse(JSON.stringify(currentSurface.dataModel?.cues || cuesState));
       }
       if (actionName === "save_vtt_nextcloud") {
+        const savedVttText = cuesToVtt(cuesState);
+        if (initialVttText && savedVttText !== initialVttText) {
+          const docId = currentJobId || currentSurface?.dataModel?.vtt_filename || null;
+          rsiAutoLearnOnSave(initialVttText, savedVttText, docId);
+        }
+        initialVttText = savedVttText;
         setUnsavedChanges(false);
         statusI18n = { key: "savedToNextcloud", vars: {} };
         statusMsg = t("savedToNextcloud");
@@ -3405,6 +3517,16 @@
 
     const headerActions = document.createElement("div");
     headerActions.className = "a2ui-header-actions";
+
+    const kamusBtn = document.createElement("button");
+    kamusBtn.type = "button";
+    kamusBtn.className = "a2ui-btn a2ui-btn-secondary";
+    kamusBtn.style.padding = "5px 10px";
+    kamusBtn.style.fontSize = "12px";
+    kamusBtn.textContent = t("rsiKamusBtn");
+    kamusBtn.onclick = () => openRsiKamusDrawer();
+    headerActions.appendChild(kamusBtn);
+
     headerActions.appendChild(createLangToggle());
 
     const closeBtn = document.createElement("button");
@@ -3539,9 +3661,71 @@
         renderPanel();
       };
 
+      const rsiNormBtn = document.createElement("button");
+      rsiNormBtn.type = "button";
+      rsiNormBtn.className = "a2ui-btn a2ui-btn-secondary";
+      rsiNormBtn.style.padding = "5px 10px";
+      rsiNormBtn.disabled = isRsiNormalizing || isBusy;
+      rsiNormBtn.textContent = isRsiNormalizing ? t("rsiNormalizingBtn") : t("rsiNormalizeBtn");
+      rsiNormBtn.onclick = () => runRsiNormalizeOnVtt();
+
+      cueHeadActions.append(rsiNormBtn);
+
+      if (preRsiCuesSnapshot) {
+        const rsiUndoBtn = document.createElement("button");
+        rsiUndoBtn.type = "button";
+        rsiUndoBtn.className = "a2ui-btn a2ui-btn-secondary";
+        rsiUndoBtn.style.padding = "5px 10px";
+        rsiUndoBtn.textContent = t("rsiUndoBtn");
+        rsiUndoBtn.onclick = () => undoRsiNormalizeOnVtt();
+        cueHeadActions.append(rsiUndoBtn);
+      }
+
       cueHeadActions.append(findToggleBtn, addBtn);
       cueHead.append(cueTitle, cueHeadActions);
       cueCard.appendChild(cueHead);
+
+      // Compact inline RSI summary strip, offline notice & Tier 2 suggestion chips
+      if (rsiOfflineNotice || rsiSummaryText || (rsiSuggestions && rsiSuggestions.length > 0)) {
+        const rsiStrip = document.createElement("div");
+        rsiStrip.className = "rsi-inline-strip";
+        if (rsiOfflineNotice) {
+          const offEl = document.createElement("div");
+          offEl.className = "rsi-offline-notice";
+          offEl.textContent = rsiOfflineNotice;
+          rsiStrip.appendChild(offEl);
+        }
+        if (rsiSummaryText) {
+          const sumEl = document.createElement("div");
+          sumEl.className = "rsi-summary-text";
+          sumEl.textContent = rsiSummaryText;
+          rsiStrip.appendChild(sumEl);
+        }
+        if (rsiSuggestions && rsiSuggestions.length > 0) {
+          const chipsWrap = document.createElement("div");
+          chipsWrap.className = "rsi-chips-wrap";
+          rsiSuggestions.forEach((sug) => {
+            const chip = document.createElement("div");
+            chip.className = "rsi-suggestion-chip";
+            const lbl = document.createElement("span");
+            lbl.textContent = `${sug.source_text} → ${sug.target_text}`;
+            const accBtn = document.createElement("button");
+            accBtn.type = "button";
+            accBtn.className = "rsi-chip-btn rsi-chip-accept";
+            accBtn.textContent = t("rsiAccept");
+            accBtn.onclick = () => handleRsiSuggestionDecision(sug, "accept");
+            const rejBtn = document.createElement("button");
+            rejBtn.type = "button";
+            rejBtn.className = "rsi-chip-btn rsi-chip-reject";
+            rejBtn.textContent = t("rsiReject");
+            rejBtn.onclick = () => handleRsiSuggestionDecision(sug, "reject");
+            chip.append(lbl, accBtn, rejBtn);
+            chipsWrap.appendChild(chip);
+          });
+          rsiStrip.appendChild(chipsWrap);
+        }
+        cueCard.appendChild(rsiStrip);
+      }
 
       // Collapsible Find & Replace bar
       const findBar = document.createElement("div");
@@ -7680,5 +7864,836 @@
     fetchQueueStatus();
     scheduleQueuePoll();
   }, 1000);
+  // ---------------------------------------------------------------------------
+  // Phase 2: Loose RSI Integration (Normalize, Auto-Learn, RSI Kamus Drawer)
+  // ---------------------------------------------------------------------------
+
+  function ensureRsiStyles() {
+    if (document.getElementById("plaud-rsi-styles")) return;
+    const style = document.createElement("style");
+    style.id = "plaud-rsi-styles";
+    style.textContent = `
+      .rsi-inline-strip {
+        margin: 8px 0 10px 0;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 12px;
+        color: #e5e5e5;
+      }
+      .rsi-offline-notice { color: #fbbf24; }
+      .rsi-summary-text { color: #86efac; }
+      .rsi-chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+      .rsi-suggestion-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: #262626;
+        border: 1px solid #404040;
+        font-size: 12px;
+        color: #f5f5f5;
+      }
+      .rsi-chip-btn {
+        border: none;
+        border-radius: 4px;
+        padding: 2px 6px;
+        font-size: 11px;
+        cursor: pointer;
+        font-weight: 500;
+      }
+      .rsi-chip-accept { background: #166534; color: #dcfce7; }
+      .rsi-chip-accept:hover { background: #15803d; }
+      .rsi-chip-reject { background: #7f1d1d; color: #fee2e2; }
+      .rsi-chip-reject:hover { background: #991b1b; }
+      #plaud-rsi-kamus-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.55);
+        z-index: 100050;
+        display: flex;
+        justify-content: flex-end;
+      }
+      #plaud-rsi-kamus-drawer {
+        width: min(560px, 96vw);
+        height: 100vh;
+        background: #171717;
+        color: #e5e5e5;
+        border-left: 1px solid #2f2f2f;
+        display: flex;
+        flex-direction: column;
+        box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+        font-family: inherit;
+      }
+      .rsi-kamus-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 16px;
+        border-bottom: 1px solid #2f2f2f;
+      }
+      .rsi-kamus-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: #f5f5f5; }
+      .rsi-kamus-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .rsi-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+      }
+      .rsi-kpi-card {
+        background: #212121;
+        border: 1px solid #2f2f2f;
+        border-radius: 8px;
+        padding: 8px 10px;
+        text-align: center;
+      }
+      .rsi-kpi-val { font-size: 17px; font-weight: 700; color: #f5f5f5; }
+      .rsi-kpi-lbl { font-size: 11px; color: #a3a3a3; margin-top: 2px; }
+      .rsi-filter-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .rsi-pill {
+        background: #212121;
+        color: #d4d4d4;
+        border: 1px solid #3a3a3a;
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .rsi-pill.active { background: #e5e5e5; color: #171717; border-color: #e5e5e5; font-weight: 600; }
+      .rsi-select, .rsi-input {
+        background: #212121;
+        color: #f5f5f5;
+        border: 1px solid #3a3a3a;
+        border-radius: 6px;
+        padding: 5px 8px;
+        font-size: 12px;
+      }
+      .rsi-rules-list { display: flex; flex-direction: column; gap: 6px; }
+      .rsi-rule-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 10px;
+        background: #212121;
+        border: 1px solid #2f2f2f;
+        border-radius: 8px;
+        font-size: 12px;
+      }
+      .rsi-rule-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+      .rsi-rule-pair { font-weight: 600; color: #f5f5f5; word-break: break-word; }
+      .rsi-rule-meta { font-size: 11px; color: #a3a3a3; }
+      .rsi-rule-actions { display: flex; gap: 4px; flex-shrink: 0; }
+      .rsi-status-badge {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 4px;
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        margin-right: 6px;
+      }
+      .rsi-badge-verified { background: #14532d; color: #86efac; }
+      .rsi-badge-candidate { background: #713f12; color: #fde047; }
+      .rsi-badge-blocked { background: #7f1d1d; color: #fca5a5; }
+      .rsi-add-form {
+        background: #212121;
+        border: 1px solid #2f2f2f;
+        border-radius: 8px;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .rsi-add-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function applyNormalizedVttToCues(normalizedVtt) {
+    const lines = String(normalizedVtt || "").split(/\r?\n/);
+    const cueLines = [];
+    let inCue = false;
+    for (const line of lines) {
+      const s = line.trim();
+      if (!s) {
+        inCue = false;
+        continue;
+      }
+      if (/^\d{2}:\d{2}:\d{2}\.\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}\.\d{3}/.test(s)) {
+        inCue = true;
+        continue;
+      }
+      if (inCue) {
+        cueLines.push(s);
+        inCue = false;
+      }
+    }
+    const sortedIndices = cuesState
+      .map((c, idx) => ({ c, idx }))
+      .filter(({ c }) => String(c?.text || "").trim().length > 0)
+      .sort((a, b) => (Number(a.c?.start) || 0) - (Number(b.c?.start) || 0));
+
+    if (cueLines.length !== sortedIndices.length) return false;
+
+    for (let i = 0; i < sortedIndices.length; i++) {
+      const targetCue = cuesState[sortedIndices[i].idx];
+      const speaker = String(targetCue.speaker || "").trim();
+      let nextText = cueLines[i];
+      if (speaker && nextText.startsWith(`${speaker}:`)) {
+        nextText = nextText.slice(speaker.length + 1).trim();
+      }
+      targetCue.text = nextText;
+    }
+    return true;
+  }
+
+  async function runRsiNormalizeOnVtt() {
+    if (isRsiNormalizing) return;
+    ensureRsiStyles();
+    isRsiNormalizing = true;
+    rsiOfflineNotice = "";
+    renderPanel();
+
+    try {
+      const currentVtt = cuesToVtt(cuesState);
+      const resp = await fetch(`${RSI_API_BASE}/api/v1/rsi/normalize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          format: "vtt",
+          profiles: ["global_malay_dialects"],
+          text: currentVtt,
+        }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+
+      const applied = Array.isArray(data.applied_rules) ? data.applied_rules : [];
+      rsiSuggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
+
+      if (applied.length > 0 && typeof data.normalized === "string") {
+        preRsiCuesSnapshot = JSON.parse(JSON.stringify(cuesState));
+        applyNormalizedVttToCues(data.normalized);
+        setUnsavedChanges(true);
+        const totalFixes = applied.reduce((acc, r) => acc + (Number(r.count) || 1), 0);
+        const examples = applied
+          .slice(0, 4)
+          .map((r) => `${r.source_text} → ${r.target_text}`)
+          .join(", ");
+        rsiSummaryText = t("rsiAutoFixedSummary", { count: totalFixes, examples });
+      } else {
+        rsiSummaryText = t("rsiNoChanges");
+      }
+    } catch (_err) {
+      rsiOfflineNotice = t("rsiOfflineNotice");
+    } finally {
+      isRsiNormalizing = false;
+      renderPanel();
+    }
+  }
+
+  function undoRsiNormalizeOnVtt() {
+    if (!preRsiCuesSnapshot) return;
+    cuesState = JSON.parse(JSON.stringify(preRsiCuesSnapshot));
+    preRsiCuesSnapshot = null;
+    rsiSummaryText = "";
+    setUnsavedChanges(true);
+    renderPanel();
+  }
+
+  async function handleRsiSuggestionDecision(sug, decision) {
+    if (decision === "accept") {
+      if (!preRsiCuesSnapshot) {
+        preRsiCuesSnapshot = JSON.parse(JSON.stringify(cuesState));
+      }
+      const escaped = String(sug.source_text || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`(?<!\\w)${escaped}(?!\\w)`, "gi");
+      cuesState = cuesState.map((c) => ({
+        ...c,
+        text: String(c.text || "").replace(re, sug.target_text),
+      }));
+      setUnsavedChanges(true);
+    }
+    rsiSuggestions = rsiSuggestions.filter((s) => s.rule_id !== sug.rule_id);
+    renderPanel();
+
+    // Fire-and-forget feedback to RSI service (fail-open)
+    fetch(`${RSI_API_BASE}/api/v1/rsi/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        rule_id: sug.rule_id,
+        decision,
+        force_verify: false,
+        source_app: "a2ui_canvas",
+      }),
+    }).catch(() => {});
+  }
+
+  function rsiAutoLearnOnSave(originalVtt, correctedVtt, docId) {
+    // Non-blocking, fire-and-forget; fails silently if rsi-service is offline
+    fetch(`${RSI_API_BASE}/api/v1/rsi/learn`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        format: "vtt",
+        original_text: originalVtt,
+        corrected_text: correctedVtt,
+        profile: "global_malay_dialects",
+        source_app: "a2ui_canvas",
+        document_id: docId ? String(docId) : null,
+      }),
+    }).catch(() => {});
+  }
+
+  async function fetchRsiKamusData() {
+    rsiKamusLoading = true;
+    rsiKamusError = "";
+    renderRsiKamusDrawer();
+    try {
+      const params = new URLSearchParams();
+      if (rsiKamusFilterStatus !== "all") params.set("status", rsiKamusFilterStatus);
+      if (rsiKamusFilterProfile !== "all") params.set("profile", rsiKamusFilterProfile);
+      if (rsiKamusSearch.trim()) params.set("search", rsiKamusSearch.trim());
+
+      const [statsResp, rulesResp, goldenResp] = await Promise.all([
+        fetch(`${RSI_API_BASE}/api/v1/rsi/stats`),
+        fetch(`${RSI_API_BASE}/api/v1/rsi/rules?${params.toString()}`),
+        fetch(`${RSI_API_BASE}/api/v1/rsi/golden-set`),
+      ]);
+      if (!statsResp.ok || !rulesResp.ok) throw new Error("HTTP error");
+      rsiKamusStats = await statsResp.json();
+      rsiKamusRules = await rulesResp.json();
+      rsiKamusGoldenSet = goldenResp.ok ? await goldenResp.json() : [];
+    } catch (_err) {
+      rsiKamusError = t("rsiOfflineNotice");
+    } finally {
+      rsiKamusLoading = false;
+      renderRsiKamusDrawer();
+    }
+  }
+
+  function openRsiKamusDrawer() {
+    ensureRsiStyles();
+    isRsiKamusOpen = true;
+    renderRsiKamusDrawer();
+    fetchRsiKamusData();
+  }
+
+  function closeRsiKamusDrawer() {
+    isRsiKamusOpen = false;
+    const existing = document.getElementById("plaud-rsi-kamus-backdrop");
+    if (existing) existing.remove();
+  }
+
+  function renderRsiKamusDrawer() {
+    let backdrop = document.getElementById("plaud-rsi-kamus-backdrop");
+    if (!isRsiKamusOpen) {
+      if (backdrop) backdrop.remove();
+      return;
+    }
+    if (!backdrop) {
+      backdrop = document.createElement("div");
+      backdrop.id = "plaud-rsi-kamus-backdrop";
+      backdrop.onclick = (ev) => {
+        if (ev.target === backdrop) closeRsiKamusDrawer();
+      };
+      document.body.appendChild(backdrop);
+    }
+    backdrop.textContent = "";
+
+    const drawer = document.createElement("div");
+    drawer.id = "plaud-rsi-kamus-drawer";
+
+    const head = document.createElement("div");
+    head.className = "rsi-kamus-head";
+    const title = document.createElement("h3");
+    title.textContent = t("rsiKamusTitle");
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "a2ui-btn a2ui-btn-secondary";
+    closeBtn.style.padding = "4px 10px";
+    closeBtn.textContent = t("close");
+    closeBtn.onclick = closeRsiKamusDrawer;
+    head.append(title, closeBtn);
+
+    const body = document.createElement("div");
+    body.className = "rsi-kamus-body";
+
+    if (rsiKamusError) {
+      const errEl = document.createElement("div");
+      errEl.className = "rsi-offline-notice";
+      errEl.textContent = rsiKamusError;
+      body.appendChild(errEl);
+    }
+
+    // 1. Growth Stats Header
+    const kpiGrid = document.createElement("div");
+    kpiGrid.className = "rsi-kpi-grid";
+    kpiGrid.style.gridTemplateColumns = "repeat(5, 1fr)";
+    const kpis = [
+      { lbl: t("rsiVerified"), val: rsiKamusStats?.verified ?? "-" },
+      { lbl: t("rsiCandidates"), val: rsiKamusStats?.candidates ?? "-" },
+      { lbl: t("rsiBlocked"), val: rsiKamusStats?.blocked ?? "-" },
+      { lbl: t("rsiLearningEvents"), val: rsiKamusStats?.learning_events ?? "-" },
+      { lbl: t("rsiGoldenSetCount"), val: rsiKamusStats?.golden_set_count ?? "-" },
+    ];
+    kpis.forEach((k) => {
+      const card = document.createElement("div");
+      card.className = "rsi-kpi-card";
+      const v = document.createElement("div");
+      v.className = "rsi-kpi-val";
+      v.textContent = String(k.val);
+      const l = document.createElement("div");
+      l.className = "rsi-kpi-lbl";
+      l.textContent = k.lbl;
+      card.append(v, l);
+      kpiGrid.appendChild(card);
+    });
+    body.appendChild(kpiGrid);
+
+    // Tab Toggle: Rules | Golden Set
+    const tabBar = document.createElement("div");
+    tabBar.className = "rsi-filter-bar";
+    [
+      { id: "rules", lbl: t("rsiTabRules") },
+      { id: "golden", lbl: `${t("rsiTabGoldenSet")} (${rsiKamusGoldenSet.length})` },
+    ].forEach((tab) => {
+      const tb = document.createElement("button");
+      tb.type = "button";
+      tb.className = `rsi-pill${rsiKamusTab === tab.id ? " active" : ""}`;
+      tb.textContent = tab.lbl;
+      tb.onclick = () => {
+        rsiKamusTab = tab.id;
+        renderRsiKamusDrawer();
+      };
+      tabBar.appendChild(tb);
+    });
+    body.appendChild(tabBar);
+
+    if (rsiKamusTab === "golden") {
+      const gForm = document.createElement("form");
+      gForm.className = "rsi-add-form";
+      const gText = document.createElement("input");
+      gText.className = "rsi-input";
+      gText.placeholder = t("rsiGoldenAddPlaceholder");
+      gText.required = true;
+      const gRow = document.createElement("div");
+      gRow.className = "rsi-filter-bar";
+      const gProf = document.createElement("select");
+      gProf.className = "rsi-select";
+      ["global_malay_dialects", "ocr_visual_fixes", "org_jargon"].forEach((p) => {
+        const opt = document.createElement("option");
+        opt.value = p;
+        opt.textContent = p;
+        gProf.appendChild(opt);
+      });
+      const gNotes = document.createElement("input");
+      gNotes.className = "rsi-input";
+      gNotes.style.flex = "1";
+      gNotes.placeholder = t("rsiGoldenNotesPlaceholder");
+      const gSubmit = document.createElement("button");
+      gSubmit.type = "submit";
+      gSubmit.className = "a2ui-btn a2ui-btn-primary";
+      gSubmit.style.padding = "5px 10px";
+      gSubmit.style.fontSize = "12px";
+      gSubmit.textContent = t("rsiGoldenAddBtn");
+      gRow.append(gProf, gNotes, gSubmit);
+      gForm.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const text = gText.value.trim();
+        if (!text) return;
+        await fetch(`${RSI_API_BASE}/api/v1/rsi/golden-set`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, profile: gProf.value, notes: gNotes.value.trim(), source_app: "rsi_kamus" }),
+        }).catch(() => {});
+        gText.value = "";
+        gNotes.value = "";
+        fetchRsiKamusData();
+      };
+      gForm.append(gText, gRow);
+      body.appendChild(gForm);
+
+      const gList = document.createElement("div");
+      gList.className = "rsi-rules-list";
+      if (!rsiKamusGoldenSet.length) {
+        const em = document.createElement("div");
+        em.style.color = "#a3a3a3";
+        em.style.fontSize = "12px";
+        em.textContent = t("rsiGoldenEmpty");
+        gList.appendChild(em);
+      } else {
+        rsiKamusGoldenSet.forEach((g) => {
+          const row = document.createElement("div");
+          row.className = "rsi-rule-row";
+          const main = document.createElement("div");
+          main.className = "rsi-rule-main";
+          const txt = document.createElement("div");
+          txt.className = "rsi-rule-pair";
+          txt.textContent = g.text;
+          const meta = document.createElement("div");
+          meta.className = "rsi-rule-meta";
+          meta.textContent = `${g.profile}${g.notes ? ` · ${g.notes}` : ""}`;
+          main.append(txt, meta);
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "rsi-chip-btn rsi-chip-reject";
+          delBtn.textContent = t("rsiDelete");
+          delBtn.onclick = async () => {
+            await fetch(`${RSI_API_BASE}/api/v1/rsi/golden-set/${g.id}`, { method: "DELETE" }).catch(() => {});
+            fetchRsiKamusData();
+          };
+          row.append(main, delBtn);
+          gList.appendChild(row);
+        });
+      }
+      body.appendChild(gList);
+      drawer.append(head, body);
+      backdrop.appendChild(drawer);
+      return;
+    }
+
+    // 2. Quick Add Rule Form
+    const addForm = document.createElement("form");
+    addForm.className = "rsi-add-form";
+    const addHeading = document.createElement("div");
+    addHeading.style.fontWeight = "600";
+    addHeading.style.fontSize = "12px";
+    addHeading.textContent = t("rsiAddRuleHeading");
+
+    const row1 = document.createElement("div");
+    row1.className = "rsi-add-row";
+    const srcInp = document.createElement("input");
+    srcInp.className = "rsi-input";
+    srcInp.placeholder = t("rsiSourcePlaceholder");
+    srcInp.required = true;
+    const tgtInp = document.createElement("input");
+    tgtInp.className = "rsi-input";
+    tgtInp.placeholder = t("rsiTargetPlaceholder");
+    tgtInp.required = true;
+    row1.append(srcInp, tgtInp);
+
+    const row2 = document.createElement("div");
+    row2.className = "rsi-filter-bar";
+    const profSel = document.createElement("select");
+    profSel.className = "rsi-select";
+    ["global_malay_dialects", "ocr_visual_fixes", "org_jargon"].forEach((p) => {
+      const opt = document.createElement("option");
+      opt.value = p;
+      opt.textContent = p;
+      profSel.appendChild(opt);
+    });
+    const catInp = document.createElement("input");
+    catInp.className = "rsi-input";
+    catInp.style.flex = "1";
+    catInp.placeholder = t("rsiCategoryPlaceholder");
+    catInp.value = "dialect";
+    const stSel = document.createElement("select");
+    stSel.className = "rsi-select";
+    ["verified", "candidate"].forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s;
+      opt.textContent = s;
+      stSel.appendChild(opt);
+    });
+    const addSubmit = document.createElement("button");
+    addSubmit.type = "submit";
+    addSubmit.className = "a2ui-btn a2ui-btn-primary";
+    addSubmit.style.padding = "5px 10px";
+    addSubmit.style.fontSize = "12px";
+    addSubmit.textContent = t("rsiAddRuleBtn");
+    row2.append(profSel, catInp, stSel, addSubmit);
+
+    addForm.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const source_text = srcInp.value.trim();
+      const target_text = tgtInp.value.trim();
+      if (!source_text || !target_text) return;
+      try {
+        const resp = await fetch(`${RSI_API_BASE}/api/v1/rsi/rules`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            source_text,
+            target_text,
+            profile: profSel.value,
+            category: catInp.value.trim() || "dialect",
+            status: stSel.value,
+          }),
+        });
+        if (resp.ok) {
+          srcInp.value = "";
+          tgtInp.value = "";
+          fetchRsiKamusData();
+        }
+      } catch (_err) {
+        rsiKamusError = t("rsiOfflineNotice");
+        renderRsiKamusDrawer();
+      }
+    };
+    addForm.append(addHeading, row1, row2);
+    body.appendChild(addForm);
+
+    // 3. Filters Bar
+    const filterBar = document.createElement("div");
+    filterBar.className = "rsi-filter-bar";
+    [
+      { id: "all", lbl: t("rsiAll") },
+      { id: "verified", lbl: t("rsiVerified") },
+      { id: "candidate", lbl: t("rsiCandidates") },
+      { id: "blocked", lbl: t("rsiBlocked") },
+    ].forEach((pill) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `rsi-pill${rsiKamusFilterStatus === pill.id ? " active" : ""}`;
+      btn.textContent = pill.lbl;
+      btn.onclick = () => {
+        rsiKamusFilterStatus = pill.id;
+        fetchRsiKamusData();
+      };
+      filterBar.appendChild(btn);
+    });
+
+    const filterProf = document.createElement("select");
+    filterProf.className = "rsi-select";
+    [
+      { id: "all", lbl: t("rsiAll") },
+      { id: "global_malay_dialects", lbl: "global_malay_dialects" },
+      { id: "ocr_visual_fixes", lbl: "ocr_visual_fixes" },
+      { id: "org_jargon", lbl: "org_jargon" },
+    ].forEach((p) => {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.lbl;
+      if (rsiKamusFilterProfile === p.id) opt.selected = true;
+      filterProf.appendChild(opt);
+    });
+    filterProf.onchange = () => {
+      rsiKamusFilterProfile = filterProf.value;
+      fetchRsiKamusData();
+    };
+
+    const searchInp = document.createElement("input");
+    searchInp.className = "rsi-input";
+    searchInp.style.flex = "1";
+    searchInp.placeholder = t("rsiSearchPlaceholder");
+    searchInp.value = rsiKamusSearch;
+    searchInp.onkeydown = (ev) => {
+      if (ev.key === "Enter") {
+        rsiKamusSearch = searchInp.value;
+        fetchRsiKamusData();
+      }
+    };
+    filterBar.append(filterProf, searchInp);
+    body.appendChild(filterBar);
+
+    // 4. Rules List
+    const listEl = document.createElement("div");
+    listEl.className = "rsi-rules-list";
+    if (rsiKamusLoading) {
+      const ld = document.createElement("div");
+      ld.style.color = "#a3a3a3";
+      ld.style.fontSize = "12px";
+      ld.textContent = t("glossaryLoading");
+      listEl.appendChild(ld);
+    } else if (!rsiKamusRules || rsiKamusRules.length === 0) {
+      const empty = document.createElement("div");
+      empty.style.color = "#a3a3a3";
+      empty.style.fontSize = "12px";
+      empty.textContent = t("rsiNoRules");
+      listEl.appendChild(empty);
+    } else {
+      rsiKamusRules.forEach((rule) => {
+        const row = document.createElement("div");
+        row.className = "rsi-rule-row";
+
+        const main = document.createElement("div");
+        main.className = "rsi-rule-main";
+
+        const pair = document.createElement("div");
+        pair.className = "rsi-rule-pair";
+        const badge = document.createElement("span");
+        badge.className = `rsi-status-badge rsi-badge-${rule.status}`;
+        badge.textContent = rule.status;
+        const txt = document.createElement("span");
+        txt.textContent = `${rule.source_text} → ${rule.target_text}`;
+        pair.append(badge, txt);
+
+        if (rule.last_replay_status === "passed") {
+          const rb = document.createElement("span");
+          rb.className = "rsi-status-badge rsi-badge-verified";
+          rb.style.marginLeft = "6px";
+          rb.textContent = t("rsiReplayPassed");
+          pair.appendChild(rb);
+        } else if (rule.last_replay_status === "failed") {
+          const conflicts = Array.isArray(rule.last_replay_conflicts) ? rule.last_replay_conflicts : [];
+          const rb = document.createElement("span");
+          rb.className = "rsi-status-badge rsi-badge-blocked";
+          rb.style.marginLeft = "6px";
+          rb.textContent = t("rsiReplayBlocked", { count: conflicts.length });
+          pair.appendChild(rb);
+        }
+
+        const meta = document.createElement("div");
+        meta.className = "rsi-rule-meta";
+        meta.textContent = `${rule.profile} · ${rule.category} · conf ${(Number(rule.confidence) || 0).toFixed(2)} · ev ${rule.evidence_count}`;
+        main.append(pair, meta);
+
+        const activeConflicts = rsiReplayConflictByRule[rule.id] || (rule.last_replay_status === "failed" ? rule.last_replay_conflicts : null);
+        if (Array.isArray(activeConflicts) && activeConflicts.length > 0) {
+          const cBox = document.createElement("div");
+          cBox.style.marginTop = "4px";
+          cBox.style.fontSize = "11px";
+          cBox.style.color = "#fca5a5";
+          cBox.textContent = `Conflict: "${activeConflicts[0].original_text}" → "${activeConflicts[0].mutated_text}"`;
+          main.appendChild(cBox);
+        }
+
+        const acts = document.createElement("div");
+        acts.className = "rsi-rule-actions";
+
+        const replayBtn = document.createElement("button");
+        replayBtn.type = "button";
+        replayBtn.className = "rsi-chip-btn";
+        replayBtn.style.background = "#262626";
+        replayBtn.style.color = "#d4d4d4";
+        replayBtn.textContent = t("rsiReplayBtn");
+        replayBtn.onclick = async () => {
+          const r = await fetch(`${RSI_API_BASE}/api/v1/rsi/rules/${rule.id}/replay`, { method: "POST" }).catch(() => null);
+          if (r && r.ok) {
+            const rdata = await r.json();
+            rsiReplayConflictByRule[rule.id] = rdata.passed ? [] : rdata.conflicts || [];
+          }
+          fetchRsiKamusData();
+        };
+        acts.appendChild(replayBtn);
+
+        if (rule.status === "candidate") {
+          const appBtn = document.createElement("button");
+          appBtn.type = "button";
+          appBtn.className = "rsi-chip-btn rsi-chip-accept";
+          appBtn.textContent = t("rsiApprove");
+          appBtn.onclick = async () => {
+            const r = await fetch(`${RSI_API_BASE}/api/v1/rsi/feedback`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                rule_id: rule.id,
+                decision: "accept",
+                force_verify: true,
+                source_app: "rsi_kamus",
+              }),
+            }).catch(() => null);
+            if (r && r.ok) {
+              const rdata = await r.json();
+              if (rdata.replay_blocked) {
+                rsiReplayConflictByRule[rule.id] = rdata.conflicts || [];
+              } else {
+                delete rsiReplayConflictByRule[rule.id];
+              }
+            }
+            fetchRsiKamusData();
+          };
+          acts.appendChild(appBtn);
+
+          if (Array.isArray(activeConflicts) && activeConflicts.length > 0) {
+            const forceBtn = document.createElement("button");
+            forceBtn.type = "button";
+            forceBtn.className = "rsi-chip-btn";
+            forceBtn.style.background = "#92400e";
+            forceBtn.style.color = "#fef3c7";
+            forceBtn.textContent = t("rsiForceApprove");
+            forceBtn.onclick = async () => {
+              await fetch(`${RSI_API_BASE}/api/v1/rsi/feedback`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  rule_id: rule.id,
+                  decision: "accept",
+                  force_verify: true,
+                  override_replay: true,
+                  source_app: "rsi_kamus",
+                }),
+              }).catch(() => {});
+              delete rsiReplayConflictByRule[rule.id];
+              fetchRsiKamusData();
+            };
+            acts.appendChild(forceBtn);
+          }
+
+          const blkBtn = document.createElement("button");
+          blkBtn.type = "button";
+          blkBtn.className = "rsi-chip-btn rsi-chip-reject";
+          blkBtn.textContent = t("rsiBlock");
+          blkBtn.onclick = async () => {
+            await fetch(`${RSI_API_BASE}/api/v1/rsi/feedback`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                rule_id: rule.id,
+                decision: "reject",
+                source_app: "rsi_kamus",
+              }),
+            }).catch(() => {});
+            fetchRsiKamusData();
+          };
+          acts.appendChild(blkBtn);
+        } else {
+          const toggleBtn = document.createElement("button");
+          toggleBtn.type = "button";
+          toggleBtn.className = "rsi-chip-btn";
+          toggleBtn.style.background = "#333";
+          toggleBtn.style.color = "#e5e5e5";
+          const nextStatus = rule.status === "verified" ? "blocked" : "verified";
+          toggleBtn.textContent = nextStatus === "blocked" ? t("rsiBlock") : t("rsiApprove");
+          toggleBtn.onclick = async () => {
+            await fetch(`${RSI_API_BASE}/api/v1/rsi/rules/${rule.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status: nextStatus }),
+            }).catch(() => {});
+            fetchRsiKamusData();
+          };
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "rsi-chip-btn rsi-chip-reject";
+          delBtn.textContent = t("rsiDelete");
+          delBtn.onclick = async () => {
+            await fetch(`${RSI_API_BASE}/api/v1/rsi/rules/${rule.id}`, {
+              method: "DELETE",
+            }).catch(() => {});
+            fetchRsiKamusData();
+          };
+          acts.append(toggleBtn, delBtn);
+        }
+
+        row.append(main, acts);
+        listEl.appendChild(row);
+      });
+    }
+    body.appendChild(listEl);
+
+    drawer.append(head, body);
+    backdrop.appendChild(drawer);
+  }
+
   window.openPlaudA2UICanvas = openCanvas;
 })();

@@ -1,0 +1,310 @@
+[
+  {
+    "source_text": "ayor",
+    "target_text": "air",
+    "profile": "global_malay_dialects",
+    "category": "dialect_perak",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "gerobok",
+    "target_text": "almari",
+    "profile": "global_malay_dialects",
+    "category": "dialect_southern",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "cek",
+    "target_text": "saya",
+    "profile": "global_malay_dialects",
+    "category": "dialect_northern",
+    "status": "verified",
+    "confidence": 0.92,
+    "evidence_count": 3,
+    "requires_context": true,
+    "context_threshold": 0.62,
+    "contexts": [
+      {
+        "polarity": "positive",
+        "example_text": "Cek nak pi makan dekat kedai dulu."
+      },
+      {
+        "polarity": "positive",
+        "example_text": "Satgi cek hantar fail tu kat hang."
+      },
+      {
+        "polarity": "negative",
+        "example_text": "Sila serahkan cek bank bernilai RM5000 kepada bendahari."
+      },
+      {
+        "polarity": "negative",
+        "example_text": "Tolong cek semula laporan kewangan bulan lepas."
+      }
+    ]
+  },
+  {
+    "source_text": "takde",
+    "target_text": "tiada",
+    "profile": "global_malay_dialects",
+    "category": "colloquial",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "xde",
+    "target_text": "tiada",
+    "profile": "global_malay_dialects",
+    "category": "colloquial",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "takleh",
+    "target_text": "tidak boleh",
+    "profile": "global_malay_dialects",
+    "category": "colloquial",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "xleh",
+    "target_text": "tidak boleh",
+    "profile": "global_malay_dialects",
+    "category": "colloquial",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "dgn",
+    "target_text": "dengan",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "utk",
+    "target_text": "untuk",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "yg",
+    "target_text": "yang",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "sbb",
+    "target_text": "sebab",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "dlm",
+    "target_text": "dalam",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "kpd",
+    "target_text": "kepada",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "drpd",
+    "target_text": "daripada",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "camne",
+    "target_text": "bagaimana",
+    "profile": "global_malay_dialects",
+    "category": "colloquial",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "mcmana",
+    "target_text": "bagaimana",
+    "profile": "global_malay_dialects",
+    "category": "colloquial",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "skrg",
+    "target_text": "sekarang",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "blm",
+    "target_text": "belum",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "sdg",
+    "target_text": "sedang",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "tlg",
+    "target_text": "tolong",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "hrp",
+    "target_text": "harap",
+    "profile": "global_malay_dialects",
+    "category": "shorthand",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "kat",
+    "target_text": "di",
+    "profile": "global_malay_dialects",
+    "category": "colloquial",
+    "status": "verified",
+    "confidence": 0.92,
+    "evidence_count": 4
+  },
+  {
+    "source_text": "kerajaaan",
+    "target_text": "kerajaan",
+    "profile": "ocr_visual_fixes",
+    "category": "ocr",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "rnenteri",
+    "target_text": "menteri",
+    "profile": "ocr_visual_fixes",
+    "category": "ocr",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "rnesyuarat",
+    "target_text": "mesyuarat",
+    "profile": "ocr_visual_fixes",
+    "category": "ocr",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "pernbayaran",
+    "target_text": "pembayaran",
+    "profile": "ocr_visual_fixes",
+    "category": "ocr",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "pernbangunan",
+    "target_text": "pembangunan",
+    "profile": "ocr_visual_fixes",
+    "category": "ocr",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "dokurnen",
+    "target_text": "dokumen",
+    "profile": "ocr_visual_fixes",
+    "category": "ocr",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "maklurnat",
+    "target_text": "maklumat",
+    "profile": "ocr_visual_fixes",
+    "category": "ocr",
+    "status": "verified",
+    "confidence": 0.96,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "0leh",
+    "target_text": "oleh",
+    "profile": "ocr_visual_fixes",
+    "category": "ocr",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "1ni",
+    "target_text": "ini",
+    "profile": "ocr_visual_fixes",
+    "category": "ocr",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  },
+  {
+    "source_text": "laporari",
+    "target_text": "laporan",
+    "profile": "ocr_visual_fixes",
+    "category": "ocr",
+    "status": "verified",
+    "confidence": 0.95,
+    "evidence_count": 5
+  }
+]
