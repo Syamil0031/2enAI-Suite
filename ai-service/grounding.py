@@ -7,6 +7,7 @@ Provides:
 - Shared explicit no-action meeting detector (`is_no_action_meeting`)
 """
 
+import datetime
 import logging
 import os
 import re
@@ -72,9 +73,10 @@ _5W1H_OPT_STOPWORDS: Set[str] = {
 _DECISION_STEM_PAT = re.compile(
     r'\b(?:'
     r'(?:me|di|ber|ter|pe|ke)?(?:m|n|ng|ny|l|r)?'
-    r'(?:lulus|setuju|putus|tetap|tangguh|tunda|wajib|mesti|pastikan|aktif|terus|arah|laksana|naik)'
+    r'(?:lulus|setuju|putus|tetap|tangguh|tunda|wajib|mesti|pastikan|aktif|terus|arah|laksana|naik|sah|confirm|defer)'
     r'[a-z]*'
     r'|kuat\s*kuasa[a-z]*'
+    r'|masuk\s+(?:phase|fasa)\s+[a-z0-9]+'
     r'|ketetapan|keputusan|kelulusan|persetujuan|upgrade'
     r')\b',
     re.IGNORECASE,
@@ -510,6 +512,251 @@ def build_5w1h_verification_reminder(actions: List[Any]) -> str:
     return f"Semakan 5W1H: Sila sahkan {' serta '.join(clauses)} sebelum edaran rasmi."
 
 
+_PURE_REQUEST_NEED_PAT = re.compile(
+    r'\b(?:aku|saya|kami|i|we)\s+(?:perlukan|perlu\s+ada|need|require|minta\s+bantuan)\b',
+    re.IGNORECASE,
+)
+_SELF_DELIVERY_COMMIT_PAT = re.compile(
+    r'\b(?:aku|saya|kami|i|we)\s+(?:akan|will|shall|boleh\s+bantu)\s+[a-zA-Z]{2,}',
+    re.IGNORECASE,
+)
+
+
+_INSTITUTIONAL_ENTITY_RULES: List[Tuple[re.Pattern, Tuple[str, ...], str]] = [
+    (re.compile(r'\bkerajaan\b', re.IGNORECASE), ("kerajaan", "government", "govt"), "pihak berkenaan"),
+    (re.compile(r'\bkementerian\b', re.IGNORECASE), ("kementerian", "ministry"), "pihak berkenaan"),
+    (re.compile(r'\bpihak\s+berkuasa\b', re.IGNORECASE), ("pihak berkuasa", "authority", "authorities", "regulator"), "pihak berkenaan"),
+    (re.compile(r'\bparlimen\b', re.IGNORECASE), ("parlimen", "parliament"), "pihak berkenaan"),
+]
+
+_EN_TO_BM_MONTH = {
+    "january": "Januari", "february": "Februari", "march": "Mac", "april": "April",
+    "may": "Mei", "june": "Jun", "july": "Julai", "august": "Ogos",
+    "september": "September", "october": "Oktober", "november": "November", "december": "Disember",
+    "januari": "Januari", "februari": "Februari", "mac": "Mac", "mei": "Mei",
+    "jun": "Jun", "julai": "Julai", "ogos": "Ogos", "oktober": "Oktober", "disember": "Disember",
+}
+
+_CAL_DATE_EN_FIRST_PAT = re.compile(
+    r'\b(January|February|March|April|May|June|July|August|September|October|November|December)'
+    r'\s+(\d{1,2})(?:st|nd|rd|th)?(?:,\s*(\d{4}))?\b',
+    re.IGNORECASE,
+)
+_CAL_DATE_DAY_FIRST_PAT = re.compile(
+    r'\b(\d{1,2})(?:st|nd|rd|th)?\s+'
+    r'(Januari|Februari|Mac|April|Mei|Jun|Julai|Ogos|September|Oktober|November|Disember|'
+    r'January|February|March|April|May|June|July|August|September|October|November|December)'
+    r'(?:\s+(\d{4}))?\b',
+    re.IGNORECASE,
+)
+
+_FLOOR_HANDOFF_PAT = re.compile(
+    r'\b(?:sila\s+(?:bentang(?:kan)?|kongsikan|mulakan\s+pembentangan|teruskan\s+pembentangan)|'
+    r'boleh\s+(?:bentang(?:kan)?|kongsikan)\s+sekarang|'
+    r'dipersilakan\s+(?:untuk\s+)?(?:membentang(?:kan)?|berkongsi)|'
+    r'over\s+to\s+you|the\s+floor\s+is\s+yours)\b',
+    re.IGNORECASE,
+)
+
+
+_WEEKDAY_INFO: Dict[str, Tuple[int, str, str]] = {
+    "isnin": (0, "isnin", "monday"),
+    "monday": (0, "isnin", "monday"),
+    "selasa": (1, "selasa", "tuesday"),
+    "tuesday": (1, "selasa", "tuesday"),
+    "rabu": (2, "rabu", "wednesday"),
+    "wednesday": (2, "rabu", "wednesday"),
+    "khamis": (3, "khamis", "thursday"),
+    "thursday": (3, "khamis", "thursday"),
+    "jumaat": (4, "jumaat", "friday"),
+    "friday": (4, "jumaat", "friday"),
+    "sabtu": (5, "sabtu", "saturday"),
+    "saturday": (5, "sabtu", "saturday"),
+    "ahad": (6, "ahad", "sunday"),
+    "sunday": (6, "ahad", "sunday"),
+}
+
+_MONTH_TO_NUM: Dict[str, int] = {
+    "januari": 1, "january": 1,
+    "februari": 2, "february": 2,
+    "mac": 3, "march": 3,
+    "april": 4,
+    "mei": 5, "may": 5,
+    "jun": 6, "june": 6,
+    "julai": 7, "july": 7,
+    "ogos": 8, "august": 8,
+    "september": 9,
+    "oktober": 10, "october": 10,
+    "november": 11,
+    "disember": 12, "december": 12,
+}
+
+_WEEKDAY_DATE_PAT = re.compile(
+    r'\b(pada\s+)?(?:hari\s+)?'
+    r'(Isnin|Selasa|Rabu|Khamis|Jumaat|Sabtu|Ahad|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)'
+    r',?\s+(\d{1,2})\s+([A-Za-z]+)(?:\s+(\d{4}))?\b',
+    re.IGNORECASE,
+)
+
+_AGENDA_PURPOSE_PAT = re.compile(
+    r'\b(?:agenda\s+utama|tujuan\s+mesyuarat|objektif\s+utama|'
+    r'dipanggil\s+khusus\s+untuk\s+membincangkan|main\s+objective\s+is|'
+    r'purpose\s+of\s+(?:this|today(?:\'s)?)\s+meeting)\b',
+    re.IGNORECASE,
+)
+
+_EXPLICIT_RESOLUTION_MARKER_PAT = re.compile(
+    r'\b(?:mesyuarat\s+bersetuju|jawatankuasa\s+bersetuju|sebulat\s+suara\s+bersetuju|'
+    r'diluluskan|ditetapkan|dipersetujui|disahkan|diputuskan|confirm\s+masuk)\b',
+    re.IGNORECASE,
+)
+
+
+def sanitize_ungrounded_weekdays(text: str, transcript_text: str) -> str:
+    """
+    Strip fabricated or calendar-contradicting weekday prefixes before calendar dates
+    (e.g., 'pada hari Isnin, 23 Disember 2026' -> 'pada 23 Disember 2026') while
+    preserving valid grounded weekdays.
+    """
+    if not text:
+        return ""
+    tr_low = (transcript_text or "").lower()
+
+    def _repl(m: re.Match) -> str:
+        pada_prefix = m.group(1) or ""
+        wd_raw = m.group(2)
+        day_str = m.group(3)
+        month_str = m.group(4)
+        year_str = m.group(5) or ""
+
+        month_num = _MONTH_TO_NUM.get(month_str.lower())
+        if not month_num:
+            return m.group(0)
+
+        wd_info = _WEEKDAY_INFO.get(wd_raw.lower())
+        if not wd_info:
+            return m.group(0)
+        stated_wd_num, bm_wd, en_wd = wd_info
+
+        # Condition 1: Neither BM nor EN weekday appears in the source transcript
+        weekday_in_transcript = bool(
+            re.search(r'\b' + bm_wd + r'\b', tr_low) or re.search(r'\b' + en_wd + r'\b', tr_low)
+        )
+
+        # Condition 2: 4-digit year present and actual calendar weekday contradicts stated weekday
+        calendar_contradicts = False
+        if year_str:
+            try:
+                actual_wd = datetime.date(int(year_str), month_num, int(day_str)).weekday()
+                if actual_wd != stated_wd_num:
+                    calendar_contradicts = True
+            except ValueError:
+                calendar_contradicts = True
+
+        if (not weekday_in_transcript) or calendar_contradicts:
+            date_part = f"{day_str} {month_str}" + (f" {year_str}" if year_str else "")
+            return f"{pada_prefix}{date_part}"
+        return m.group(0)
+
+    return _WEEKDAY_DATE_PAT.sub(_repl, str(text))
+
+
+def neutralize_ungrounded_institutional_entities(text: str, source_transcript_lower: str) -> str:
+    """
+    Deterministically neutralize high-risk institutional entities ('kerajaan', 'kementerian',
+    'pihak berkuasa', 'parlimen') when no equivalent term exists in the source transcript.
+    """
+    if not text or not source_transcript_lower:
+        return text or ""
+    out = str(text)
+    for pat, equivalents, replacement in _INSTITUTIONAL_ENTITY_RULES:
+        if pat.search(out) and not any(
+            re.search(r'\b' + re.escape(eq) + r'\b', source_transcript_lower) for eq in equivalents
+        ):
+            def _repl(m: re.Match, rep: str = replacement) -> str:
+                w = m.group(0)
+                if w.isupper() and len(w) > 1:
+                    return rep.upper()
+                if w and w[0].isupper():
+                    return rep[0].upper() + rep[1:]
+                return rep
+            out = pat.sub(_repl, out)
+    return out
+
+
+def extract_explicit_calendar_date(line_text: str) -> str:
+    """Extract an explicit calendar date (e.g. 'December 18, 2026' or '22 Disember') formatted in Malaysian BM."""
+    if not line_text:
+        return ""
+    m_df = _CAL_DATE_DAY_FIRST_PAT.search(line_text)
+    if m_df:
+        day = m_df.group(1)
+        mon = _EN_TO_BM_MONTH.get(m_df.group(2).lower(), m_df.group(2).capitalize())
+        yr = f" {m_df.group(3)}" if m_df.group(3) else ""
+        return f"{day} {mon}{yr}"
+    m_ef = _CAL_DATE_EN_FIRST_PAT.search(line_text)
+    if m_ef:
+        mon = _EN_TO_BM_MONTH.get(m_ef.group(1).lower(), m_ef.group(1).capitalize())
+        day = m_ef.group(2)
+        yr = f" {m_ef.group(3)}" if m_ef.group(3) else ""
+        return f"{day} {mon}{yr}"
+    return ""
+
+
+def _is_in_meeting_floor_cue(
+    line_id: str,
+    line_text: str,
+    indexed_lines: Dict[str, Dict[str, Any]],
+) -> bool:
+    """
+    Return True if the cited turn is an immediate in-meeting floor handoff
+    (e.g. 'sila bentangkan status kewangan semasa') fulfilled within the next 1-2 turns.
+    """
+    if not line_text or not _FLOOR_HANDOFF_PAT.search(line_text):
+        return False
+    # If the floor instruction itself specifies a future calendar date/day deadline, it may be a post-meeting task
+    if extract_explicit_calendar_date(line_text):
+        return False
+    m = re.match(r'^L(\d+)$', line_id or "")
+    if not m:
+        return True
+    num = int(m.group(1))
+    curr_spk = str((indexed_lines.get(line_id) or {}).get("speaker") or "").strip().lower()
+    for next_num in (num + 1, num + 2):
+        nxt = indexed_lines.get(f"L{next_num:03d}")
+        if not nxt:
+            continue
+        nxt_spk = str(nxt.get("speaker") or "").strip().lower()
+        nxt_txt = str(nxt.get("text") or "").strip()
+        if nxt_txt and len(nxt_txt.split()) >= 4 and (not curr_spk or nxt_spk != curr_spk):
+            return True
+    return False
+
+
+def _is_pure_request_assigned_to_requester(
+    line_text: str,
+    line_speaker: str,
+    who: str,
+) -> bool:
+    """Return True if the cited line is a pure statement of need/request without self-delivery commitment, wrongly assigned to the requester."""
+    if not line_text or not line_speaker or not who:
+        return False
+    if not _PURE_REQUEST_NEED_PAT.search(line_text):
+        return False
+    if _SELF_DELIVERY_COMMIT_PAT.search(line_text):
+        return False
+    spk_clean = re.sub(r'\(.*?\)', '', line_speaker).strip().lower()
+    who_clean = re.sub(r'\(.*?\)', '', who).strip().lower()
+    if not spk_clean or not who_clean:
+        return False
+    if spk_clean == who_clean or spk_clean in who_clean or who_clean in spk_clean:
+        return True
+    title_stop = {"encik", "puan", "cik", "tuan", "dr", "prof", "datuk", "dato", "tan", "sri"}
+    spk_toks = {t for t in spk_clean.split() if len(t) >= 3 and t.rstrip(".") not in title_stop}
+    who_toks = {t for t in who_clean.split() if len(t) >= 3 and t.rstrip(".") not in title_stop}
+    return bool(spk_toks and who_toks and (spk_toks & who_toks))
+
+
 def ground_minutes_output(
     parsed_json: Dict[str, Any],
     indexed_lines: Dict[str, Dict[str, Any]],
@@ -537,6 +784,28 @@ def ground_minutes_output(
     }
 
     result = dict(parsed_json)
+    full_source_lower = " ".join(
+        str((v or {}).get("text") or "") for v in (indexed_lines or {}).values()
+    ).lower()
+
+    # --- Section 2: neutralize ungrounded institutional entities ---
+    raw_perkara = result.get("perkara_dibincangkan")
+    if isinstance(raw_perkara, list) and full_source_lower:
+        clean_perkara = []
+        for tp in raw_perkara:
+            if isinstance(tp, dict):
+                tp_copy = dict(tp)
+                if isinstance(tp_copy.get("tajuk"), str):
+                    tp_copy["tajuk"] = neutralize_ungrounded_institutional_entities(tp_copy["tajuk"], full_source_lower)
+                if isinstance(tp_copy.get("subpoints"), list):
+                    tp_copy["subpoints"] = [
+                        neutralize_ungrounded_institutional_entities(sp, full_source_lower) if isinstance(sp, str) else sp
+                        for sp in tp_copy["subpoints"]
+                    ]
+                clean_perkara.append(tp_copy)
+            else:
+                clean_perkara.append(tp)
+        result["perkara_dibincangkan"] = clean_perkara
 
     # --- Section 3: keputusan_mesyuarat ---
     raw_decisions = result.get("keputusan_mesyuarat")
@@ -565,6 +834,17 @@ def ground_minutes_output(
                     counts["rejected_non_decision"] += 1
                     logger.debug("Grounding dropped non-decision status/metric on %s: %s", line_id, teks[:80])
                     continue
+                is_agenda_purpose = bool(
+                    _AGENDA_PURPOSE_PAT.search(line_text)
+                    or _AGENDA_PURPOSE_PAT.search(quote)
+                    or (line_id in {"L001", "L002", "L003"} and _AGENDA_PURPOSE_PAT.search(teks))
+                )
+                if is_agenda_purpose and not _EXPLICIT_RESOLUTION_MARKER_PAT.search(line_text):
+                    counts["rejected_non_decision"] += 1
+                    logger.debug("Grounding dropped opening agenda/purpose statement on %s: %s", line_id, teks[:80])
+                    continue
+                if full_source_lower:
+                    teks = neutralize_ungrounded_institutional_entities(teks, full_source_lower)
                 grounded_decisions.append(teks)
             elif isinstance(item, str):
                 # Legacy plain-string fallback (only when indexed_lines is empty or mock didn't return dicts)
@@ -611,6 +891,14 @@ def ground_minutes_output(
                     counts["rejected_past_work"] += 1
                     logger.debug("Grounding dropped past/question action on %s: %s", line_id, what[:80])
                     continue
+                if _is_pure_request_assigned_to_requester(line_text, str(line_entry.get("speaker") or ""), who):
+                    counts["rejected_past_work"] += 1
+                    logger.debug("Grounding dropped pure need/request assigned to requester on %s: %s", line_id, what[:80])
+                    continue
+                if _is_in_meeting_floor_cue(line_id, line_text, indexed_lines):
+                    counts["rejected_past_work"] += 1
+                    logger.debug("Grounding dropped in-meeting floor handoff cue on %s: %s", line_id, what[:80])
+                    continue
                 if _has_hallucinated_numbers(what, line_text):
                     counts["rejected_numbers"] += 1
                     logger.debug("Grounding dropped action (hallucinated number on %s): %s", line_id, what[:80])
@@ -621,6 +909,10 @@ def ground_minutes_output(
                 grounded_why = _ground_optional_5w1h_field(why, adj_context)
                 composed_tindakan = compose_5w1h_action_sentence(what, grounded_where, grounded_how, grounded_why)
                 verified_deadline = _verify_deadline(when, line_text, chair_deadline)
+                if verified_deadline == "Tidak dinyatakan":
+                    backfilled_cal = extract_explicit_calendar_date(line_text)
+                    if backfilled_cal:
+                        verified_deadline = backfilled_cal
                 if (
                     when
                     and when.lower() not in {"tidak dinyatakan", "-", "n/a", "tiada", "none"}

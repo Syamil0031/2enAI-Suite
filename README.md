@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > This is the **[`rust-anything`](https://github.com/erkamyaman/rust-anything)** hybrid edition of the `AI Minute Meeting pdf` project (the original Python-only project remains untouched).
-> Core deterministic modules (**6 modules, 51 functions**) under `ai-service/` have been ported to Rust (`#![forbid(unsafe_code)]`) via PyO3 bindings, verified with **15,259 / 15,259 matching cases (100%, 0% fallback)** using `rust-anything diff` & `rust-anything gate` (12/12 passing across all 6 crates), and validated with **69 / 69 automated tests** (`RUST_ANYTHING_MODE=new` & `old`).
+> Core deterministic modules (**6 modules, 51 functions**) under `ai-service/` have been ported to Rust (`#![forbid(unsafe_code)]`) via PyO3 bindings, verified with **100% matching cases (0% fallback)** using `rust-anything diff` & `rust-anything gate` across all 6 crates, and validated with **97 / 97 core automated tests** (`RUST_ANYTHING_MODE=new` & `old`).
 >
 > **Quick controls (`rust-anything-env.ps1`):**
 > ```powershell
@@ -257,16 +257,16 @@ AI Minute Meeting pdf/
 
 ## ✅ 9. Automated Testing & Quality Verification
 
-This repository includes an automated verification suite covering **95 unit, integration, adversarial, remediation, speaker-mapping, and RSL ↔ RSI tests (95/95 passing, 100%)** plus **9/9 live End-to-End verification tests passing** across `:8000`, `:8001`, `:8002`, and `:3080`:
-* **86 Existing Regression Tests:** `test_production_verification.py` (65) + `test_adversarial_domains.py` (4) + `test_remediation_verification.py` (9) + `test_speaker_mapping.py` (8) — **86/86 passing**.
-* **9 New RSL ↔ RSI Phase 4 Tests:** `rsi-service/tests/test_rsl_rsi_phase4.py` (5) + `ai-service/tests/test_rsl_integration.py` (3) + `nextcloud-rag-service/tests/test_style_memory.py` (1) — **9/9 passing**.
+This repository includes an automated verification suite covering **108 unit, integration, adversarial, remediation, speaker-mapping, corporate-readiness, and RSL ↔ RSI tests (108/108 passing, 100%)** plus **9/9 live End-to-End verification tests passing** across `:8000`, `:8001`, `:8002`, and `:3080`:
+* **97 Core Regression & Corporate-Readiness Tests (`RUST_ANYTHING_MODE=old` & `new`):** `test_production_verification.py` (76) + `test_adversarial_domains.py` (4) + `test_remediation_verification.py` (9) + `test_speaker_mapping.py` (8) — **97/97 passing**.
+* **11 RSL ↔ RSI Phase 4 Tests:** `rsi-service/tests/test_rsl_rsi_phase4.py` (5) + `ai-service/tests/test_rsl_integration.py` (5) + `nextcloud-rag-service/tests/test_style_memory.py` (1) — **11/11 passing**.
 * **9 Live End-to-End Verification Checks:** Verified live across `ai-service` (`:8000`), `nextcloud-rag-service` (`:8001`), `rsi-service` (`:8002`), and LibreChat A2UI Canvas (`:3080`) with 0 console errors, 0 failed network requests, and 0 data pollution.
 
 ```powershell
 # Python syntax verification
 .\ai-service\venv\Scripts\python.exe -m py_compile ai-service/main.py ai-service/grounding.py ai-service/minutes_core.py ai-service/pdf_generator.py ai-service/docx_generator.py rsi-service/main.py rsi-service/database.py rsi-service/engine.py nextcloud-rag-service/app.py nextcloud-rag-service/rag_engine.py services/asr-tools/python/persistent_worker.py
 
-# Run all 86 existing regression tests
+# Run all 97 core regression tests (both Python & Rust PyO3 modes)
 .\ai-service\venv\Scripts\python.exe -m unittest test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
 
 # Run Phase 4 RSL <-> RSI tests
@@ -283,7 +283,19 @@ This repository includes an automated verification suite covering **95 unit, int
 
 ---
 
-## 📝 10. Recent Changelog (v2.4)
+## 📝 10. Recent Changelog (v2.5)
+
+### v2.5 — Corporate-Readiness Grounding, Malaysian BM (DBP) & PDF Rendering Polish
+* **Context-Aware Pronoun & Casual/Manglish Cleanup (`dialogue_pronouns.py` + `dialogue-pronouns-rs`):**
+  * Removed blind global `"kita"` → `"syarikat"` substitution (eliminating `"syarikat mulakan"`, `"syarikat nak"`, `"syarikat jumpa"`).
+  * Formalizes leaked casual/Manglish fillers (`aduh`, `thanks sebab join`, `good job everyone`, `idea mantap`, `jugak`, `petang ni`, `kau`, `dah boleh`) across bullets and finalized Section 4 action cells while preserving technical terms (`Swagger`, `Figma`, `seeder script`).
+* **Strict Grounding & Anti-Hallucination Hardening (`grounding.py`, `main.py`):**
+  * **Opening-Turn Metadata Date & Location Guard:** Restricts `Tarikh / Masa` extraction to opening turns (`[L001]`–`[L003]`) or explicit meeting-opening phrasing; rejects meeting/series IDs (`Meeting 40`, `Siri 39`) from `Tempat / Platform`.
+  * **Fabricated / Wrong Weekday Sanitizer (`sanitize_ungrounded_weekdays`):** Strips ungrounded or calendar-contradicting weekday prefixes (e.g., `pada hari Isnin, 23 Disember 2026` → `pada 23 Disember 2026`) while preserving valid grounded weekdays.
+  * **Institutional Entity Neutralization & Opening Agenda Gate:** Neutralizes ungrounded `"Kerajaan"` / `"Kementerian"` / `"pihak berkuasa"` / `"Parlimen"` → `"pihak berkenaan"` and blocks opening agenda statements (`Agenda utama kita hari ini...`) from leaking into Section 3 decisions.
+  * **Section 4 Delegation, Floor-Cue Filter, Date Backfill & PIC Deduplication:** Supports vocative/cross-sentence delegation (`[Nama B], sila ...` and `... [Nama B]. Sila ...`), drops pure need/request statements and live in-meeting floor handoffs (`sila bentangkan ...`), backfills explicit calendar dates from cited `line_id`s, and merges duplicate `"Tidak dinyatakan"` rows into matching named-PIC rows.
+* **Malaysian BM (DBP), LaTeX Sanitization, Title Numbers & PDF Table `NOSPLIT` (`minutes_core.py` + `minutes-core-rs`, `pdf_generator.py`, `docx_generator.py`):**
+  * Enforces DBP terms (`resmi`→`rasmi`, `kebijakan`→`dasar`, `tata letak`→`susun atur`, `disederhanakan`→`dipermudah`, `pukul`→`jam`), fixes `MINAT MESYUARAT` → `MINIT MESYUARAT`, filters noisy/Indonesian examples from `ENABLE_RSL_STYLE_MEMORY`, preserves trailing series numbers (`SIRI 36`), strips inline LaTeX `$...$` wrappers (`$UTC+8$` → `UTC+8`) without affecting `RM`/USD currency, and configures `Table(..., splitByRow=1)` with row-level `NOSPLIT` to eliminate orphan PDF rows.
 
 ### v2.4 — Hybrid RSL ↔ RSI Architecture, A2UI Speaker Mapping & RSI 2-Step Safe Delete
 * **A2UI Canvas — Speaker Mapping & Bulk Rename (`ai-service/static/a2ui-canvas.js`):**

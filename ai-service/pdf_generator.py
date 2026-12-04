@@ -8,17 +8,21 @@ from typing import List, Dict, Any, Optional
 from transcript_parsers import escape_xml as _raw_escape_xml
 
 _XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_LATEX_INLINE_RE = re.compile(r'\$(?!\d+(?:[.,]\d+)?\s)([^$\n]{1,60}?)(?<!\s)\$')
 
 
 def sanitize_xml_text(val: Any) -> str:
-    """Coerce arbitrary values to str and strip XML-illegal ASCII control characters."""
+    """Coerce arbitrary values to str, strip inline LaTeX $...$ wrappers, and strip XML-illegal ASCII control characters."""
     if val is None:
         return ""
     if isinstance(val, (list, tuple)):
         text = ", ".join(str(x) for x in val if x is not None)
     else:
         text = str(val)
-    return _XML_CTRL_RE.sub("", text)
+    text = _XML_CTRL_RE.sub("", text)
+    if "$" in text:
+        text = _LATEX_INLINE_RE.sub(lambda m: m.group(1).replace(r"\%", "%"), text)
+    return text
 
 
 def escape_xml(val: Any) -> str:
@@ -453,8 +457,8 @@ def build_meeting_pdf(
                 Paragraph(escape_xml(act["sasaran"]), table_cell_style),
             ])
             
-        action_table = Table(action_table_rows, colWidths=[30, 235, 125, 115], repeatRows=1)
-        action_table.setStyle(TableStyle([
+        action_table = Table(action_table_rows, colWidths=[30, 235, 125, 115], repeatRows=1, splitByRow=1)
+        action_style_cmds = [
             ('BACKGROUND', (0, 0), (-1, 0), HEADER_BG),
             ('GRID', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
@@ -463,7 +467,10 @@ def build_meeting_pdf(
             ('LEFTPADDING', (0, 0), (-1, -1), 5),
             ('RIGHTPADDING', (0, 0), (-1, -1), 5),
             ('BACKGROUND', (0, 1), (-1, -1), colors.white),
-        ]))
+        ]
+        for row_idx in range(len(action_table_rows)):
+            action_style_cmds.append(('NOSPLIT', (0, row_idx), (-1, row_idx)))
+        action_table.setStyle(TableStyle(action_style_cmds))
         story.append(action_table)
         story.append(Spacer(1, 4))
         story.append(Paragraph(

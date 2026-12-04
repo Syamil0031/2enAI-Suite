@@ -440,7 +440,7 @@ pub fn resolve_named_assignee_in_text(
     ];
 
     thread_local! {
-        static ASSIGNEE_RE_CACHE: RefCell<HashMap<String, (Regex, Regex, Regex)>> =
+        static ASSIGNEE_RE_CACHE: RefCell<HashMap<String, (Regex, Regex, Regex, Regex, Regex)>> =
             RefCell::new(HashMap::new());
     }
     let paren_re = re(&RE_PAREN)?;
@@ -461,7 +461,7 @@ pub fn resolve_named_assignee_in_text(
             }
             let matched = ASSIGNEE_RE_CACHE.with(|cache| -> Result<bool, String> {
                 let mut map = cache.borrow_mut();
-                let (pat_subj, pat_obj, pat_casual) = if let Some(entry) = map.get(tok) {
+                let (pat_subj, pat_obj, pat_casual, pat_voc, pat_cross) = if let Some(entry) = map.get(tok) {
                     entry
                 } else {
                     let esc = regex::escape(tok);
@@ -477,11 +477,21 @@ pub fn resolve_named_assignee_in_text(
                         r"(?i)(?:^|[.!?;,]\s+|\b(?:dan|lepas\s+tu|then)\s+)(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?{esc}(?:\s*\([^)]*\))?(?:\s+(?:pula|juga|kena|tolong|boleh))?\s+{CASUAL_ACTION_VERB_PAT}\b"
                     ))
                     .map_err(|e| format!("RuntimeError: {e}"))?;
-                    map.entry(tok.to_string()).or_insert((s_re, o_re, c_re))
+                    let v_re = Regex::new(&format!(
+                        r"(?i)\b(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?{esc}(?:\s*\([^)]*\))?\s*[,:]\s*(?:(?:sila|tolong|mohon|please|kindly|pula|juga|kena|boleh)\s+)?{CASUAL_ACTION_VERB_PAT}\b"
+                    ))
+                    .map_err(|e| format!("RuntimeError: {e}"))?;
+                    let x_re = Regex::new(&format!(
+                        r"(?i)\b(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?{esc}(?:\s*\([^)]*\))?\s*[.!?]\s*(?:sila|tolong|mohon|pastikan|sediakan|siapkan|hantar|semak|kemas\s+kini|susuli|hubungi|please|kindly|assign)\b"
+                    ))
+                    .map_err(|e| format!("RuntimeError: {e}"))?;
+                    map.entry(tok.to_string()).or_insert((s_re, o_re, c_re, v_re, x_re))
                 };
                 Ok(pat_subj.is_match(&text)
                     || pat_obj.is_match(&text)
-                    || pat_casual.is_match(&text))
+                    || pat_casual.is_match(&text)
+                    || pat_voc.is_match(&text)
+                    || pat_cross.is_match(&text))
             })?;
             if matched {
                 return Ok(Some(full_sp));

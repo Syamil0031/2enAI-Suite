@@ -138,6 +138,12 @@ _COMMON_BM_TYPOS = (
     (re.compile(r'\bdilaksana\b', re.IGNORECASE), _case_preserve_repl('dilaksanakan')),
     (re.compile(r'\bdikirimkan\b', re.IGNORECASE), _case_preserve_repl('dihantarkan')),
     (re.compile(r'\bdikirim\b', re.IGNORECASE), _case_preserve_repl('dihantar')),
+    (re.compile(r'\bminat\s+mesyuarat\b', re.IGNORECASE), _case_preserve_repl('minit mesyuarat')),
+    (re.compile(r'\bresmi\b', re.IGNORECASE), _case_preserve_repl('rasmi')),
+    (re.compile(r'\bkebijakan\b', re.IGNORECASE), _case_preserve_repl('dasar')),
+    (re.compile(r'\btata\s+letak\b', re.IGNORECASE), _case_preserve_repl('susun atur')),
+    (re.compile(r'\bdisederhanakan\b', re.IGNORECASE), _case_preserve_repl('dipermudah')),
+    (re.compile(r'\bpukul(?=\s+\d{1,2}(?:[.:]\d{2})?\b)', re.IGNORECASE), _case_preserve_repl('jam')),
     (
         re.compile(
             r'\bmengongsikan\s+((?:menyediakan|menyiapkan|menghantar|menyerahkan|melengkapkan|mengemas\s+kini|memuktamadkan|melaksanakan|menjalankan|menerbitkan|mengedarkan)\b)',
@@ -366,6 +372,8 @@ _DANGLING_HEADING_QUANTIFIERS = {
 _VALID_NUMBER_PREFIX_NOUNS = {
     "suku", "fasa", "tahap", "peringkat", "versi", "skop", "iso", "pelan", "modul",
     "pilihan", "tier", "level", "phase", "stage", "version", "v", "bahagian", "seksyen",
+    "siri", "series", "bil", "bil.", "bilangan", "kali", "ke", "no", "no.", "tahun",
+    "sesi", "mesyuarat", "batch", "kohort", "gelombang",
 }
 
 

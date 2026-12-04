@@ -3730,6 +3730,439 @@ console.log('JS_ETA_OK');
         self.assertIn("e-dompet", main.DEFAULT_MALAY_WHISPER_PROMPT)
         self.assertIn("Khamis", main.DEFAULT_MALAY_WHISPER_PROMPT)
 
+    def test_regression_no_aggressive_kita_to_syarikat_pronoun_replacement(self):
+        """
+        Regression 1: Blind 'kita' -> 'syarikat' must never produce ungrammatical
+        'syarikat mulakan', 'syarikat nak', or 'syarikat jumpa'.
+        """
+        s1 = main.clean_third_person_pronouns("Kita mulakan mesyuarat semakan projek.")
+        s2 = main.clean_third_person_pronouns("Hari ini kita nak review pelan ujian.")
+        s3 = main.clean_third_person_pronouns("Kita jumpa next meeting!")
+        for out in (s1, s2, s3):
+            low = out.lower()
+            self.assertNotIn("syarikat mulakan", low)
+            self.assertNotIn("syarikat nak", low)
+            self.assertNotIn("syarikat jumpa", low)
+
+        # Unconditional sanitizer guard even when transcript mentions 'syarikat'
+        san = main.sanitize_minutes_text_artifacts(
+            "Syarikat mulakan sesi, syarikat nak semak bajet, dan syarikat jumpa minggu depan.",
+            has_syarikat_in_transcript=True,
+        )
+        self.assertNotIn("syarikat mulakan", san.lower())
+        self.assertNotIn("syarikat nak", san.lower())
+        self.assertNotIn("syarikat jumpa", san.lower())
+
+    def test_regression_section4_delegation_and_request_vs_action(self):
+        """
+        Regression 2:
+        - Vocative comma ('[Nama B], sila sediakan...') and cross-sentence ('... [Nama B]. Sila sediakan...')
+          delegation must assign Person B as PIC (never Speaker A).
+        - Pure need/request statements ('aku perlukan ...') must NOT be logged as action items for the requester.
+        """
+        speakers = ["Puan Amina (Ketua)", "Encik Badrul (Analis)", "Cik Farah (QA)", "Encik Danial (Backend)"]
+        self.assertEqual(
+            main.detect_delegated_target(
+                "Encik Badrul, sila sediakan laporan audit rangkaian sebelum hari Jumaat.",
+                "Puan Amina (Ketua)",
+                speakers,
+            ),
+            "Encik Badrul (Analis)",
+        )
+        self.assertEqual(
+            main.detect_delegated_target(
+                "Tugasan ini diserahkan kepada Encik Badrul. Sila sediakan draf penuh menjelang esok.",
+                "Puan Amina (Ketua)",
+                speakers,
+            ),
+            "Encik Badrul (Analis)",
+        )
+
+        # Pure request assigned to requester must be dropped by grounding
+        import grounding
+        indexed_lines = {
+            "L001": {"speaker": "Cik Farah (QA)", "text": "Untuk QA nanti, aku perlukan dummy accounts bagi ujian beban."},
+            "L002": {"speaker": "Encik Danial (Backend)", "text": "Noted, aku akan run seeder script untuk sediakan akaun ujian esok."},
+        }
+        parsed = {
+            "tindakan_susulan": [
+                {
+                    "who": "Cik Farah (QA)",
+                    "what": "Menyediakan akaun ujian beban",
+                    "when": "Tidak dinyatakan",
+                    "line_id": "L001",
+                    "quote": "aku perlukan dummy accounts bagi ujian beban",
+                },
+                {
+                    "who": "Encik Danial (Backend)",
+                    "what": "Menjalankan skrip penyemai bagi menyediakan akaun ujian",
+                    "when": "Esok",
+                    "line_id": "L002",
+                    "quote": "aku akan run seeder script untuk sediakan akaun ujian esok",
+                },
+            ]
+        }
+        grounded = grounding.ground_minutes_output(parsed, indexed_lines, None)
+        self.assertEqual(len(grounded["tindakan_susulan"]), 1)
+        self.assertEqual(grounded["tindakan_susulan"][0]["pihak_berkaitan"], "Encik Danial (Backend)")
+
+    def test_regression_metadata_date_restricted_to_opening_turns(self):
+        """
+        Regression 3: Mid-meeting maintenance/deadline dates (e.g. Turn 5) must NEVER populate
+        top-level Metadata 'Tarikh / Masa', whereas opening-turn dates are preserved.
+        """
+        transcript_mid_date = (
+            "<v Puan Amina (Pengerusi)>Selamat pagi semua. Hari ini kita menyemak operasi pelayan.\n"
+            "<v Encik Badrul (Infra)>Penggunaan CPU kekal stabil pada 42 peratus.\n"
+            "<v Cik Farah (QA)>Ujian regresi berjalan lancar tanpa isu kritikal.\n"
+            "<v Puan Amina (Pengerusi)>Bagaimana jadual penyelenggaraan akan datang?\n"
+            "<v Encik Badrul (Infra)>Kita cadangkan penyelenggaraan berjadual pada 15 November 2026 jam 2 pagi.\n"
+        )
+        raw_mid = {
+            "title": "MESYUARAT SEMAKAN OPERASI PELAYAN",
+            "metadata": {"tarikh_masa": "15 November 2026"},
+        }
+        res_mid = main.normalize_sv_minutes_pipeline(raw_mid, transcript_mid_date)
+        self.assertEqual(
+            res_mid.metadata.tarikh_masa,
+            "Tidak dinyatakan dengan jelas dalam transkrip",
+            f"Mid-meeting date leaked into metadata: {res_mid.metadata.tarikh_masa}",
+        )
+
+        transcript_open_date = (
+            "<v Puan Amina (Pengerusi)>Selamat pagi semua. Mesyuarat hari ini bertarikh 12 Oktober 2026.\n"
+            "<v Encik Badrul (Infra)>Status sistem stabil.\n"
+        )
+        raw_open = {
+            "title": "MESYUARAT SEMAKAN OPERASI PELAYAN",
+            "metadata": {"tarikh_masa": "12 Oktober 2026"},
+        }
+        res_open = main.normalize_sv_minutes_pipeline(raw_open, transcript_open_date)
+        self.assertEqual(res_open.metadata.tarikh_masa, "12 Oktober 2026")
+
+    def test_regression_malaysian_bm_dbp_title_typo_and_scope_decision(self):
+        """
+        Regression 4: Indonesian terms and 'MINAT MESYUARAT' title typo are normalized to
+        Malaysian BM (DBP), and explicit scope deferral confirmation passes decision stem check.
+        """
+        cleaned_bm = main.clean_common_bm_typos(
+            "Kebijakan resmi mengenai tata letak telah disederhanakan pada pukul 14.00."
+        )
+        self.assertEqual(
+            cleaned_bm,
+            "Dasar rasmi mengenai susun atur telah dipermudah pada jam 14.00.",
+        )
+        self.assertEqual(
+            main.normalize_meeting_title_string("MINAT MESYUARAT SEMAKAN SISTEM"),
+            "MINIT MESYUARAT SEMAKAN SISTEM",
+        )
+        import grounding
+        self.assertTrue(
+            grounding.has_decision_stem("Export PDF kita confirm masuk Phase 2."),
+            "Explicit scope deferral ('confirm masuk Phase 2') must be recognized as a decision stem",
+        )
+
+    def test_regression_latex_sanitizer_trailing_title_number_and_pdf_table(self):
+        """
+        Regression 5:
+        - Inline LaTeX $UTC+8$ is sanitized to UTC+8 without affecting RM or USD currency.
+        - Trailing series number in 'MESYUARAT SEMAKAN BAJET IT SIRI 36' is preserved.
+        - PDF generator renders action table cleanly without errors using splitByRow=1 & NOSPLIT.
+        """
+        self.assertEqual(
+            main.sanitize_latex_math_wrappers("Masa pelayan ialah $UTC+8$ dengan kos RM 50,000."),
+            "Masa pelayan ialah UTC+8 dengan kos RM 50,000.",
+        )
+        self.assertEqual(
+            main.sanitize_latex_math_wrappers("Bajet antara $100 to $200 bagi setiap lesen."),
+            "Bajet antara $100 to $200 bagi setiap lesen.",
+        )
+        self.assertEqual(
+            main.normalize_meeting_title_string("MESYUARAT SEMAKAN BAJET IT SIRI 36"),
+            "MESYUARAT SEMAKAN BAJET IT SIRI 36",
+        )
+
+        # Verify PDF & DOCX XML sanitizers strip inline LaTeX and PDF renders multi-row table cleanly
+        import tempfile
+        import pdf_generator
+        import docx_generator
+        self.assertEqual(pdf_generator.sanitize_xml_text("Zon masa $UTC+8$"), "Zon masa UTC+8")
+        self.assertEqual(docx_generator.sanitize_xml_text("Zon masa $UTC+8$"), "Zon masa UTC+8")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pdf_out = os.path.join(tmpdir, "test_nosplit.pdf")
+            pdf_generator.build_meeting_pdf(
+                output_path=pdf_out,
+                title="MESYUARAT SEMAKAN BAJET IT SIRI 36",
+                data={
+                    "title": "MESYUARAT SEMAKAN BAJET IT SIRI 36",
+                    "metadata": {"tarikh_masa": "Tidak dinyatakan dengan jelas dalam transkrip"},
+                    "ucapan_pengerusi": ["Pengerusi memulakan mesyuarat pada zon masa $UTC+8$."],
+                    "perkara_dibincangkan": [{"tajuk": "Status Bajet", "subpoints": ["Peruntukan RM 50,000 disemak."]}],
+                    "keputusan_mesyuarat": ["Eksport PDF disahkan masuk Fasa 2."],
+                    "tindakan_susulan": [
+                        {
+                            "bil": f"{i:02d}",
+                            "tindakan": f"Menyediakan dokumen semakan terperinci bagi modul keselamatan rangkaian fasa {i} termasuk pengesahan audit dalaman dan senarai semak pematuhan.",
+                            "pihak_berkaitan": "Encik Badrul (Analis)",
+                            "sasaran_status": "Hari Jumaat",
+                        }
+                        for i in range(1, 16)
+                    ],
+                },
+            )
+            self.assertTrue(os.path.isfile(pdf_out) and os.path.getsize(pdf_out) > 1000)
+
+    def test_corporate_polish_entity_neutralization_and_date_backfill(self):
+        """
+        Corporate Polish 1:
+        - Hallucinated institutional entities ('Kerajaan', 'Kementerian', 'pihak berkuasa') not in transcript
+          are neutralized to 'pihak berkenaan', while grounded mentions ('government') are preserved.
+        - Section 4 'when == Tidak dinyatakan' is deterministically backfilled when the cited line_id has an explicit date.
+        """
+        import grounding
+
+        indexed_lines = {
+            "L001": {"speaker": "Alex (Lead)", "text": "Our team will allocate funds for our residents."},
+            "L002": {"speaker": "Maya (Ops)", "text": "I will submit the compliance audit pack by December 18, 2026."},
+        }
+        parsed = {
+            "perkara_dibincangkan": [
+                {
+                    "tajuk": "Peruntukan Dana",
+                    "subpoints": ["Kerajaan memperuntukkan dana tambahan bersama pihak berkuasa."],
+                }
+            ],
+            "keputusan_mesyuarat": [
+                {
+                    "teks": "Kerajaan bersetuju memperuntukkan dana untuk penduduk.",
+                    "line_id": "L001",
+                    "quote": "Our team will allocate funds for our residents",
+                }
+            ],
+            "tindakan_susulan": [
+                {
+                    "who": "Maya (Ops)",
+                    "what": "Menghantar pek audit pematuhan",
+                    "when": "Tidak dinyatakan",
+                    "line_id": "L002",
+                    "quote": "submit the compliance audit pack by December 18, 2026",
+                }
+            ],
+        }
+        grounded = grounding.ground_minutes_output(parsed, indexed_lines, None)
+        sp_text = grounded["perkara_dibincangkan"][0]["subpoints"][0]
+        self.assertNotIn("kerajaan", sp_text.lower())
+        self.assertNotIn("pihak berkuasa", sp_text.lower())
+        self.assertIn("pihak berkenaan", sp_text.lower())
+
+        # Grounded mention ('government') must NOT be neutralized
+        self.assertIn(
+            "Kerajaan",
+            grounding.neutralize_ungrounded_institutional_entities(
+                "Kerajaan meluluskan geran penyelidikan.", "the government approved the research grant"
+            ),
+        )
+
+        # Explicit calendar date backfilled into Section 4
+        self.assertEqual(len(grounded["tindakan_susulan"]), 1)
+        self.assertEqual(grounded["tindakan_susulan"][0]["sasaran_status"], "18 Disember 2026")
+
+    def test_corporate_polish_casual_manglish_filler_cleanup(self):
+        """
+        Corporate Polish 2: Casual/Manglish exclamations and slang ('Aduh', 'thanks sebab join',
+        'Good job everyone', 'kau', 'jugak', 'tak') are stripped or formalized.
+        """
+        c1 = main.clean_spoken_dialogue_for_minutes("Aduh, itu pengajaran besar bagi pasukan.")
+        self.assertNotIn("aduh", c1.lower())
+        self.assertIn("pengajaran besar", c1.lower())
+
+        c2 = main.clean_spoken_dialogue_for_minutes("Thanks sebab join, kita semak petang ni jugak, esok pagi kau dah boleh uji dan tak perlu tunggu.")
+        low2 = c2.lower()
+        self.assertNotIn("thanks sebab join", low2)
+        self.assertNotIn("jugak", low2)
+        self.assertNotIn(" kau ", f" {low2} ")
+        self.assertIn("petang ini", low2)
+        self.assertIn("sudah boleh", low2)
+        self.assertIn("tidak perlu", low2)
+
+        c3 = main.clean_spoken_dialogue_for_minutes("Good job everyone! Idea mantap untuk fasa seterusnya.")
+        self.assertNotIn("good job", c3.lower())
+        self.assertNotIn("idea mantap", c3.lower())
+
+    def test_corporate_polish_location_guard_floor_cue_and_unassigned_pic_dedup(self):
+        """
+        Corporate Polish 3:
+        - Meeting identifiers ('Meeting 40', 'Siri 39') are rejected as Tempat / Platform.
+        - Immediate in-meeting floor handoff cues ('sila bentangkan ...') fulfilled in the next turn are rejected from Section 4.
+        - Duplicate 'Tidak dinyatakan' action row with >= 0.55 overlap is merged into the named-PIC row.
+        """
+        import grounding
+
+        transcript = (
+            "<v Puan Amina (Pengerusi)>Selamat pagi semua. Hari ini kita mengadakan Meeting 40 bagi semakan kewangan.\n"
+            "<v Puan Amina (Pengerusi)>Encik Badrul, sila bentangkan status kewangan semasa.\n"
+            "<v Encik Badrul (Kewangan)>Terima kasih. Perbelanjaan suku ini berada pada 62 peratus daripada bajet.\n"
+            "<v Encik Badrul (Kewangan)>Saya akan menghantar e-mel pengesahan jadual pembayaran kepada vendor sebelum hari Jumaat.\n"
+        )
+        raw_json = {
+            "title": "MESYUARAT SEMAKAN KEWANGAN SIRI 40",
+            "metadata": {"tempat_platform": "Meeting 40"},
+            "tindakan_susulan": [
+                {
+                    "tindakan": "Menghantar e-mel pengesahan jadual pembayaran kepada vendor",
+                    "pihak_berkaitan": "Tidak dinyatakan",
+                    "sasaran_status": "Tidak dinyatakan",
+                },
+                {
+                    "tindakan": "Menghantar e-mel pengesahan jadual pembayaran kepada pihak vendor",
+                    "pihak_berkaitan": "Encik Badrul (Kewangan)",
+                    "sasaran_status": "Hari Jumaat",
+                },
+            ],
+        }
+        res = main.normalize_sv_minutes_pipeline(raw_json, transcript)
+        self.assertEqual(res.metadata.tempat_platform, "Tidak dinyatakan dengan jelas dalam transkrip")
+
+        # Duplicate 'Tidak dinyatakan' row must be merged with the named-PIC row
+        self.assertEqual(len(res.tindakan_susulan), 1, f"Expected 1 deduplicated action row, got: {res.tindakan_susulan}")
+        self.assertEqual(res.tindakan_susulan[0].pihak_berkaitan, "Encik Badrul (Kewangan)")
+        self.assertIn("jumaat", res.tindakan_susulan[0].sasaran_status.lower())
+
+        # In-meeting floor cue rejected by grounding when fulfilled in next turn
+        indexed_lines = {
+            "L001": {"speaker": "Puan Amina (Pengerusi)", "text": "Encik Badrul, sila bentangkan status kewangan semasa."},
+            "L002": {"speaker": "Encik Badrul (Kewangan)", "text": "Terima kasih. Perbelanjaan suku ini berada pada 62 peratus daripada bajet."},
+        }
+        floor_parsed = {
+            "tindakan_susulan": [
+                {
+                    "who": "Encik Badrul (Kewangan)",
+                    "what": "Membentangkan status kewangan semasa",
+                    "when": "Tidak dinyatakan",
+                    "line_id": "L001",
+                    "quote": "sila bentangkan status kewangan semasa",
+                }
+            ]
+        }
+        grounded_floor = grounding.ground_minutes_output(floor_parsed, indexed_lines, None)
+        self.assertEqual(grounded_floor["tindakan_susulan"], [])
+
+    def test_strip_fabricated_or_wrong_weekday_preserves_valid_weekday(self):
+        """
+        Micro-Fix 1:
+        - Fabricated or calendar-contradicting weekday ('pada hari Isnin, 23 Disember 2026' when Dec 23, 2026 is Wednesday
+          or weekday absent from transcript) is stripped to 'pada 23 Disember 2026'.
+        - Valid grounded weekday ('pada hari Jumaat, 18 Disember 2026' with 'Friday, December 18, 2026' in transcript)
+          is preserved untouched.
+        """
+        import grounding
+
+        # 1. Absent from transcript + calendar contradiction (Dec 23, 2026 is Wednesday, not Monday)
+        tr_no_wd = "We will release the final build on December 23, 2026."
+        self.assertEqual(
+            grounding.sanitize_ungrounded_weekdays("Pelancaran dijadualkan pada hari Isnin, 23 Disember 2026.", tr_no_wd),
+            "Pelancaran dijadualkan pada 23 Disember 2026.",
+        )
+
+        # 2. Even if weekday word appears in transcript, calendar contradiction must still be stripped
+        tr_wrong_wd = "Monday morning we meet, and delivery is December 23, 2026."
+        self.assertEqual(
+            grounding.sanitize_ungrounded_weekdays("Serahan pada hari Isnin, 23 Disember 2026.", tr_wrong_wd),
+            "Serahan pada 23 Disember 2026.",
+        )
+
+        # 3. Valid grounded weekday (Dec 18, 2026 IS Friday and 'Friday' is in transcript) -> preserved
+        tr_valid_wd = "Please submit the compliance pack by Friday, December 18, 2026."
+        self.assertEqual(
+            grounding.sanitize_ungrounded_weekdays("Serahan pada hari Jumaat, 18 Disember 2026.", tr_valid_wd),
+            "Serahan pada hari Jumaat, 18 Disember 2026.",
+        )
+
+    def test_block_opening_agenda_statement_from_section3_decisions(self):
+        """
+        Micro-Fix 2:
+        - Opening agenda statements ('Agenda utama kita hari ini adalah meluluskan...') are rejected from Section 3.
+        - Genuine resolutions ('Baik, mesyuarat bersetuju meluluskan...', 'Export PDF kita confirm masuk Phase 2')
+          remain preserved.
+        """
+        import grounding
+
+        indexed_lines = {
+            "L001": {
+                "speaker": "Pengerusi",
+                "text": "Agenda utama kita hari ini adalah meluluskan perolehan server baharu dan pembaharuan lesen perisian.",
+            },
+            "L005": {
+                "speaker": "Pengerusi",
+                "text": "Baik, mesyuarat bersetuju meluluskan perolehan server baharu.",
+            },
+            "L008": {
+                "speaker": "Ketua Produk",
+                "text": "Export PDF kita confirm masuk Phase 2.",
+            },
+        }
+        parsed = {
+            "keputusan_mesyuarat": [
+                {
+                    "teks": "Meluluskan perolehan server baharu dan pembaharuan lesen perisian.",
+                    "line_id": "L001",
+                    "quote": "Agenda utama kita hari ini adalah meluluskan perolehan server baharu dan pembaharuan lesen perisian",
+                },
+                {
+                    "teks": "Mesyuarat bersetuju meluluskan perolehan server baharu.",
+                    "line_id": "L005",
+                    "quote": "mesyuarat bersetuju meluluskan perolehan server baharu",
+                },
+                {
+                    "teks": "Eksport PDF disahkan masuk Fasa 2.",
+                    "line_id": "L008",
+                    "quote": "Export PDF kita confirm masuk Phase 2",
+                },
+            ]
+        }
+        grounded = grounding.ground_minutes_output(parsed, indexed_lines, None)
+        self.assertEqual(len(grounded["keputusan_mesyuarat"]), 2)
+        joined = " ".join(grounded["keputusan_mesyuarat"]).lower()
+        self.assertNotIn("pembaharuan lesen perisian", joined)
+        self.assertIn("perolehan server baharu", joined)
+        self.assertIn("fasa 2", joined)
+
+    def test_section4_action_cell_applies_dialogue_cleanup(self):
+        """
+        Micro-Fix 3:
+        - Casual/Manglish slang ('petang ni jugak', 'kau', 'dah boleh') inside Section 4 action cells
+          is cleaned via clean_spoken_dialogue_for_minutes().
+        - Technical terms ('seeder script', 'staging database', 'Swagger', 'Figma') and deadlines remain intact.
+        """
+        transcript = (
+            "<v Puan Amina (Lead)>Selamat pagi semua. Hari ini kita semak persediaan ujian integrasi.\n"
+            "<v Encik Danial (Backend)>Saya akan run seeder script dekat staging database petang ni jugak, so esok pagi kau dah boleh start buat test case guna Swagger dan Figma.\n"
+        )
+        raw_json = {
+            "title": "MESYUARAT PERSEDIAAN UJIAN INTEGRASI",
+            "tindakan_susulan": [
+                {
+                    "tindakan": "Run seeder script dekat staging database petang ni jugak, so esok pagi kau dah boleh start buat test case guna Swagger dan Figma",
+                    "pihak_berkaitan": "Encik Danial (Backend)",
+                    "sasaran_status": "Petang ini",
+                }
+            ],
+        }
+        res = main.normalize_sv_minutes_pipeline(raw_json, transcript)
+        self.assertEqual(len(res.tindakan_susulan), 1)
+        task_txt = res.tindakan_susulan[0].tindakan
+        task_low = task_txt.lower()
+        self.assertNotIn("jugak", task_low)
+        self.assertNotIn("petang ni", task_low)
+        self.assertNotIn(" kau ", f" {task_low} ")
+        self.assertNotIn(" dah boleh", f" {task_low}")
+        self.assertIn("sudah boleh", task_low)
+        self.assertIn("seeder script", task_low)
+        self.assertIn("staging database", task_low)
+        self.assertIn("Swagger", task_txt)
+        self.assertIn("Figma", task_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

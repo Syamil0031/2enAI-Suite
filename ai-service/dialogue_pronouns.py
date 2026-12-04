@@ -118,6 +118,9 @@ def clean_spoken_dialogue_for_minutes(text: str) -> str:
             r'selamat\s+(?:pagi|petang|tengah\s+hari|malam)|'
             r'assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|'
             r'salam\s+sejahtera|good\s+(?:morning|afternoon|evening)|hai|hello|'
+            r'aduh|alamak|wah|idea\s+mantap|mantap|'
+            r'good\s+job(?:\s+(?:everyone|all|team|semua))?|well\s+done(?:\s+(?:everyone|all|team|semua))?|'
+            r'thanks\s+(?:sebab|for)\s+(?:join(?:ing)?|coming|attending)|'
             r'difahami|baik(?:lah)?|faham|betul|cemerlang|bagus|cantik|cun|noted|alright|terima\s+kasih'
             r')(?:\s+(?:tuan|puan|encik|cik|dr\.?|ir\.?|ts\.?|hj\.?|hjh\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|datuk|dato\'?|tan\s+sri|semua|guys|team)(?:\s+[A-Z][a-zA-Z.\'\-]+){0,3}|\s+semua|\s+[A-Z][a-zA-Z]{2,20}(?!\.))?[\s.,!]+)+',
             '',
@@ -145,6 +148,17 @@ def clean_spoken_dialogue_for_minutes(text: str) -> str:
         ).strip()
         if s == prev:
             break
+    # Formalize stray casual/Manglish slang tokens if they leaked into minutes bullets
+    s = re.sub(r'\bthanks\s+(?:sebab|for)\s+(?:join(?:ing)?|coming|attending)\b[.,!\s]*', '', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bgood\s+job(?:\s+(?:everyone|all|team|semua))?\b[.,!\s]*', '', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bjugak\b', 'juga', s, flags=re.IGNORECASE)
+    s = re.sub(r'\btak\s+([a-zA-Z]{3,})', r'tidak \1', s, flags=re.IGNORECASE)
+    s = re.sub(r'\b(petang|pagi|malam|hari|minggu|bulan)\s+ni\b', r'\1 ini', s, flags=re.IGNORECASE)
+    s = re.sub(r'\b(benda|isu|kes|perkara|projek|sistem|modul|bahagian|masa|minggu|bulan)\s+tu\b', r'\1 itu', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bdah\s+(boleh|siap|selesai|hantar|buat|ada|jalan|naik|masuk|settle|lulus|confirm)\b', r'sudah \1', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bkau\b', 'pasukan', s, flags=re.IGNORECASE)
+    s = re.sub(r'\baku\b', 'pasukan', s, flags=re.IGNORECASE)
+    s = re.sub(r'\s+', ' ', s).strip()
     if s and (s != orig_s or (orig_s and orig_s[0].isupper())):
         s = re.sub(r'^([^A-Za-z]*)([a-z])', lambda m: m.group(1) + m.group(2).upper(), s, count=1)
     return s
@@ -281,7 +295,17 @@ def clean_third_person_pronouns(text: str) -> str:
         s,
         flags=re.IGNORECASE,
     )
-    s = re.sub(r'\bkita\b', 'syarikat', s, flags=re.IGNORECASE)
+    # Context-aware 'kita' normalization: never blindly map conversational 'kita' to 'syarikat'
+    s = re.sub(r'\bkita\s+mulakan\b', 'pasukan memulakan', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bkita\s+(?:nak|mahu|hendak)\b', 'pasukan ingin', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bkita\s+(?:ber)?jumpa\b', 'pasukan akan berjumpa', s, flags=re.IGNORECASE)
+    s = re.sub(
+        r'\bkita\s+((?:juga\s+)?(?:merancang|menyasarkan|melancarkan|mempunyai|menggunakan|memerlukan|menerima|mencapai|mengekalkan|melaksanakan|menjalankan|menguatkuasakan)\b)',
+        r'syarikat \1',
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(r'\bkita\b', 'pasukan', s, flags=re.IGNORECASE)
     s = re.sub(r'\bpihak\s+kami\b', 'pasukan', s, flags=re.IGNORECASE)
     s = re.sub(r'\b(?:saya|kami)\b', 'pasukan', s, flags=re.IGNORECASE)
     s = re.sub(r'^pihaknya\b', 'Pasukan', s, flags=re.IGNORECASE)

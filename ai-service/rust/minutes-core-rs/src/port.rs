@@ -322,6 +322,11 @@ pub fn clean_common_bm_typos(mut text: String) -> Result<String, String> {
             (r"(?i)\bdilaksana\b", None, "dilaksanakan"),
             (r"(?i)\bdikirimkan\b", None, "dihantarkan"),
             (r"(?i)\bdikirim\b", None, "dihantar"),
+            (r"(?i)\bminat\s+mesyuarat\b", None, "minit mesyuarat"),
+            (r"(?i)\bresmi\b", None, "rasmi"),
+            (r"(?i)\bkebijakan\b", None, "dasar"),
+            (r"(?i)\btata\s+letak\b", None, "susun atur"),
+            (r"(?i)\bdisederhanakan\b", None, "dipermudah"),
         ];
         let mut out = Vec::with_capacity(specs.len());
         for &(pat, literal, cp) in specs {
@@ -335,6 +340,9 @@ pub fn clean_common_bm_typos(mut text: String) -> Result<String, String> {
         Regex::new(
             r"(?i)\bmengongsikan\s+((?:menyediakan|menyiapkan|menghantar|menyerahkan|melengkapkan|mengemas\s+kini|memuktamadkan|melaksanakan|menjalankan|menerbitkan|mengedarkan)\b)",
         )
+    });
+    static RE_PUKUL_CLOCK: ReSlot = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(pukul)(\s+\d{1,2}(?:[.:]\d{2})?\b)")
     });
 
     let rules = RULES.as_ref().map_err(|e| format!("RuntimeError: {e}"))?;
@@ -356,6 +364,13 @@ pub fn clean_common_bm_typos(mut text: String) -> Result<String, String> {
             let matched = caps.get(0).map(|m| m.as_str()).unwrap_or_default();
             let second = caps.get(1).map(|m| m.as_str()).unwrap_or_default();
             case_preserve(matched, second)
+        })
+        .into_owned();
+    text = re(&RE_PUKUL_CLOCK)?
+        .replace_all(&text, |caps: &Captures<'_>| {
+            let word = caps.get(1).map(|m| m.as_str()).unwrap_or_default();
+            let tail = caps.get(2).map(|m| m.as_str()).unwrap_or_default();
+            format!("{}{}", case_preserve(word, "jam"), tail)
         })
         .into_owned();
     let acr = re(&RE_ACRONYM)?;
@@ -809,6 +824,21 @@ static VALID_NUMBER_PREFIX_NOUNS: &[&str] = &[
     "v",
     "bahagian",
     "seksyen",
+    "siri",
+    "series",
+    "bil",
+    "bil.",
+    "bilangan",
+    "kali",
+    "ke",
+    "no",
+    "no.",
+    "tahun",
+    "sesi",
+    "mesyuarat",
+    "batch",
+    "kohort",
+    "gelombang",
 ];
 
 /// Port of `trim_dangling_heading_tail` (`minutes_core.py:329`).

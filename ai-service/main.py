@@ -169,7 +169,9 @@ from grounding import (
     has_decision_stem,
     index_transcript_lines,
     is_no_action_meeting,
+    neutralize_ungrounded_institutional_entities,
     normalize_malay_asr_transcript,
+    sanitize_ungrounded_weekdays,
     strip_trailing_dangling_prepositions,
     validate_ollama_host,
 )
@@ -3240,19 +3242,36 @@ def _strip_leading_greetings_safe(text: str) -> str:
     return s
 
 
+_LATEX_INLINE_RE = re.compile(r'\$(?!\d+(?:[.,]\d+)?\s)([^$\n]{1,60}?)(?<!\s)\$')
+
+
+def sanitize_latex_math_wrappers(text: str) -> str:
+    """Strip inline LaTeX $...$ wrappers (e.g. $UTC+8$ -> UTC+8) without affecting RM or USD currency."""
+    if not text or "$" not in text:
+        return text
+    return _LATEX_INLINE_RE.sub(lambda m: m.group(1).replace(r"\%", "%"), text)
+
+
 def sanitize_minutes_text_artifacts(text: str, has_syarikat_in_transcript: bool = True) -> str:
     """
     Final post-processing text sanitizer run before PDF/DOCX rendering:
+    - Strips inline LaTeX $...$ wrappers (`$UTC+8$` -> `UTC+8`) without affecting `RM` currency
     - Normalizes OCR/LLM acronym typos (`loT` -> `IoT`, `Al` -> `AI` in technical context, never inside `Al-Fatihah` / `Al-Sultan` / `Al-Bukhari`)
+    - Fixes ungrammatical pronoun artifacts (`syarikat mulakan`, `syarikat nak`, `syarikat jumpa`) unconditionally
     - Eliminates any remaining ungrounded `syarikat` tokens introduced by `clean_third_person_pronouns` when `has_syarikat_in_transcript` is False
     - Fixes lowercase sentence starts after a sentence-ending period (`. tetapkan` -> `. Tetapkan`)
     - Collapses double spaces and trims dangling punctuation
     """
     if not text:
         return ""
-    s = text.strip()
+    s = sanitize_latex_math_wrappers(text.strip())
     s = re.sub(r'\bloT\b', 'IoT', s)
     s = re.sub(r'\bAl\b(?!-)(?=\s+(?:dalam|dan|atau|untuk|bagi|yang|ini|itu|tersebut|generatif|moden|tempatan)\b|[.,;:])', 'AI', s)
+    # Unconditional guard against ungrammatical 'syarikat' + conversational verbs
+    s = re.sub(r'\bsyarikat\s+mulakan\b', 'pasukan memulakan', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bsyarikat\s+nak\b', 'pasukan ingin', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bsyarikat\s+(?:ber)?jumpa\b', 'pasukan akan berjumpa', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bsyarikat\s+start\b', 'pasukan memulakan', s, flags=re.IGNORECASE)
     if not has_syarikat_in_transcript:
         s = re.sub(r'\bpihak\s+syarikat\b', 'pihak pengurusan', s, flags=re.IGNORECASE)
         s = re.sub(
@@ -3391,8 +3410,30 @@ def normalize_sv_minutes_pipeline(
     ).strip()
 
     # 2. Metadata Normalization & Grounding
+    # Restrict Tarikh / Masa metadata grounding strictly to opening turns ([L001]-[L003])
+    # or explicit meeting-opening phrasing so mid-meeting maintenance/deadline dates never leak.
+    opening_date_parts: List[str] = []
+    if turns:
+        for _, u_open in turns[:3]:
+            if u_open:
+                opening_date_parts.append(u_open.lower())
+        explicit_open_pat = re.compile(
+            r'\b(?:pada\s+hari\s+ini|mesyuarat\s+[^.!?\n]{0,60}?\bdiadakan\s+pada|'
+            r'sesi\s+[^.!?\n]{0,40}?\bdiadakan\s+pada|meeting\s+(?:is\s+|was\s+)?held\s+on|'
+            r'today(?:\'s)?\s+meeting)\b',
+            re.IGNORECASE,
+        )
+        for _, u_all in turns[3:]:
+            for s_open in _split_sentences(u_all):
+                if explicit_open_pat.search(s_open):
+                    opening_date_parts.append(s_open.lower())
+    else:
+        non_empty_lines = [ln.strip().lower() for ln in transcript.splitlines() if ln.strip() and not ln.strip().upper().startswith("WEBVTT")]
+        opening_date_parts.extend(non_empty_lines[:3])
+    opening_date_scope = " ".join(opening_date_parts)
+
     raw_meta = raw_json.get("metadata") or {}
-    tarikh_masa = str(raw_meta.get("tarikh_masa") or "").strip()
+    tarikh_masa = sanitize_latex_math_wrappers(str(raw_meta.get("tarikh_masa") or "").strip())
     date_hallucinated = False
 
     # Ignore greeting phrases ("Selamat pagi", "Selamat petang", "Selamat tengah hari") so bare "Petang"/"Pagi" never leaks as Tarikh/Masa
@@ -3411,21 +3452,32 @@ def normalize_sv_minutes_pipeline(
     ):
         date_hallucinated = True
 
-    # Check for hallucinated year
+    # Check for hallucinated or mid-meeting-only year, timezone, month, weekday, or day number
     if not date_hallucinated:
         for yr in re.findall(r'\b(?:19|20)\d{2}\b', tarikh_masa):
-            if yr not in transcript_lower:
+            if yr not in opening_date_scope:
                 date_hallucinated = True
                 break
     if not date_hallucinated:
         for tz in re.findall(r'\b(wib|wita|wit|myt|utc|gmt)\b', tarikh_masa, re.IGNORECASE):
-            if tz.lower() not in transcript_lower:
+            if tz.lower() not in opening_date_scope:
                 date_hallucinated = True
                 break
     if not date_hallucinated:
         months_re = r'\b(januari|februari|mac|april|mei|jun|julai|ogos|september|oktober|november|disember|january|february|march|may|june|july|august|october|december)\b'
         for mon in re.findall(months_re, tarikh_masa, re.IGNORECASE):
-            if not re.search(r'\b' + re.escape(mon.lower()) + r'\b', transcript_lower):
+            if not re.search(r'\b' + re.escape(mon.lower()) + r'\b', opening_date_scope):
+                date_hallucinated = True
+                break
+    if not date_hallucinated:
+        weekdays_re = r'\b(isnin|selasa|rabu|khamis|jumaat|sabtu|ahad|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b'
+        for wk in re.findall(weekdays_re, tarikh_masa, re.IGNORECASE):
+            if not re.search(r'\b' + re.escape(wk.lower()) + r'\b', opening_date_scope):
+                date_hallucinated = True
+                break
+    if not date_hallucinated and tarikh_masa_no_greeting:
+        for num_tok in re.findall(r'\b\d{1,2}\b', tarikh_masa_no_greeting):
+            if not re.search(r'(?<!\d)' + re.escape(num_tok) + r'(?!\d)', opening_date_scope):
                 date_hallucinated = True
                 break
     if not date_hallucinated and tarikh_masa:
@@ -3449,7 +3501,16 @@ def normalize_sv_minutes_pipeline(
     tempat_platform = str(raw_meta.get("tempat_platform") or "").strip()
     low_tempat = tempat_platform.lower()
     ungrounded_platforms = ["webvtt", "web vtt", "zoom", "teams", "google meet", "skype", "online", "sv malaysia", "secara maya", "virtual"]
-    if any(b in low_tempat for b in ungrounded_platforms) and not any(b in transcript_lower for b in ["zoom", "teams", "google meet", "skype", "secara maya", "atas talian", "online"]):
+    is_meeting_identifier = bool(
+        re.match(
+            r'^(?:meeting\s*#?\d+|mesyuarat\b.*|siri\s*#?\d+|bil\.?\s*\d+|sesi\s*#?\d+)$',
+            tempat_platform,
+            re.IGNORECASE,
+        )
+    )
+    if is_meeting_identifier:
+        tempat_platform = default_not_stated
+    elif any(b in low_tempat for b in ungrounded_platforms) and not any(b in transcript_lower for b in ["zoom", "teams", "google meet", "skype", "secara maya", "atas talian", "online"]):
         tempat_platform = default_not_stated
     elif not tempat_platform or "tidak dinyatakan" in low_tempat or is_placeholder_or_template(tempat_platform):
         tempat_platform = default_not_stated
@@ -4706,8 +4767,10 @@ def normalize_sv_minutes_pipeline(
                 r'putuskan\s+untuk\s+[^.\n]+|'
                 r'luluskan\s+(?:peruntukan|perolehan)\s+[^.\n]+|'
                 r'menangguhkan\s+tarikh\s+[^.\n]+|'
-                r'hold\s+dulu\s+[^.\n]+'
+                r'hold\s+dulu\s+[^.\n]+|'
+                r'confirm\s+(?:masuk\s+(?:phase|fasa)\s+[a-z0-9]+|tangguh|defer|proceed|guna|pakai)[^.\n]*'
                 r')|'
+                r'(?:[A-Za-z0-9\s]{2,40}\s+)?(?:kita\s+)?confirm\s+masuk\s+(?:phase|fasa)\s+[a-z0-9]+[^.\n]*|'
                 r'proceed\s+(?:je\s+lah|lah|terus)?\s*dengan\s+[^.\n]+|'
                 r'(?:saya|kami)\s+(?:juga\s+)?telah\s+mengemas\s+kini\s+pekerja\s+latar\s+belakang\s+supaya\s+[^.\n]+|'
                 r'(?:saya|kami)\s+telah\s+menambah\s+\d+\s+pekerja\s+[^.\n]+|'
@@ -5301,10 +5364,27 @@ def normalize_sv_minutes_pipeline(
 
     # Fix 2 Guardrail: Scan transcript turns for Chairperson Delegation + Assignee Confirmation pairs
     # ("Speaker A says Person B will do X on Thursday" + "Person B says report will be ready Thursday evening with Y")
+    _floor_handoff_scan_pat = re.compile(
+        r'\b(?:sila\s+(?:bentang(?:kan)?|kongsikan|mulakan\s+pembentangan|teruskan\s+pembentangan)|'
+        r'boleh\s+(?:bentang(?:kan)?|kongsikan)\s+sekarang|'
+        r'dipersilakan\s+(?:untuk\s+)?(?:membentang(?:kan)?|berkongsi)|'
+        r'over\s+to\s+you|the\s+floor\s+is\s+yours)\b',
+        re.IGNORECASE,
+    )
     for idx_t, (spk, utt) in enumerate(turns if not is_explicit_no_action_meeting else []):
         delegated_assignee = detect_delegated_target(utt, spk, explicit_speakers)
         if not delegated_assignee:
             continue
+        # Skip immediate in-meeting floor handoff cues fulfilled within the next 1-2 turns
+        if _floor_handoff_scan_pat.search(utt) and not dl_pat.search(mask_non_deadline_temporal_tokens(utt)):
+            curr_spk_low = re.sub(r'\(.*?\)', '', spk).strip().lower()
+            fulfilled_live = any(
+                len(turns[n_i][1].split()) >= 4
+                and re.sub(r'\(.*?\)', '', turns[n_i][0]).strip().lower() != curr_spk_low
+                for n_i in range(idx_t + 1, min(idx_t + 3, len(turns)))
+            )
+            if fulfilled_live:
+                continue
         # Never treat a first-person commitment ('Saya akan ... bersama Puan X') as a delegation to Puan X
         del_clean_chk = re.sub(r'\(.*?\)', '', delegated_assignee).strip().lower()
         del_toks_chk = [t for t in del_clean_chk.split() if len(t) > 2 and t not in {'encik', 'puan', 'cik', 'tuan', 'dr', 'prof'}]
@@ -5315,27 +5395,53 @@ def normalize_sv_minutes_pipeline(
             continue
         del_task_phrase = ""
         del_dl = "Tidak dinyatakan"
-        for del_sent in _split_sentences(utt):
+        del_sents = _split_sentences(utt)
+        del_name_toks = [
+            tok for tok in re.sub(r'\(.*?\)', '', delegated_assignee).strip().split()
+            if len(tok) > 2 and tok.lower().rstrip('.') not in {"encik", "puan", "cik", "tuan", "dr", "prof", "datuk", "dato", "tan", "sri"}
+        ]
+        name_alt = "|".join(re.escape(t) for t in del_name_toks) if del_name_toks else ""
+        for s_idx, del_sent in enumerate(del_sents):
             if _is_question_or_transition_sentence(del_sent):
                 continue
             m_del_act = re.search(
                 r'\b(?:encik|puan|cik|tuan|dr\.?|prof\.?)?\s*[A-Z][a-zA-Z]{2,}\s+akan\s+(?!di[a-z]{3,}\b|siap\b|selesai\b)([^.!?\n]+)',
                 del_sent
             )
-            if not m_del_act:
+            if not m_del_act and name_alt:
+                # Vocative comma/colon delegation ('[Nama B], sila sediakan...', '[Nama B], tolong pastikan...')
+                m_del_act = re.search(
+                    r'\b(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?(?:' + name_alt + r')'
+                    r'(?:\s*\([^)]*\))?\s*[,:]\s*(?:(?:sila|tolong|mohon|please|kindly|pula|juga|kena|boleh)\s+)?'
+                    r'(' + _CASUAL_ACTION_VERB_PAT + r'\b[^.!?\n]+)',
+                    del_sent,
+                    re.IGNORECASE,
+                )
+            if not m_del_act and name_alt:
                 # Casual Malay/Manglish delegation without 'akan' (e.g. '<Name> hantar ...', '<Name> check ... dan fix ...')
-                del_name_toks = [
-                    tok for tok in re.sub(r'\(.*?\)', '', delegated_assignee).strip().split()
-                    if len(tok) > 2 and tok.lower().rstrip('.') not in {"encik", "puan", "cik", "tuan", "dr", "prof", "datuk", "dato", "tan", "sri"}
-                ]
-                if del_name_toks:
-                    name_alt = "|".join(re.escape(t) for t in del_name_toks)
-                    m_del_act = re.search(
-                        r'\b(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?(?:' + name_alt + r')'
-                        r'(?:\s+(?:pula|juga|kena|tolong|boleh))?\s+(' + _CASUAL_ACTION_VERB_PAT + r'\b[^.!?\n]+)',
-                        del_sent,
-                        re.IGNORECASE
-                    )
+                m_del_act = re.search(
+                    r'\b(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?(?:' + name_alt + r')'
+                    r'(?:\s+(?:pula|juga|kena|tolong|boleh))?\s+(' + _CASUAL_ACTION_VERB_PAT + r'\b[^.!?\n]+)',
+                    del_sent,
+                    re.IGNORECASE
+                )
+            if not m_del_act and name_alt and s_idx + 1 < len(del_sents):
+                # Cross-sentence delegation within the same turn ('... [Nama B]. Sila sediakan...')
+                if re.search(r'\b(?:' + name_alt + r')\b', del_sent, re.IGNORECASE):
+                    next_s = del_sents[s_idx + 1]
+                    if not _is_question_or_transition_sentence(next_s):
+                        m_cross = re.search(
+                            r'^(?:sila|tolong|mohon|please|kindly)\s+([^.!?\n]+)',
+                            next_s.strip(),
+                            re.IGNORECASE,
+                        ) or re.search(
+                            r'^((?:pastikan|sediakan|siapkan|hantar|semak|kemas\s+kini|susuli|hubungi)\b[^.!?\n]+)',
+                            next_s.strip(),
+                            re.IGNORECASE,
+                        )
+                        if m_cross:
+                            m_del_act = m_cross
+                            del_sent = next_s
             if m_del_act:
                 del_task_phrase = _clean_extracted_action_phrase(m_del_act.group(1).strip())
                 dm_del = dl_pat.search(mask_non_deadline_temporal_tokens(del_sent))
@@ -5580,16 +5686,27 @@ def normalize_sv_minutes_pipeline(
             is_prev_delegator_of_a = spk_clean in delegator_to_assignees.get(prev_spk, set())
             is_a_delegator_of_prev = prev_spk in delegator_to_assignees.get(spk_clean, set())
             exact_same_task_dup = (a.tindakan.strip().lower() == prev_a.tindakan.strip().lower())
+            prev_is_unassigned = (not prev_spk or "tidak dinyatakan" in prev_spk)
+            a_is_unassigned = (not spk_clean or "tidak dinyatakan" in spk_clean)
+            unassigned_overlap_dup = (
+                (prev_is_unassigned != a_is_unassigned)
+                and stem_subset_or_high_ov
+            )
             cross_delegation_dup = (
                 ((is_prev_delegator_of_a or is_a_delegator_of_prev)
                  and (overlap >= 2 or (overlap >= 1 and either_passive_or_weak) or (a_dl_days and a_dl_days == prev_dl_days) or stem_subset_or_high_ov))
                 or exact_same_task_dup
+                or unassigned_overlap_dup
             )
             if same_owner_dup or cross_delegation_dup:
                 is_dup = True
-                # Always keep the named executor (never the delegator or chairperson)
+                # Always keep the named executor (never the delegator, chairperson, or 'Tidak dinyatakan')
                 chair_clean = re.sub(r'\(.*?\)', '', turns[0][0]).strip().lower() if turns else ""
-                if is_prev_delegator_of_a or (exact_same_task_dup and chair_clean and prev_spk == chair_clean and spk_clean != chair_clean):
+                if (
+                    (prev_is_unassigned and not a_is_unassigned)
+                    or is_prev_delegator_of_a
+                    or (exact_same_task_dup and chair_clean and prev_spk == chair_clean and spk_clean != chair_clean)
+                ):
                     prev_a.pihak_berkaitan = a.pihak_berkaitan
                     seen_dedup[idx] = (spk_clean, prev_terms, prev_a)
                 # Prefer richer active-voice task description (active verb + explicit object + higher word count)
@@ -5708,6 +5825,10 @@ def normalize_sv_minutes_pipeline(
         clean_dec = ["Tiada ketetapan rasmi baharu yang direkodkan selain perkara yang dibincangkan."]
     sanitized_actions: List[ActionRow] = []
     for a in cleaned_actions:
+        if a.tindakan:
+            cleaned_dialogue_task = clean_spoken_dialogue_for_minutes(a.tindakan)
+            if cleaned_dialogue_task and not is_invalid_or_bare_action_task(cleaned_dialogue_task):
+                a.tindakan = cleaned_dialogue_task
         if contains_leaked_placeholder(a.tindakan) or is_invalid_or_bare_action_task(a.tindakan):
             continue
         if contains_leaked_placeholder(a.pihak_berkaitan):
@@ -5738,15 +5859,43 @@ def normalize_sv_minutes_pipeline(
             meta_obj.fokus_mesyuarat = "; ".join(topic_titles[:2])
         else:
             meta_obj.fokus_mesyuarat = "Kemajuan perbincangan, ketetapan serahan dan perancangan tindakan susulan"
-    clean_ucapan = [sanitize_minutes_text_artifacts(u, has_syarikat_in_transcript) for u in clean_ucapan if u]
+    meta_obj.tarikh_masa = sanitize_ungrounded_weekdays(meta_obj.tarikh_masa, transcript)
+    clean_ucapan = [
+        sanitize_ungrounded_weekdays(sanitize_minutes_text_artifacts(u, has_syarikat_in_transcript), transcript)
+        for u in clean_ucapan if u
+    ]
     cleaned_perkara = [
         TopicDiscussion(
-            tajuk=sanitize_minutes_text_artifacts(tp.tajuk, has_syarikat_in_transcript).rstrip('.'),
-            subpoints=[sanitize_minutes_text_artifacts(sp, has_syarikat_in_transcript) for sp in tp.subpoints if sp]
+            tajuk=sanitize_ungrounded_weekdays(
+                neutralize_ungrounded_institutional_entities(
+                    sanitize_minutes_text_artifacts(tp.tajuk, has_syarikat_in_transcript).rstrip('.'),
+                    transcript_lower,
+                ),
+                transcript,
+            ),
+            subpoints=[
+                sanitize_ungrounded_weekdays(
+                    neutralize_ungrounded_institutional_entities(
+                        sanitize_minutes_text_artifacts(sp, has_syarikat_in_transcript),
+                        transcript_lower,
+                    ),
+                    transcript,
+                )
+                for sp in tp.subpoints if sp
+            ]
         )
         for tp in cleaned_perkara
     ]
-    clean_dec = [sanitize_minutes_text_artifacts(d, has_syarikat_in_transcript) for d in clean_dec if d]
+    clean_dec = [
+        sanitize_ungrounded_weekdays(
+            neutralize_ungrounded_institutional_entities(
+                sanitize_minutes_text_artifacts(d, has_syarikat_in_transcript),
+                transcript_lower,
+            ),
+            transcript,
+        )
+        for d in clean_dec if d
+    ]
     # Final post-normalization Section 3 gate (right before PDF/DOCX rendering):
     # Reject pure opening status lines or metric/statistic findings unless an explicit decision stem is present.
     _final_sec3_status_noise_pat = re.compile(
@@ -5765,9 +5914,14 @@ def normalize_sv_minutes_pipeline(
             else "Mesyuarat mengambil maklum pembentangan laporan dan status semasa tanpa ketetapan baharu."
         ]
     for a in cleaned_actions:
-        a.tindakan = strip_trailing_dangling_prepositions(
-            sanitize_minutes_text_artifacts(a.tindakan, has_syarikat_in_transcript).rstrip('.')
+        a.tindakan = sanitize_ungrounded_weekdays(
+            strip_trailing_dangling_prepositions(
+                sanitize_minutes_text_artifacts(a.tindakan, has_syarikat_in_transcript).rstrip('.')
+            ),
+            transcript,
         )
+        if a.sasaran_status and a.sasaran_status != "Tidak dinyatakan":
+            a.sasaran_status = sanitize_ungrounded_weekdays(a.sasaran_status, transcript)
         # Final deadline column overflow guard: ensure sasaran_status never holds a full sentence or > 48 chars
         if a.sasaran_status and a.sasaran_status != "Tidak dinyatakan":
             if " & " in a.sasaran_status:
@@ -6134,12 +6288,14 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
         "PERATURAN EKSTRAKSI & ANTI-HALUSINASI KETAT:\n"
         "- SIFAR REKAAN / CLOSED-WORLD ASSUMPTION: Setiap nama individu, jabatan, bahagian, vendor, organisasi, angka, mata wang (RM), peratusan, tarikh, dan keputusan MESTI wujud secara eksplisit dalam transkrip. DILARANG KERAS mengandaikan atau mereka-reka pihak luar, angka baharu, atau nama unit dalaman yang tidak disebut. Jika tarikh atau lokasi tidak disebut, tulis 'Tidak dinyatakan dengan jelas dalam transkrip'. Kekalkan akronim asal dan arah perbandingan angka yang tepat.\n"
         "- TIADA PENCAMPURAN ENTITI MERENTAS TOPIK: Jangan tarik kata kunci atau entiti daripada satu topik ke dalam topik lain melainkan dikaitkan secara eksplisit dalam dialog tersebut.\n"
-        "- RESOLUSI KATA GANTI NAMA & SUBJEK LENGKAP: Gantikan semua kata ganti nama ('saya', 'kami', 'kita', 'dia', 'ia', 'syarikatnya') dengan nama sebenar penutur atau jawatan/peranan. DILARANG menggunakan 'Ia' untuk manusia. Setiap ayat mestilah Bahasa Melayu Malaysia rasmi (standard DBP — elakkan kosa kata Bahasa Indonesia seperti 'sepeda', 'publik', 'diperbolehkan', 'saat', 'dikirim') yang lengkap, berfakta, dan diakhiri tanda noktah (.).\n"
+        "- RESOLUSI KATA GANTI NAMA & BAHASA MELAYU MALAYSIA (DBP): Gantikan semua kata ganti nama ('saya', 'kami', 'kita', 'dia', 'ia', 'syarikatnya') dengan nama penutur, jawatan, atau ayat pasif formal ('Mesyuarat dimulakan...', 'Pasukan membincangkan...'). DILARANG menggunakan 'Ia' untuk manusia atau 'syarikat' bagi kata kerja harian. WAJIB gunakan Bahasa Melayu Malaysia rasmi (DBP) — DILARANG istilah Indonesia ('resmi'->'rasmi', 'kebijakan'->'dasar', 'tata letak'->'susun atur', 'disederhanakan'->'dipermudah', 'pukul'->'jam', 'sepeda', 'publik', 'diperbolehkan', 'saat', 'dikirim'). Terjemahkan input Inggeris/Manglish kepada BM rasmi (termasuk Seksyen 4) tanpa mereka-reka entiti ('Kerajaan', dll.) atau menggunakan simbol LaTeX ($...$).\n"
+        "- GAYA KORPORAT FORMAL: Tulis semula dialog santai/Manglish kepada Bahasa Melayu korporat yang formal; DILARANG menyalin slanga, kata seru, atau ayat sembang mentah.\n"
         "- TIADA TAFSIRAN BERLEBIHAN: Laporkan HANYA fakta, kenyataan, dan keputusan yang disebut secara eksplisit dalam transkrip tanpa penilaian subjektif."
     )
 
     sec2_instruction = (
         "TUGASAN SEKSYEN 1, 2 & PENUTUP SAHAJA (JSON: title, metadata, ucapan_pengerusi, perkara_dibincangkan, penutup):\n"
+        "- metadata.tarikh_masa: Ekstrak HANYA daripada baris pembukaan ([L001]-[L003]) atau ungkapan pembukaan mesyuarat; JANGAN ambil tarikh tugasan atau penyelenggaraan masa hadapan.\n"
         "- ucapan_pengerusi: Wacana ketiga formal ('Pengerusi mengalu-alukan...'). Jangan salin sapaan lisan verbatim.\n"
         "- perkara_dibincangkan: Rangkum SEMUA kemas kini status penting dan topik perbincangan mengikut urutan kronologi penuh dari awal hingga akhir transkrip. Setiap 'tajuk' mestilah neutral dan tepat. Setiap 'subpoints' wajib berupa ayat fakta lengkap bersama angka/metrik sebenar dan diletakkan di bawah subtopik yang betul sahaja.\n"
         "Hasilkan JSON Seksyen 2 sekarang."
@@ -6147,17 +6303,18 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
 
     sec3_instruction = (
         "TUGASAN SEKSYEN 3 SAHAJA (JSON: keputusan_mesyuarat):\n"
-        "- Ekstrak 2 hingga 4 item ringkas yang merangkumi HANYA keputusan konkrit, kelulusan rasmi, pelan pelaksanaan/rilis yang dipersetujui, ketetapan dasar, had kelulusan, sasaran kuantitatif, atau arahan wajib yang dinyatakan secara eksplisit dalam transkrip.\n"
+        "- Ekstrak 2 hingga 4 item ringkas yang merangkumi HANYA keputusan konkrit, kelulusan rasmi, pengesahan skop/penangguhan fasa (cth: disahkan masuk Fasa 2), pelan pelaksanaan/rilis yang dipersetujui, ketetapan dasar, had kelulusan, sasaran kuantitatif, atau arahan wajib yang dinyatakan secara eksplisit dalam transkrip.\n"
         "- WAJIB sertakan 'line_id' (contohnya 'L012') dan 'quote' (petikan verbatim tepat daripada baris tersebut) bagi SETIAP item keputusan.\n"
-        "- DILARANG KERAS mereka-reka status 'diluluskan', angka yang tiada dalam baris dipetik, atau ayat serpihan pendek.\n"
+        "- DILARANG KERAS mereka-reka status 'diluluskan' bagi item yang masih menunggu semakan/kelulusan, angka yang tiada dalam baris dipetik, atau ayat serpihan pendek.\n"
         "Hasilkan JSON Seksyen 3 sekarang."
     )
 
     sec4_instruction = (
         "TUGASAN SEKSYEN 4 SAHAJA (JSON 5W1H: tindakan_susulan):\n"
         "- Ekstrak HANYA tindakan susulan masa hadapan yang konkrit yang ditugaskan atau ditawarkan oleh penutur (utamakan komitmen penutupan di bahagian akhir mesyuarat berbanding peringatan dasar awal).\n"
+        "- PERATURAN DELEGASI & PERMINTAAN: (a) Jika Penutur A mengarahkan Individu B ('sila', 'tolong', 'pastikan', 'sediakan', 'assign', '[Nama B], ...'), 'who' MESTILAH Individu B (BUKAN Penutur A); (b) Kenyataan keperluan/permintaan tanpa komitmen pelaksanaan sendiri (cth: 'perlukan ...', 'need ...') BUKAN tindakan untuk peminta.\n"
         "- DILARANG KERAS mengekstrak kerja yang SUDAH selesai ('sudah menukar', 'telah disiapkan') atau soalan yang sudah dijawab.\n"
-        "- WAJIB isi medan teras bagi SETIAP item: 'who' (individu pelaksana, BUKAN pengerusi), 'what' (kata kerja aktif + deliverable jelas tanpa nama/tarikh), 'when' (ungkapan tarikh/masa pendek sebenar atau 'Tidak dinyatakan'), 'line_id' (contohnya 'L018'), dan 'quote' (petikan verbatim tepat daripada baris tersebut).\n"
+        "- WAJIB isi medan teras bagi SETIAP item: 'who' (individu pelaksana sebenar, BUKAN pengerusi/peminta), 'what' (kata kerja aktif + deliverable jelas dalam Bahasa Melayu Malaysia rasmi tanpa nama/tarikh), 'when' (ungkapan tarikh/masa pendek sebenar atau 'Tidak dinyatakan'), 'line_id' (contohnya 'L018'), dan 'quote' (petikan verbatim tepat daripada baris tersebut).\n"
         "- Medan konteks pilihan ('where' = sistem/lokasi/persekitaran, 'how' = kaedah/alat/rakan kerjasama, 'why' = tujuan/matlamat): isi HANYA jika disebut secara eksplisit dalam baris dipetik atau baris bersebelahan oleh penutur sama; jika tidak disebut, pulangkan string kosong \"\".\n"
         "- Jika tiada tindakan susulan baharu, pulangkan senarai kosong [].\n"
         "Hasilkan JSON Seksyen 4 sekarang."
@@ -6199,10 +6356,15 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
         ).strip() or source_for_chunking[:300]
         style_examples = await fetch_rsl_style_examples(style_query, timeout=1.5)
         if style_examples:
+            _noisy_style_pat = re.compile(
+                r'(?:\b(?:resmi|kebijakan|tata\s+letak|disederhanakan|kebutuhan|dikirim|diperbolehkan|sepeda|publik)\b|\$[^$\n]+\$)',
+                re.IGNORECASE,
+            )
             ex_lines = [
                 f"- {str(ex.get('example_text') or '').strip()}"
                 for ex in style_examples[:2]
                 if str(ex.get("example_text") or "").strip()
+                and not _noisy_style_pat.search(str(ex.get("example_text") or ""))
             ]
             if ex_lines:
                 fewshot_block = (

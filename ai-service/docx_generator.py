@@ -28,17 +28,21 @@ from doc_text_utils import (
 )
 
 _XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_LATEX_INLINE_RE = re.compile(r'\$(?!\d+(?:[.,]\d+)?\s)([^$\n]{1,60}?)(?<!\s)\$')
 
 
 def sanitize_xml_text(val: Any) -> str:
-    """Coerce arbitrary values to str and strip XML-illegal ASCII control characters for python-docx."""
+    """Coerce arbitrary values to str, strip inline LaTeX $...$ wrappers, and strip XML-illegal ASCII control characters for python-docx."""
     if val is None:
         return ""
     if isinstance(val, (list, tuple)):
         text = ", ".join(str(x) for x in val if x is not None)
     else:
         text = str(val)
-    return _XML_CTRL_RE.sub("", text)
+    text = _XML_CTRL_RE.sub("", text)
+    if "$" in text:
+        text = _LATEX_INLINE_RE.sub(lambda m: m.group(1).replace(r"\%", "%"), text)
+    return text
 
 def set_cell_background(cell, hex_color: str):
     """Sets background shading of a docx table cell."""

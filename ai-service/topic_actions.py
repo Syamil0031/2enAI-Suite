@@ -220,7 +220,26 @@ def resolve_named_assignee_in_text(
                 + _CASUAL_ACTION_VERB_PAT + r'\b',
                 re.IGNORECASE,
             )
-            if pat_subj.search(text) or pat_obj.search(text) or pat_casual.search(text):
+            # Vocative comma/colon delegation ('[Nama B], sila sediakan...', '[Nama B], tolong pastikan...')
+            # and cross-sentence imperative delegation within the same turn ('... [Nama B]. Sila sediakan...')
+            pat_vocative_comma = re.compile(
+                r'\b(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?' + re.escape(tok) +
+                r'(?:\s*\([^)]*\))?\s*[,:]\s*(?:(?:sila|tolong|mohon|please|kindly|pula|juga|kena|boleh)\s+)?'
+                + _CASUAL_ACTION_VERB_PAT + r'\b',
+                re.IGNORECASE,
+            )
+            pat_cross_sent = re.compile(
+                r'\b(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?' + re.escape(tok) +
+                r'(?:\s*\([^)]*\))?\s*[.!?]\s*(?:sila|tolong|mohon|pastikan|sediakan|siapkan|hantar|semak|kemas\s+kini|susuli|hubungi|please|kindly|assign)\b',
+                re.IGNORECASE,
+            )
+            if (
+                pat_subj.search(text)
+                or pat_obj.search(text)
+                or pat_casual.search(text)
+                or pat_vocative_comma.search(text)
+                or pat_cross_sent.search(text)
+            ):
                 return full_sp
     return None
 
