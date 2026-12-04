@@ -1658,6 +1658,82 @@ def fetch_rsi_whisper_glossary(timeout: float = 1.5) -> List[str]:
     return []
 
 
+def auto_normalize_vtt_via_rsi(vtt_content: str, timeout: float = 2.5) -> str:
+    """
+    Fail-open auto-normalization of raw ASR WebVTT via rsi-service (:8002/api/v1/rsi/normalize).
+    Preserves VTT timestamps and <v Speaker> tags while normalizing cue text.
+    """
+    if not vtt_content or not _env_flag_enabled("ENABLE_RSI_AUTO_NORMALIZE", True):
+        return vtt_content
+    try:
+        resp = httpx.post(
+            f"{RSI_SERVICE_URL}/api/v1/rsi/normalize",
+            json={
+                "text": vtt_content,
+                "format": "vtt",
+                "profiles": ["global_malay_dialects"],
+                "return_applied": True,
+            },
+            timeout=min(2.5, max(0.3, float(timeout))),
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            normalized = data.get("normalized")
+            if isinstance(normalized, str) and normalized.strip().startswith("WEBVTT"):
+                applied = data.get("applied_rules") or []
+                logger.info("[RSI Auto-Normalize] applied %d rules", len(applied))
+                return normalized
+    except Exception as exc:
+        logger.debug("Auto-RSI VTT normalization skipped (fail-open): %s", exc)
+    return vtt_content
+
+
+def _sync_segments_with_normalized_vtt(
+    segments: List[Dict[str, Any]],
+    normalized_vtt: str,
+) -> List[Dict[str, Any]]:
+    """Apply normalized VTT cue text back onto a copy of segment dicts for A2UI Canvas."""
+    if not segments or not normalized_vtt:
+        return segments
+
+    cue_texts: List[str] = []
+    lines = normalized_vtt.splitlines()
+    i = 0
+    while i < len(lines):
+        if "-->" in lines[i]:
+            i += 1
+            text_lines: List[str] = []
+            while i < len(lines) and lines[i].strip() != "":
+                text_lines.append(lines[i].strip())
+                i += 1
+            cue_texts.append(" ".join(text_lines).strip())
+        else:
+            i += 1
+
+    if not cue_texts:
+        return segments
+
+    updated: List[Dict[str, Any]] = []
+    cue_idx = 0
+    for seg in segments:
+        if not isinstance(seg, dict):
+            updated.append(seg)
+            continue
+        seg_copy = dict(seg)
+        orig_text = str(seg.get("text") or "").strip()
+        if orig_text and cue_idx < len(cue_texts):
+            norm_text = cue_texts[cue_idx]
+            cue_idx += 1
+            speaker = str(seg.get("speaker") or seg.get("speaker_id") or "").strip()
+            if speaker and norm_text.startswith(f"{speaker}:"):
+                stripped = norm_text[len(speaker) + 1:].strip()
+                if stripped:
+                    norm_text = stripped
+            seg_copy["text"] = norm_text
+        updated.append(seg_copy)
+    return updated
+
+
 async def fetch_rsl_style_examples(query: str, timeout: float = 1.5) -> List[Dict[str, Any]]:
     """Fail-open async fetch of 1-2 closest minutes style examples from nextcloud-rag-service (:8001)."""
     if not _env_flag_enabled("ENABLE_RSL_STYLE_MEMORY", True):
@@ -7584,6 +7660,8 @@ async def transcribe_to_vtt_tool(
                     )
 
                     vtt_content = format_segments_to_vtt(seg_dicts, fallback_text=full_transcript)
+                    vtt_content = await asyncio.to_thread(auto_normalize_vtt_via_rsi, vtt_content, 2.5)
+                    canvas_seg_dicts = _sync_segments_with_normalized_vtt(seg_dicts, vtt_content)
                     vtt_filename = build_vtt_filename(orig_name)
                     vtt_output_path = os.path.join(VTT_DIR, vtt_filename)
                     with open(vtt_output_path, "w", encoding="utf-8") as vf:
@@ -7612,7 +7690,7 @@ async def transcribe_to_vtt_tool(
                         vtt_filename=vtt_filename,
                         vtt_path=vtt_output_path,
                         vtt_download_url=vtt_download_url,
-                        segments=seg_dicts,
+                        segments=canvas_seg_dicts,
                         duration_seconds=round(float(audio_duration or 0.0), 2),
                         language=detected_language or "unknown",
                         nextcloud_path=nc_path,
@@ -8034,6 +8112,8 @@ async def _execute_retried_queue_job(old_job_id: str, rec: Dict[str, Any]) -> No
                 ai_queue_tracker.check_cancelled(q_id)
                 ai_queue_tracker.update_progress(q_id, 97, "Mentranskrip")
                 vtt_content = format_segments_to_vtt(seg_dicts, fallback_text=full_transcript)
+                vtt_content = await asyncio.to_thread(auto_normalize_vtt_via_rsi, vtt_content, 2.5)
+                canvas_seg_dicts = _sync_segments_with_normalized_vtt(seg_dicts, vtt_content)
                 vtt_filename = build_vtt_filename(filename)
                 vtt_output_path = os.path.join(VTT_DIR, vtt_filename)
                 with open(vtt_output_path, "w", encoding="utf-8") as vf:
@@ -8047,7 +8127,7 @@ async def _execute_retried_queue_job(old_job_id: str, rec: Dict[str, Any]) -> No
                     vtt_filename=vtt_filename,
                     vtt_path=vtt_output_path,
                     vtt_download_url=vtt_download_url,
-                    segments=seg_dicts,
+                    segments=canvas_seg_dicts,
                     duration_seconds=round(float(audio_duration or 0.0), 2),
                     language=detected_language or "unknown",
                     nextcloud_path=nc_path,

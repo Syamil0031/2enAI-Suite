@@ -101,3 +101,45 @@ def test_finalize_feedback_validates_docx_extension_and_size_limit() -> None:
     assert body["extracted_chars"] > 20
     assert body["rsi_feedback_sent"] is False
     assert body["style_memory_sent"] is False
+
+
+def test_auto_normalize_vtt_via_rsi_fail_open_and_preserves_vtt() -> None:
+    raw_vtt = "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n<v Pengerusi>Kita perlu semak ayor.\n"
+    # Offline rsi-service -> fail-open returns original VTT untouched
+    with patch("main.httpx.post", side_effect=Exception("Connection refused")):
+        assert ai_main.auto_normalize_vtt_via_rsi(raw_vtt, timeout=0.5) == raw_vtt
+
+    # Online rsi-service -> returns normalized VTT preserving timestamps & speaker labels
+    expected_vtt = "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n<v Pengerusi>Kita perlu semak air.\n"
+
+    class _FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "normalized": expected_vtt,
+                "applied_rules": [{"from": "ayor", "to": "air"}],
+            }
+
+    with patch("main.httpx.post", return_value=_FakeResp()):
+        assert ai_main.auto_normalize_vtt_via_rsi(raw_vtt, timeout=1.0) == expected_vtt
+
+
+def test_sync_segments_with_normalized_vtt_updates_canvas_segments() -> None:
+    segs = [
+        {"start": 0.0, "end": 2.0, "speaker": "Speaker_1", "text": "Kita semak ayor."},
+        {"start": 2.0, "end": 4.0, "text": "Baik terima kasih."},
+    ]
+    norm_vtt = (
+        "WEBVTT\n\n"
+        "00:00:00.000 --> 00:00:02.000\n"
+        "Speaker_1: Kita semak air.\n\n"
+        "00:00:02.000 --> 00:00:04.000\n"
+        "Baik terima kasih.\n"
+    )
+    synced = ai_main._sync_segments_with_normalized_vtt(segs, norm_vtt)
+    assert synced[0]["speaker"] == "Speaker_1"
+    assert synced[0]["text"] == "Kita semak air."
+    assert synced[1]["text"] == "Baik terima kasih."
+    # Original list untouched
+    assert segs[0]["text"] == "Kita semak ayor."
