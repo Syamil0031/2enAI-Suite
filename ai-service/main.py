@@ -53,10 +53,13 @@ from dotenv import load_dotenv
 from pdf_generator import build_meeting_pdf, clean_speaker_prefix
 from docx_generator import build_meeting_docx
 from canvas_a2ui import (
+    apply_quick_fill_5w1h_to_minutes,
     build_a2ui_surface,
     create_minutes_canvas_job,
     create_vtt_canvas_job,
     cues_to_vtt,
+    enrich_minutes_data,
+    find_minutes_job_by_pdf_filename,
     load_canvas_job,
     save_canvas_job,
 )
@@ -170,7 +173,9 @@ from grounding import (
     index_transcript_lines,
     is_no_action_meeting,
     neutralize_ungrounded_institutional_entities,
+    filter_superseded_pic_actions,
     normalize_malay_asr_transcript,
+    sanitize_ungrounded_dates,
     sanitize_ungrounded_weekdays,
     strip_trailing_dangling_prepositions,
     validate_ollama_host,
@@ -5650,6 +5655,7 @@ def normalize_sv_minutes_pipeline(
 
     deduped_actions: List[ActionRow] = []
     seen_dedup = []
+    cleaned_actions = filter_superseded_pic_actions(cleaned_actions, transcript)
     for a in cleaned_actions:
         spk_clean = re.sub(r'\(.*?\)', '', a.pihak_berkaitan).strip().lower()
         a_terms = set(re.findall(r'[a-zA-Z0-9_]{2,}', a.tindakan.lower())) - common_action_stopwords - _DEDUP_FUNCTION_WORDS
@@ -5824,6 +5830,7 @@ def normalize_sv_minutes_pipeline(
     if not clean_dec:
         clean_dec = ["Tiada ketetapan rasmi baharu yang direkodkan selain perkara yang dibincangkan."]
     sanitized_actions: List[ActionRow] = []
+    cleaned_actions = filter_superseded_pic_actions(cleaned_actions, transcript)
     for a in cleaned_actions:
         if a.tindakan:
             cleaned_dialogue_task = clean_spoken_dialogue_for_minutes(a.tindakan)
@@ -5887,10 +5894,13 @@ def normalize_sv_minutes_pipeline(
         for tp in cleaned_perkara
     ]
     clean_dec = [
-        sanitize_ungrounded_weekdays(
-            neutralize_ungrounded_institutional_entities(
-                sanitize_minutes_text_artifacts(d, has_syarikat_in_transcript),
-                transcript_lower,
+        sanitize_ungrounded_dates(
+            sanitize_ungrounded_weekdays(
+                neutralize_ungrounded_institutional_entities(
+                    sanitize_minutes_text_artifacts(d, has_syarikat_in_transcript),
+                    transcript_lower,
+                ),
+                transcript,
             ),
             transcript,
         )
@@ -5913,15 +5923,23 @@ def normalize_sv_minutes_pipeline(
             if is_explicit_no_action_meeting
             else "Mesyuarat mengambil maklum pembentangan laporan dan status semasa tanpa ketetapan baharu."
         ]
+    cleaned_actions = filter_superseded_pic_actions(cleaned_actions, transcript)
     for a in cleaned_actions:
-        a.tindakan = sanitize_ungrounded_weekdays(
-            strip_trailing_dangling_prepositions(
-                sanitize_minutes_text_artifacts(a.tindakan, has_syarikat_in_transcript).rstrip('.')
+        a.tindakan = sanitize_ungrounded_dates(
+            sanitize_ungrounded_weekdays(
+                strip_trailing_dangling_prepositions(
+                    sanitize_minutes_text_artifacts(a.tindakan, has_syarikat_in_transcript).rstrip('.')
+                ),
+                transcript,
             ),
             transcript,
         )
         if a.sasaran_status and a.sasaran_status != "Tidak dinyatakan":
-            a.sasaran_status = sanitize_ungrounded_weekdays(a.sasaran_status, transcript)
+            a.sasaran_status = sanitize_ungrounded_dates(
+                sanitize_ungrounded_weekdays(a.sasaran_status, transcript),
+                transcript,
+                replace_with="Tidak dinyatakan",
+            )
         # Final deadline column overflow guard: ensure sasaran_status never holds a full sentence or > 48 chars
         if a.sasaran_status and a.sasaran_status != "Tidak dinyatakan":
             if " & " in a.sasaran_status:
@@ -6305,7 +6323,8 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
         "TUGASAN SEKSYEN 3 SAHAJA (JSON: keputusan_mesyuarat):\n"
         "- Ekstrak 2 hingga 4 item ringkas yang merangkumi HANYA keputusan konkrit, kelulusan rasmi, pengesahan skop/penangguhan fasa (cth: disahkan masuk Fasa 2), pelan pelaksanaan/rilis yang dipersetujui, ketetapan dasar, had kelulusan, sasaran kuantitatif, atau arahan wajib yang dinyatakan secara eksplisit dalam transkrip.\n"
         "- WAJIB sertakan 'line_id' (contohnya 'L012') dan 'quote' (petikan verbatim tepat daripada baris tersebut) bagi SETIAP item keputusan.\n"
-        "- DILARANG KERAS mereka-reka status 'diluluskan' bagi item yang masih menunggu semakan/kelulusan, angka yang tiada dalam baris dipetik, atau ayat serpihan pendek.\n"
+        "- DILARANG KERAS mereka-reka status 'diluluskan' bagi item yang masih menunggu semakan/kelulusan, angka/tarikh yang tiada dalam baris dipetik, atau ayat serpihan pendek.\n"
+        "- PERATURAN PINDAAN & PEMBATALAN: Jika bajet, tarikh sasaran, atau keputusan awal dipinda, dibatalkan, atau diganti kemudian dalam transkrip, rekodkan HANYA keputusan/nilai MUKTAMAD yang dipersetujui dan gugurkan cadangan awal yang telah dibatalkan.\n"
         "Hasilkan JSON Seksyen 3 sekarang."
     )
 
@@ -6313,6 +6332,7 @@ async def generate_meeting_minutes_via_ollama(transcript: str, custom_title: Opt
         "TUGASAN SEKSYEN 4 SAHAJA (JSON 5W1H: tindakan_susulan):\n"
         "- Ekstrak HANYA tindakan susulan masa hadapan yang konkrit yang ditugaskan atau ditawarkan oleh penutur (utamakan komitmen penutupan di bahagian akhir mesyuarat berbanding peringatan dasar awal).\n"
         "- PERATURAN DELEGASI & PERMINTAAN: (a) Jika Penutur A mengarahkan Individu B ('sila', 'tolong', 'pastikan', 'sediakan', 'assign', '[Nama B], ...'), 'who' MESTILAH Individu B (BUKAN Penutur A); (b) Kenyataan keperluan/permintaan tanpa komitmen pelaksanaan sendiri (cth: 'perlukan ...', 'need ...') BUKAN tindakan untuk peminta.\n"
+        "- PERATURAN PINDAAN & PENUKARAN PIC: Jika sesuatu bajet, tarikh akhir, atau pegawai bertanggungjawab (PIC) dipinda, dibatalkan, atau diserahkan kepada individu lain kemudian dalam transkrip, rekodkan HANYA nilai/PIC MUKTAMAD dan DILARANG menyenaraikan PIC asal yang telah diganti dalam tindakan_susulan.\n"
         "- DILARANG KERAS mengekstrak kerja yang SUDAH selesai ('sudah menukar', 'telah disiapkan') atau soalan yang sudah dijawab.\n"
         "- WAJIB isi medan teras bagi SETIAP item: 'who' (individu pelaksana sebenar, BUKAN pengerusi/peminta), 'what' (kata kerja aktif + deliverable jelas dalam Bahasa Melayu Malaysia rasmi tanpa nama/tarikh), 'when' (ungkapan tarikh/masa pendek sebenar atau 'Tidak dinyatakan'), 'line_id' (contohnya 'L018'), dan 'quote' (petikan verbatim tepat daripada baris tersebut).\n"
         "- Medan konteks pilihan ('where' = sistem/lokasi/persekitaran, 'how' = kaedah/alat/rakan kerjasama, 'why' = tujuan/matlamat): isi HANYA jika disebut secara eksplisit dalam baris dipetik atau baris bersebelahan oleh penutur sama; jika tidak disebut, pulangkan string kosong \"\".\n"
@@ -6682,7 +6702,10 @@ def _transcribe_sync_with_meta(
     model = _get_or_init_whisper_pipeline()
     load_elapsed = time.perf_counter() - t_load
 
+    resolved_lang = (language or os.getenv("ASR_LANGUAGE") or "ms").strip().lower()
     kwargs: Dict[str, Any] = {
+        "task": "transcribe",
+        "language": None if resolved_lang == "auto" else (resolved_lang or "ms"),
         "beam_size": 5,
         "vad_filter": True,
         "vad_parameters": dict(min_silence_duration_ms=500),
@@ -6702,8 +6725,6 @@ def _transcribe_sync_with_meta(
         )
         if merged_prompt:
             kwargs["initial_prompt"] = merged_prompt
-    if language:
-        kwargs["language"] = language
 
     def _consume_whisper_segments(segments_gen: Any, info: Any) -> Tuple[List[Dict[str, Any]], str, float, str]:
         raw_dur = getattr(info, "duration", None) if info is not None else None
@@ -6735,6 +6756,15 @@ def _transcribe_sync_with_meta(
         "Menukar pertuturan kepada teks",
     )
     t_tx = time.perf_counter()
+    logger.info(
+        "[asr] calling faster-whisper model.transcribe('%s') with task=%s, language=%s, condition_on_previous_text=%s, vad_filter=%s, beam_size=%s",
+        os.path.basename(path),
+        kwargs.get("task"),
+        kwargs.get("language"),
+        kwargs.get("condition_on_previous_text"),
+        kwargs.get("vad_filter"),
+        kwargs.get("beam_size"),
+    )
     try:
         segments_gen, info = model.transcribe(path, **kwargs)
         seg_list, full_txt, duration, detected_lang = _consume_whisper_segments(segments_gen, info)
@@ -7160,6 +7190,8 @@ async def _execute_process_meeting_pipeline(
         source_audio_path=target_path if (target_path and os.path.splitext(target_path)[1].lower() in (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".mp4", ".mkv", ".mov")) else None,
         segments=segments,
         source_filename=queue_filename,
+        pdf_filename=pdf_filename,
+        docx_filename=docx_filename,
     )
     canvas_job_id = canvas_job["job_id"]
     canvas_url = f"{PUBLIC_BASE_URL}/api/v1/canvas/{canvas_job_id}/surface"
@@ -7980,6 +8012,118 @@ async def transcribe_to_vtt_tool(
 # ---------------------------------------------------------------------------
 # Routes: A2UI Canvas Surface, Audio Streaming (HTTP Range), and Live Actions
 # ---------------------------------------------------------------------------
+@app.post("/api/v1/canvas/rag-references")
+async def canvas_rag_references_proxy(payload: Dict[str, Any]):
+    """
+    Fail-open proxy to nextcloud-rag-service (:8001/api/v1/rag/search-references).
+    Uses a 45.0s timeout (allowing Ollama cold-start VRAM swaps) and always returns HTTP 200 so the Canvas is never blocked.
+    """
+    query = str((payload or {}).get("query") or "").strip()[:1000]
+    exclude_filename = str((payload or {}).get("exclude_filename") or "").strip()[:512]
+    try:
+        top_k = max(1, min(10, int((payload or {}).get("top_k", 3))))
+    except Exception:
+        top_k = 3
+
+    if not query:
+        return {"available": True, "results": []}
+
+    def _sync_query() -> Dict[str, Any]:
+        resp = httpx.post(
+            f"{NEXTCLOUD_RAG_URL}/api/v1/rag/search-references",
+            json={
+                "query": query,
+                "exclude_filename": exclude_filename,
+                "top_k": top_k,
+            },
+            timeout=45.0,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            results = data.get("results")
+            if isinstance(results, list):
+                return {"available": True, "results": results}
+        return {"available": False, "results": []}
+
+    try:
+        return await asyncio.to_thread(_sync_query)
+    except Exception as exc:
+        logger.debug("Canvas RAG references proxy fail-open: %s", exc)
+        return {"available": False, "results": []}
+
+
+@app.get("/api/v1/canvas/rag-pdf/{filename}")
+async def serve_rag_reference_pdf(filename: str):
+    """
+    Serves a referenced past meeting PDF inline in a new browser tab.
+    Checks local `generated_pdfs/` first, then falls back to Nextcloud WebDAV (`/Minit_Mesyuarat/`).
+    """
+    from urllib.parse import quote
+
+    raw_name = str(filename or "")
+    if not raw_name or "/" in raw_name or "\\" in raw_name or ".." in raw_name or "\x00" in raw_name:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ke laluan fail PDF disekat atas faktor keselamatan.",
+        )
+    safe_name = os.path.basename(raw_name).strip()
+    if safe_name != raw_name or not safe_name.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Hanya fail berformat .pdf dibenarkan.",
+        )
+
+    header_filename = _sanitize_content_disposition_filename(safe_name)
+    inline_headers = {
+        "Content-Disposition": f'inline; filename="{header_filename}"',
+        "X-Content-Type-Options": "nosniff",
+    }
+
+    local_path = os.path.join(PDF_DIR, safe_name)
+    if is_safe_contained_path(local_path, [PDF_DIR]) and os.path.isfile(local_path):
+        return FileResponse(
+            local_path,
+            media_type="application/pdf",
+            headers=inline_headers,
+        )
+
+    nc_url = (os.getenv("NEXTCLOUD_URL") or os.getenv("NEXTCLOUD_BASE_URL") or "").strip().rstrip("/")
+    nc_user = os.getenv("NEXTCLOUD_USERNAME", "").strip()
+    nc_pass = (os.getenv("NEXTCLOUD_APP_PASSWORD") or os.getenv("NEXTCLOUD_PASSWORD") or "").strip()
+    nc_folder = (os.getenv("NEXTCLOUD_TARGET_FOLDER", "Minit_Mesyuarat").strip().strip("/") or "Minit_Mesyuarat")
+
+    if nc_url and nc_user and nc_pass:
+        folder_path = "/".join(quote(seg, safe="") for seg in nc_folder.split("/") if seg)
+        dav_url = f"{nc_url}/remote.php/dav/files/{quote(nc_user, safe='')}/{folder_path}/{quote(safe_name, safe='')}"
+
+        def _fetch_from_nextcloud() -> Optional[bytes]:
+            resp = httpx.get(
+                dav_url,
+                auth=(nc_user, nc_pass),
+                timeout=15.0,
+                follow_redirects=True,
+            )
+            if resp.status_code == 200 and resp.content:
+                return resp.content
+            return None
+
+        try:
+            pdf_bytes = await asyncio.to_thread(_fetch_from_nextcloud)
+            if pdf_bytes:
+                return Response(
+                    content=pdf_bytes,
+                    media_type="application/pdf",
+                    headers=inline_headers,
+                )
+        except Exception as exc:
+            logger.warning("RAG PDF Nextcloud WebDAV fetch failed for %s: %s", safe_name, exc)
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Fail PDF '{safe_name}' tidak dijumpai.",
+    )
+
+
 @app.get("/api/v1/canvas/{job_id}/audio")
 async def stream_canvas_audio(job_id: str):
     """Streams the original recording with HTTP Range / Accept-Ranges support for Click-to-Seek."""
@@ -8001,6 +8145,18 @@ async def stream_canvas_audio(job_id: str):
         media_type=media_map.get(ext, "application/octet-stream"),
         headers={"Accept-Ranges": "bytes"},
     )
+
+
+@app.get("/api/v1/canvas/by-pdf/{pdf_filename}")
+async def get_canvas_surface_by_pdf(pdf_filename: str):
+    """Resolve an Agent 2 minutes Canvas surface from its generated PDF filename."""
+    job = find_minutes_job_by_pdf_filename(pdf_filename)
+    if not job:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Tiada job minit mesyuarat ditemui untuk fail PDF '{pdf_filename}'.",
+        )
+    return build_a2ui_surface(job, PUBLIC_BASE_URL)
 
 
 @app.get("/api/v1/canvas/{job_id}/surface")
@@ -8119,7 +8275,11 @@ async def handle_canvas_action(job_id: str, payload: Dict[str, Any]):
                 "Fail PDF dan Word minit mesyuarat telah siap",
                 progress=100,
             )
-        job["minutes"] = full_data
+        enriched_data = enrich_minutes_data(full_data)
+        job["minutes"] = enriched_data
+        job["minutes_data"] = enriched_data
+        job["pdf_filename"] = pdf_filename
+        job["docx_filename"] = docx_filename
         job["pdf_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/pdf/{pdf_filename}"
         job["docx_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/docx/{docx_filename}"
         job["mode"] = "minutes"
@@ -8129,6 +8289,73 @@ async def handle_canvas_action(job_id: str, payload: Dict[str, Any]):
             "message": "Minit mesyuarat DBP berjaya dijana (PDF & DOCX sedia).",
             "pdf_download_url": job["pdf_download_url"],
             "docx_download_url": job["docx_download_url"],
+            "surface": build_a2ui_surface(job, PUBLIC_BASE_URL),
+        }
+
+    if action == "apply_quick_fill_5w1h":
+        if job.get("mode") != "minutes":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Quick-Fill 5W1H hanya tersedia untuk mod Minit Mesyuarat (Agent 2).",
+            )
+        existing_minutes = job.get("minutes_data") or job.get("minutes")
+        if not isinstance(existing_minutes, dict):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Tiada data minit mesyuarat ditemui untuk dikemas kini.",
+            )
+        fields = payload.get("fields") if isinstance(payload.get("fields"), dict) else {}
+        action_item_updates = (
+            payload.get("action_item_updates")
+            if isinstance(payload.get("action_item_updates"), list)
+            else []
+        )
+        updated_minutes = apply_quick_fill_5w1h_to_minutes(
+            existing_minutes,
+            fields=fields,
+            action_item_updates=action_item_updates,
+        )
+        export_src = job.get("source_filename") or updated_minutes.get("title") or f"minutes_{job_id}"
+        pdf_filename, docx_filename, _, _ = await asyncio.to_thread(
+            _generate_pdf_and_docx_exports_sync,
+            export_src,
+            str(updated_minutes.get("title") or "Minit Mesyuarat"),
+            updated_minutes,
+        )
+        pdf_download_url = f"{PUBLIC_BASE_URL}/api/v1/pdf/{pdf_filename}"
+        docx_download_url = f"{PUBLIC_BASE_URL}/api/v1/docx/{docx_filename}"
+
+        job["minutes"] = updated_minutes
+        job["minutes_data"] = updated_minutes
+        job["pdf_filename"] = pdf_filename
+        job["docx_filename"] = docx_filename
+        job["pdf_download_url"] = pdf_download_url
+        job["docx_download_url"] = docx_download_url
+        save_canvas_job(job)
+
+        # Build concise updated markdown summary
+        md_meta = updated_minutes.get("metadata") or {}
+        md_lines = [
+            f"## {updated_minutes.get('title') or 'Minit Mesyuarat'}",
+            f"- **Tarikh / Masa:** {md_meta.get('tarikh_masa') or 'Tidak dinyatakan'}",
+            f"- **Tempat / Platform:** {md_meta.get('tempat_platform') or 'Tidak dinyatakan'}",
+            f"- **Pengerusi / Kehadiran:** {md_meta.get('pengerusi_kehadiran') or 'Tidak dinyatakan'}",
+            "",
+        ]
+        if updated_minutes.get("pengesahan_sebelum_edaran"):
+            md_lines.append(f"**PERKARA UNTUK PENGESAHAN SEBELUM EDARAN RASMI**\n{updated_minutes['pengesahan_sebelum_edaran']}\n")
+        md_lines.append(f"- **[Muat Turun PDF Rasmi Minit Mesyuarat (Format SV)]({pdf_download_url})**")
+        md_lines.append(f"- **[Muat Turun Dokumen Word (.docx - Boleh Diedit)]({docx_download_url})**")
+        markdown_minutes = "\n".join(md_lines)
+
+        return {
+            "status": "ok",
+            "success": True,
+            "message": "Medan 5W1H berjaya dikemas kini dan PDF/DOCX telah dijana semula.",
+            "minutes_data": updated_minutes,
+            "pdf_download_url": pdf_download_url,
+            "docx_download_url": docx_download_url,
+            "markdown_minutes": markdown_minutes,
             "surface": build_a2ui_surface(job, PUBLIC_BASE_URL),
         }
 

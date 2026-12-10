@@ -129,11 +129,30 @@
       segmentTextAria: "Segment text",
       // Minutes Preview
       meetingMinutesFallback: "Meeting Minutes",
+      discussionsHeading: "Matters Discussed",
       decisionsHeading: "Meeting Decisions",
       actionItemsHeading: "Follow-up Actions",
       colAction: "Action",
       colOwner: "Assignee",
       colTarget: "Target / Status",
+      pastRefTooltip: "Past Reference",
+      pastRefHeaderBtn: "🔍 Past Ref",
+      ragRefTitle: "Past Meeting References (Nextcloud RAG)",
+      ragRefSearchPlaceholder: "Refine topic or search past meeting minutes...",
+      ragRefSearchBtn: "Search",
+      ragRefSearching: "Searching past meeting references...",
+      ragRefEmpty: "No past references found",
+      ragRefOffline: "RAG service unavailable",
+      ragRefOpenPdf: "Open PDF",
+      ragRefMatchLabel: "Match",
+      ragRefQueryAria: "Search past meeting references",
+      ragSearchRailTooltip: "RAG Search",
+      ragSearchTitle: "RAG Search",
+      ragSearchSubtitle: "Nextcloud Semantic Archive",
+      ragSearchPlaceholder: "Search past meeting minutes, topics, decisions, or keywords...",
+      ragSearchColdStart: "Warming up embedding model (cold start may take up to 30s)...",
+      ragSearchInitialHint: "Enter a topic, decision, project name, or keyword to search archived meeting minutes.",
+      ragSearchResultsCount: "{count} matching document(s)",
       // Footer & Actions
       saveToNextcloud: "Save to Nextcloud",
       saveToNextcloudTitle: "Save changes to Nextcloud",
@@ -244,6 +263,30 @@
         "A task is currently running in this chat. Wait for it to finish, cancel it above, or start a New Chat for another file.",
       composerLockNewChat: "New Chat",
       composerLockViewQueue: "View in AI Queue",
+      // Quick-Fill 5W1H (Agent 2 Minutes Only)
+      qfTitle: "Quick-Fill 5W1H",
+      qfMissingBadge: "Missing",
+      qfDetectedBadge: "✓ Detected",
+      qfFilterMissingOnly: "Missing Only",
+      qfFilterShowAll: "Show All 5W1H",
+      qfLabelWhat: "What / Title",
+      qfLabelWhenDate: "When / Date",
+      qfLabelWhenTime: "When / Time",
+      qfLabelWhere: "Where / Venue or Platform",
+      qfLabelWho: "Who / Chairperson",
+      qfActionItemsHeading: "Section 4: Missing Assignees / Deadlines",
+      qfColWho: "Assignee (Who)",
+      qfColWhen: "Deadline (When)",
+      qfApplyBtn: "Apply & Regenerate PDF/DOCX",
+      qfApplyingBtn: "Regenerating...",
+      qfResetBtn: "Reset",
+      qfAllComplete: "All 5W1H fields are filled.",
+      qfSuccessNotice: "5W1H updated and PDF/DOCX regenerated.",
+      qfErrorNotice: "Failed to update 5W1H: {error}",
+      qfLivePreviewBadge: "Live Preview",
+      qfMetaDateTime: "Date / Time",
+      qfMetaVenue: "Venue / Platform",
+      qfMetaChair: "Chairperson",
     },
     bm: {
       langSwitchAria: "Tukar bahasa antaramuka",
@@ -361,11 +404,30 @@
       segmentTextAria: "Teks segmen",
       // Minutes Preview
       meetingMinutesFallback: "Minit Mesyuarat",
+      discussionsHeading: "Perkara Dibincangkan",
       decisionsHeading: "Keputusan Mesyuarat",
       actionItemsHeading: "Tindakan Susulan",
       colAction: "Tindakan",
       colOwner: "Pihak",
       colTarget: "Sasaran",
+      pastRefTooltip: "Rujukan Lepas",
+      pastRefHeaderBtn: "🔍 Rujukan Lepas",
+      ragRefTitle: "Rujukan Mesyuarat Lepas (Nextcloud RAG)",
+      ragRefSearchPlaceholder: "Ubah suai topik atau cari minit mesyuarat lepas...",
+      ragRefSearchBtn: "Cari",
+      ragRefSearching: "Mencari rujukan mesyuarat lepas...",
+      ragRefEmpty: "Tiada rujukan lepas ditemui",
+      ragRefOffline: "Servis RAG tidak aktif",
+      ragRefOpenPdf: "Buka PDF",
+      ragRefMatchLabel: "Padanan",
+      ragRefQueryAria: "Cari rujukan mesyuarat lepas",
+      ragSearchRailTooltip: "Carian Minit",
+      ragSearchTitle: "Carian Minit Lepas",
+      ragSearchSubtitle: "Nextcloud Semantic Archive",
+      ragSearchPlaceholder: "Cari minit mesyuarat lepas, topik, keputusan, atau kata kunci...",
+      ragSearchColdStart: "Memuatkan model embedding (permulaan sejuk mungkin mengambil masa sehingga 30 saat)...",
+      ragSearchInitialHint: "Masukkan topik, keputusan, nama projek, atau kata kunci untuk mencari minit mesyuarat yang diarkibkan.",
+      ragSearchResultsCount: "{count} dokumen sepadan",
       // Footer & Actions
       saveToNextcloud: "Simpan ke Nextcloud",
       saveToNextcloudTitle: "Simpan perubahan ke Nextcloud",
@@ -476,6 +538,30 @@
         "Satu tugasan sedang diproses dalam chat ini. Tunggu sehingga selesai, batalkan di atas, atau mulakan Chat Baharu untuk fail lain.",
       composerLockNewChat: "Chat Baharu",
       composerLockViewQueue: "Lihat Giliran AI",
+      // Quick-Fill 5W1H (Agent 2 Minutes Only)
+      qfTitle: "Isian Pantas 5W1H",
+      qfMissingBadge: "Perlu Diisi",
+      qfDetectedBadge: "✓ Dikesan",
+      qfFilterMissingOnly: "Medan Kosong Sahaja",
+      qfFilterShowAll: "Papar Semua 5W1H",
+      qfLabelWhat: "Apa / Tajuk",
+      qfLabelWhenDate: "Bila / Tarikh",
+      qfLabelWhenTime: "Bila / Masa",
+      qfLabelWhere: "Di Mana / Tempat atau Platform",
+      qfLabelWho: "Siapa / Pengerusi",
+      qfActionItemsHeading: "Bahagian 4: Pihak / Sasaran Kosong",
+      qfColWho: "Pihak Berkaitan",
+      qfColWhen: "Sasaran",
+      qfApplyBtn: "Guna & Jana Semula PDF/DOCX",
+      qfApplyingBtn: "Menjana Semula...",
+      qfResetBtn: "Set Semula",
+      qfAllComplete: "Semua medan 5W1H telah lengkap.",
+      qfSuccessNotice: "5W1H dikemas kini dan PDF/DOCX dijana semula.",
+      qfErrorNotice: "Gagal mengemas kini 5W1H: {error}",
+      qfLivePreviewBadge: "Pratonton Langsung",
+      qfMetaDateTime: "Tarikh / Masa",
+      qfMetaVenue: "Tempat / Platform",
+      qfMetaChair: "Pengerusi",
     },
   };
 
@@ -559,6 +645,7 @@
     } catch {}
     applyLanguageToAllViews();
     if (isRsiKamusOpen) renderRsiKamusDrawer();
+    if (isRagRefOpen) renderRagRefPanel();
     if (typeof pendingJobPollers !== "undefined") {
       pendingJobPollers.forEach((entry, jobId) => {
         if (!entry || !entry.lastData || !entry.bindings) return;
@@ -637,6 +724,16 @@
   let rsiUndoState = null;
   let rsiUndoTimer = null;
   let rsiKamusKeydownBound = false;
+  // Past Meeting References (Nextcloud RAG) side panel state
+  let isRagRefOpen = false;
+  let ragRefQuery = "";
+  let ragRefExcludeOverride = "";
+  let ragRefResults = [];
+  let ragRefLoading = false;
+  let ragRefAvailable = true;
+  let ragRefSearched = false;
+  let ragRefKeydownBound = false;
+  let ragRefAbortController = null;
   let isOpen = false;
   let isBusy = false;
   let busyAction = null;
@@ -652,6 +749,11 @@
   let hasUnsavedChanges = false;
   let unsavedIndicatorEl = null;
   let isSpeakersOpen = window.innerWidth >= 640;
+  let qfIsOpen = true;
+  let qfShowAll = false;
+  let qfApplying = false;
+  let qfDraftJobId = null;
+  let qfDraft = null;
   let isFindReplaceOpen = false;
   let findQuery = "";
   let replaceQuery = "";
@@ -1824,8 +1926,9 @@
       background: rgba(255, 255, 255, 0.32);
     }
 
-    /* Global AI Queue Far-Left Rail Button & Full-Workspace View */
-    button[data-plaud-queue-btn="true"] {
+    /* Global AI Queue & RAG Search Far-Left Rail Buttons & Full-Workspace Views */
+    button[data-plaud-queue-btn="true"],
+    button[data-plaud-rag-search-btn="true"] {
       position: relative;
       display: inline-flex;
       align-items: center;
@@ -1842,12 +1945,15 @@
       transition: background 150ms ease, color 150ms ease;
       flex-shrink: 0;
     }
-    button[data-plaud-queue-btn="true"] svg {
+    button[data-plaud-queue-btn="true"] svg,
+    button[data-plaud-rag-search-btn="true"] svg {
       width: 18px;
       height: 18px;
     }
     button[data-plaud-queue-btn="true"]:hover,
-    button[data-plaud-queue-btn="true"].active {
+    button[data-plaud-queue-btn="true"].active,
+    button[data-plaud-rag-search-btn="true"]:hover,
+    button[data-plaud-rag-search-btn="true"].active {
       background: var(--plaud-btn-ghost-hover);
       color: var(--plaud-text);
     }
@@ -1874,7 +1980,8 @@
       display: none !important;
     }
 
-    #plaud-queue-panel {
+    #plaud-queue-panel,
+    #plaud-rag-search-panel {
       position: fixed;
       top: 0;
       left: 60px;
@@ -1893,11 +2000,112 @@
       overflow-y: auto;
       box-sizing: border-box;
     }
-    #plaud-queue-panel.plaud-q-light {
+    #plaud-queue-panel.plaud-q-light,
+    #plaud-rag-search-panel.plaud-q-light {
       background-color: #ffffff;
     }
-    #plaud-queue-panel.open {
+    #plaud-queue-panel.open,
+    #plaud-rag-search-panel.open {
       display: flex;
+    }
+    .plaud-rag-search-form {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      width: 100%;
+    }
+    .plaud-rag-search-input {
+      flex: 1;
+      min-width: 0;
+      height: 42px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid var(--plaud-border);
+      background: var(--plaud-surface-2, #212121);
+      color: var(--plaud-text);
+      font-size: 14px;
+      outline: none;
+      box-sizing: border-box;
+    }
+    .plaud-rag-search-input:focus {
+      border-color: #6b7280;
+    }
+    .plaud-rag-search-meta {
+      font-size: 12.5px;
+      color: var(--plaud-text-muted);
+    }
+    .plaud-rag-search-results {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .plaud-rag-search-card {
+      background: var(--plaud-surface-2, #212121);
+      border: 1px solid var(--plaud-border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .plaud-rag-search-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .plaud-rag-search-filename {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--plaud-text);
+      word-break: break-word;
+      line-height: 1.4;
+    }
+    .plaud-rag-search-badge {
+      flex-shrink: 0;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(34, 197, 94, 0.16);
+      color: #4ade80;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
+    #plaud-rag-search-panel.plaud-q-light .plaud-rag-search-badge {
+      color: #15803d;
+      background: rgba(34, 197, 94, 0.12);
+    }
+    .plaud-rag-search-snippet {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--plaud-text-muted);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .plaud-rag-search-card-foot {
+      display: flex;
+      justify-content: flex-end;
+    }
+    .plaud-rag-search-state {
+      background: var(--plaud-surface-2, #212121);
+      border: 1px solid var(--plaud-border);
+      border-radius: 12px;
+      padding: 28px 20px;
+      text-align: center;
+      font-size: 13.5px;
+      color: var(--plaud-text-muted);
+      line-height: 1.5;
+    }
+    .plaud-rag-search-state.cold {
+      border-color: rgba(59, 130, 246, 0.4);
+      background: rgba(59, 130, 246, 0.08);
+      color: var(--plaud-text);
+    }
+    .plaud-rag-search-state.offline {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.08);
+      color: #fbbf24;
     }
     .plaud-q-container {
       width: 100%;
@@ -2497,15 +2705,26 @@
 
   let activePanelView = "vtt";
   let currentPdfInlineUrl = "";
+  let currentPdfFilename = "";
   let currentPdfBlobUrl = "";
   let pdfFetchAbortController = null;
   let pdfHeaderTitleEl = null;
   let pdfHeaderSubEl = null;
+  let pdfPastRefBtnEl = null;
   let pdfCloseBtnEl = null;
   let pdfBodyEl = null;
+  let pdfQuickFillHostEl = null;
   let pdfIframeEl = null;
   let pdfDownloadLinkEl = null;
+  let pdfDocxDownloadLinkEl = null;
   let pdfNewTabLinkEl = null;
+  let pdfQfSurface = null;
+  let pdfQfJobId = null;
+  let pdfQfDraft = null;
+  let pdfQfIsOpen = true;
+  let pdfQfShowAll = false;
+  let pdfQfApplying = false;
+  let pdfQfStatus = null;
 
   function fmtSec(sec) {
     const s = Math.max(0, Number(sec) || 0);
@@ -2598,12 +2817,20 @@
       currentPdfBlobUrl = "";
     }
     currentPdfInlineUrl = "";
+    currentPdfFilename = "";
     pdfHeaderTitleEl = null;
     pdfHeaderSubEl = null;
+    pdfPastRefBtnEl = null;
     pdfCloseBtnEl = null;
     pdfBodyEl = null;
+    pdfQuickFillHostEl = null;
     pdfDownloadLinkEl = null;
+    pdfDocxDownloadLinkEl = null;
     pdfNewTabLinkEl = null;
+    pdfQfSurface = null;
+    pdfQfJobId = null;
+    pdfQfDraft = null;
+    pdfQfStatus = null;
     if (pdfView) {
       pdfView.textContent = "";
       pdfView.style.display = "none";
@@ -2623,13 +2850,407 @@
 
   function syncPdfPreviewLanguage() {
     if (pdfHeaderTitleEl) pdfHeaderTitleEl.textContent = t("pdfPreviewTitle");
+    if (pdfPastRefBtnEl) {
+      pdfPastRefBtnEl.textContent = t("pastRefHeaderBtn");
+      pdfPastRefBtnEl.title = t("pastRefTooltip");
+    }
     if (pdfCloseBtnEl) {
       pdfCloseBtnEl.title = t("closePanel");
       setButtonIconLabel(pdfCloseBtnEl, SVG.x, t("close"));
     }
     if (pdfIframeEl) pdfIframeEl.title = t("pdfPreviewTitle");
     if (pdfDownloadLinkEl) setButtonIconLabel(pdfDownloadLinkEl, SVG.download, t("downloadPdf"));
+    if (pdfDocxDownloadLinkEl) setButtonIconLabel(pdfDocxDownloadLinkEl, SVG.download, t("downloadDocx"));
     if (pdfNewTabLinkEl) setButtonIconLabel(pdfNewTabLinkEl, SVG.externalLink, t("openNewTab"));
+    if (pdfQfSurface && pdfQuickFillHostEl) renderPdfQuickFillPanel();
+  }
+
+  function isMissing5W1HValShared(v) {
+    const s = String(v || "").trim().toLowerCase();
+    if (!s) return true;
+    if (s.includes("tidak dinyatakan")) return true;
+    return (
+      s === "segera / tbd" ||
+      s === "tbd" ||
+      s === "n/a" ||
+      s === "-" ||
+      s === "untuk pengesahan urus setia berdasarkan rekod kehadiran rasmi"
+    );
+  }
+
+  function renderPdfQuickFillPanel() {
+    if (!pdfQuickFillHostEl) return;
+    if (!pdfQfSurface || pdfQfSurface.mode !== "minutes") {
+      pdfQuickFillHostEl.textContent = "";
+      pdfQuickFillHostEl.style.display = "none";
+      return;
+    }
+
+    const dm = pdfQfSurface.dataModel || {};
+    const m = pdfQfSurface.minutes_data || dm.minutes_data || dm.minutes || {};
+    const meta = m.metadata && typeof m.metadata === "object" ? m.metadata : {};
+    const rawActionList = Array.isArray(m.tindakan_susulan)
+      ? m.tindakan_susulan
+      : Array.isArray(m.action_items)
+        ? m.action_items
+        : [];
+
+    if (!pdfQfDraft) {
+      pdfQfDraft = {
+        title: isMissing5W1HValShared(m.title) ? "" : String(m.title || ""),
+        tarikh: isMissing5W1HValShared(m.tarikh) ? "" : String(m.tarikh || ""),
+        masa: isMissing5W1HValShared(m.masa) ? "" : String(m.masa || ""),
+        tempat: isMissing5W1HValShared(m.tempat || meta.tempat_platform)
+          ? ""
+          : String(m.tempat || meta.tempat_platform || ""),
+        pengerusi: isMissing5W1HValShared(m.pengerusi) ? "" : String(m.pengerusi || ""),
+        actionUpdates: rawActionList.map((a) => ({
+          who: isMissing5W1HValShared(a?.pihak_berkaitan || a?.assignee)
+            ? ""
+            : String(a?.pihak_berkaitan || a?.assignee || ""),
+          when: isMissing5W1HValShared(a?.sasaran_status || a?.deadline)
+            ? ""
+            : String(a?.sasaran_status || a?.deadline || ""),
+        })),
+      };
+      const hasMissingMeta =
+        isMissing5W1HValShared(m.title) ||
+        isMissing5W1HValShared(m.tarikh) ||
+        isMissing5W1HValShared(m.masa) ||
+        isMissing5W1HValShared(m.tempat || meta.tempat_platform) ||
+        isMissing5W1HValShared(m.pengerusi);
+      const hasMissingAction = rawActionList.some(
+        (a) =>
+          isMissing5W1HValShared(a?.pihak_berkaitan || a?.assignee) ||
+          isMissing5W1HValShared(a?.sasaran_status || a?.deadline)
+      );
+      pdfQfShowAll = !(hasMissingMeta || hasMissingAction);
+    }
+
+    pdfQuickFillHostEl.textContent = "";
+    pdfQuickFillHostEl.style.display = "block";
+
+    const card = document.createElement("div");
+    card.className = "a2ui-card";
+    card.dataset.plaudPdfQuickFill5w1h = "true";
+    card.style.margin = "8px 12px";
+
+    const headRow = document.createElement("div");
+    headRow.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = "a2ui-collapsible-head";
+    toggleBtn.style.flex = "1";
+    toggleBtn.setAttribute("aria-expanded", pdfQfIsOpen ? "true" : "false");
+    const titleSpan = document.createElement("span");
+    titleSpan.className = "a2ui-section-title";
+    titleSpan.textContent = t("qfTitle");
+    const chevron = document.createElement("span");
+    chevron.className = "a2ui-collapsible-chevron";
+    chevron.textContent = pdfQfIsOpen ? "▲" : "▼";
+    toggleBtn.append(titleSpan, chevron);
+    toggleBtn.onclick = () => {
+      pdfQfIsOpen = !pdfQfIsOpen;
+      renderPdfQuickFillPanel();
+    };
+    headRow.appendChild(toggleBtn);
+
+    if (pdfQfIsOpen) {
+      const filterBtn = document.createElement("button");
+      filterBtn.type = "button";
+      filterBtn.className = "a2ui-btn a2ui-btn-secondary";
+      filterBtn.style.cssText = "padding:4px 8px;font-size:11.5px;";
+      filterBtn.textContent = pdfQfShowAll ? t("qfFilterMissingOnly") : t("qfFilterShowAll");
+      filterBtn.onclick = () => {
+        pdfQfShowAll = !pdfQfShowAll;
+        renderPdfQuickFillPanel();
+      };
+      headRow.appendChild(filterBtn);
+    }
+    card.appendChild(headRow);
+
+    if (pdfQfStatus) {
+      const stEl = document.createElement("div");
+      stEl.className = `a2ui-status ${pdfQfStatus.type || "info"}`;
+      stEl.style.marginTop = "6px";
+      stEl.textContent = pdfQfStatus.i18nKey
+        ? t(pdfQfStatus.i18nKey, pdfQfStatus.vars || {})
+        : String(pdfQfStatus.text || "");
+      card.appendChild(stEl);
+    }
+
+    if (pdfQfIsOpen) {
+      // Live preview summary strip (strictly .textContent)
+      const previewStrip = document.createElement("div");
+      previewStrip.style.cssText =
+        "margin-top:8px;padding:6px 8px;border-radius:6px;font-size:11.5px;background:var(--plaud-surface-2,rgba(127,127,127,0.08));display:flex;flex-direction:column;gap:2px;";
+      const pvTitle = document.createElement("strong");
+      pvTitle.style.color = "var(--plaud-text)";
+      const pvMeta = document.createElement("span");
+      pvMeta.style.color = "var(--plaud-text-muted)";
+      previewStrip.append(pvTitle, pvMeta);
+
+      const syncStrip = () => {
+        const titleVal = String(pdfQfDraft.title || "").trim() || String(m.title || t("meetingMinutesFallback"));
+        const dtParts = [String(pdfQfDraft.tarikh || "").trim(), String(pdfQfDraft.masa || "").trim()].filter(Boolean);
+        const dtVal = dtParts.join(", ") || String(meta.tarikh_masa || "Tidak dinyatakan");
+        const venueVal = String(pdfQfDraft.tempat || "").trim() || String(meta.tempat_platform || "Tidak dinyatakan");
+        const chairVal = String(pdfQfDraft.pengerusi || "").trim() || String(meta.pengerusi_kehadiran || "Tidak dinyatakan");
+        pvTitle.textContent = titleVal;
+        pvMeta.textContent = `${dtVal} • ${venueVal} • ${chairVal}`;
+      };
+      syncStrip();
+      card.appendChild(previewStrip);
+
+      const fieldsSpec = [
+        { key: "title", label: t("qfLabelWhat"), orig: m.title },
+        { key: "tarikh", label: t("qfLabelWhenDate"), orig: m.tarikh },
+        { key: "masa", label: t("qfLabelWhenTime"), orig: m.masa },
+        { key: "tempat", label: t("qfLabelWhere"), orig: m.tempat || meta.tempat_platform },
+        { key: "pengerusi", label: t("qfLabelWho"), orig: m.pengerusi },
+      ];
+
+      const grid = document.createElement("div");
+      grid.style.cssText =
+        "display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px;";
+      let visibleFields = 0;
+
+      fieldsSpec.forEach((spec) => {
+        const origMissing = isMissing5W1HValShared(spec.orig);
+        if (!pdfQfShowAll && !origMissing) return;
+        visibleFields += 1;
+
+        const wrap = document.createElement("div");
+        wrap.style.cssText = "display:flex;flex-direction:column;gap:3px;";
+        const lblRow = document.createElement("div");
+        lblRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:4px;";
+        const lbl = document.createElement("label");
+        lbl.style.cssText = "font-size:11px;font-weight:600;color:var(--plaud-text);";
+        lbl.textContent = spec.label;
+        const badge = document.createElement("span");
+        badge.style.cssText = origMissing
+          ? "font-size:10px;padding:1px 5px;border-radius:999px;background:rgba(245,158,11,0.18);color:#d97706;font-weight:600;"
+          : "font-size:10px;padding:1px 5px;border-radius:999px;background:rgba(16,185,129,0.15);color:#059669;font-weight:600;";
+        badge.textContent = origMissing ? t("qfMissingBadge") : t("qfDetectedBadge");
+        lblRow.append(lbl, badge);
+
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "a2ui-input";
+        inp.value = String(pdfQfDraft[spec.key] || "");
+        inp.placeholder = spec.label;
+        inp.disabled = pdfQfApplying;
+        inp.addEventListener("input", () => {
+          pdfQfDraft[spec.key] = inp.value;
+          syncStrip();
+        });
+        wrap.append(lblRow, inp);
+        grid.appendChild(wrap);
+      });
+      if (visibleFields > 0) card.appendChild(grid);
+
+      const actionRows = rawActionList
+        .map((a, idx) => ({
+          idx,
+          a,
+          missingWho: isMissing5W1HValShared(a?.pihak_berkaitan || a?.assignee),
+          missingWhen: isMissing5W1HValShared(a?.sasaran_status || a?.deadline),
+        }))
+        .filter((it) => pdfQfShowAll || it.missingWho || it.missingWhen);
+
+      if (actionRows.length > 0) {
+        const actHead = document.createElement("div");
+        actHead.className = "a2ui-section-title";
+        actHead.style.cssText = "margin-top:8px;font-size:11px;";
+        actHead.textContent = t("qfActionItemsHeading");
+        card.appendChild(actHead);
+
+        actionRows.forEach(({ idx, a, missingWho, missingWhen }) => {
+          const rowBox = document.createElement("div");
+          rowBox.style.cssText =
+            "margin-top:5px;padding:5px 7px;border:1px solid var(--plaud-border);border-radius:6px;display:flex;flex-direction:column;gap:4px;";
+          const taskLbl = document.createElement("div");
+          taskLbl.style.cssText = "font-size:11px;color:var(--plaud-text);font-weight:500;";
+          taskLbl.textContent = `#${idx + 1} ${String(a?.tindakan || a?.task || "")}`;
+          rowBox.appendChild(taskLbl);
+
+          const inps = document.createElement("div");
+          inps.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;";
+          if (!pdfQfDraft.actionUpdates[idx]) pdfQfDraft.actionUpdates[idx] = { who: "", when: "" };
+
+          const whoInp = document.createElement("input");
+          whoInp.type = "text";
+          whoInp.className = "a2ui-input";
+          whoInp.placeholder = t("qfColWho");
+          whoInp.value = String(pdfQfDraft.actionUpdates[idx].who || "");
+          whoInp.disabled = pdfQfApplying;
+          if (missingWho) whoInp.style.borderColor = "#d97706";
+          whoInp.addEventListener("input", () => {
+            pdfQfDraft.actionUpdates[idx].who = whoInp.value;
+          });
+
+          const whenInp = document.createElement("input");
+          whenInp.type = "text";
+          whenInp.className = "a2ui-input";
+          whenInp.placeholder = t("qfColWhen");
+          whenInp.value = String(pdfQfDraft.actionUpdates[idx].when || "");
+          whenInp.disabled = pdfQfApplying;
+          if (missingWhen) whenInp.style.borderColor = "#d97706";
+          whenInp.addEventListener("input", () => {
+            pdfQfDraft.actionUpdates[idx].when = whenInp.value;
+          });
+
+          inps.append(whoInp, whenInp);
+          rowBox.appendChild(inps);
+          card.appendChild(rowBox);
+        });
+      } else if (visibleFields === 0) {
+        const okEl = document.createElement("div");
+        okEl.style.cssText = "font-size:11.5px;color:#059669;margin-top:6px;";
+        okEl.textContent = t("qfAllComplete");
+        card.appendChild(okEl);
+      }
+
+      const btnRow = document.createElement("div");
+      btnRow.style.cssText = "display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;";
+
+      const applyBtn = document.createElement("button");
+      applyBtn.type = "button";
+      applyBtn.className = "a2ui-btn a2ui-btn-primary";
+      applyBtn.disabled = pdfQfApplying;
+      applyBtn.textContent = pdfQfApplying ? t("qfApplyingBtn") : t("qfApplyBtn");
+      applyBtn.onclick = async () => {
+        if (pdfQfApplying || !pdfQfJobId) return;
+        pdfQfApplying = true;
+        pdfQfStatus = null;
+        renderPdfQuickFillPanel();
+        try {
+          const actionUpdatesPayload = [];
+          (pdfQfDraft.actionUpdates || []).forEach((u, idx) => {
+            const who = String(u?.who || "").trim();
+            const when = String(u?.when || "").trim();
+            if (who || when) {
+              const entry = { index: idx };
+              if (who) entry.who = who;
+              if (when) entry.when = when;
+              actionUpdatesPayload.push(entry);
+            }
+          });
+          const res = await fetch(`${API_BASE}/api/v1/canvas/${encodeURIComponent(pdfQfJobId)}/action`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "apply_quick_fill_5w1h",
+              fields: {
+                title: String(pdfQfDraft.title || "").trim(),
+                tarikh: String(pdfQfDraft.tarikh || "").trim(),
+                masa: String(pdfQfDraft.masa || "").trim(),
+                tempat: String(pdfQfDraft.tempat || "").trim(),
+                pengerusi: String(pdfQfDraft.pengerusi || "").trim(),
+              },
+              action_item_updates: actionUpdatesPayload,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+          if (data.surface) {
+            pdfQfSurface = data.surface;
+            if (currentJobId === pdfQfJobId) currentSurface = data.surface;
+          }
+          pdfQfDraft = null;
+          pdfQfStatus = { type: "success", i18nKey: "qfSuccessNotice" };
+
+          const safePdfUrl = sanitizeHttpUrl(data.pdf_download_url);
+          if (safePdfUrl) {
+            const newPdfUrlObj = new URL(safePdfUrl);
+            newPdfUrlObj.searchParams.delete("inline");
+            if (pdfDownloadLinkEl) pdfDownloadLinkEl.href = newPdfUrlObj.toString();
+            const newInlineObj = new URL(safePdfUrl);
+            newInlineObj.searchParams.set("inline", "1");
+            newInlineObj.searchParams.set("v", String(Date.now()));
+            const bustedInline = newInlineObj.toString();
+            if (pdfNewTabLinkEl) pdfNewTabLinkEl.href = bustedInline;
+            currentPdfInlineUrl = bustedInline;
+            loadPdfIntoIframe(bustedInline);
+          }
+          const safeDocxUrl = sanitizeHttpUrl(data.docx_download_url);
+          if (safeDocxUrl && pdfDocxDownloadLinkEl) {
+            pdfDocxDownloadLinkEl.href = safeDocxUrl;
+            pdfDocxDownloadLinkEl.style.display = "inline-flex";
+          }
+        } catch (err) {
+          pdfQfStatus = { type: "error", i18nKey: "qfErrorNotice", vars: { error: err?.message || String(err) } };
+        } finally {
+          pdfQfApplying = false;
+          renderPdfQuickFillPanel();
+        }
+      };
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.className = "a2ui-btn a2ui-btn-secondary";
+      resetBtn.disabled = pdfQfApplying;
+      resetBtn.textContent = t("qfResetBtn");
+      resetBtn.onclick = () => {
+        pdfQfDraft = null;
+        pdfQfStatus = null;
+        renderPdfQuickFillPanel();
+      };
+
+      btnRow.append(applyBtn, resetBtn);
+      card.appendChild(btnRow);
+    }
+
+    pdfQuickFillHostEl.appendChild(card);
+  }
+
+  async function resolveAndMountPdfQuickFill(pdfBasename) {
+    if (!pdfBasename || !pdfQuickFillHostEl) return;
+    pdfQfSurface = null;
+    pdfQfJobId = null;
+    pdfQfDraft = null;
+    pdfQfStatus = null;
+    pdfQuickFillHostEl.style.display = "none";
+    if (pdfDocxDownloadLinkEl) pdfDocxDownloadLinkEl.style.display = "none";
+
+    // 1. Reuse active surface if it already matches this minutes PDF
+    const curDm = currentSurface?.dataModel || {};
+    const curPdfUrl = String(currentSurface?.pdf_download_url || curDm.pdf_download_url || "");
+    if (
+      currentSurface?.mode === "minutes" &&
+      (curDm.pdf_filename === pdfBasename || (curPdfUrl && curPdfUrl.includes(encodeURIComponent(pdfBasename))))
+    ) {
+      pdfQfSurface = currentSurface;
+      pdfQfJobId = currentSurface.job_id || currentJobId;
+      const safeDocx = sanitizeHttpUrl(currentSurface.docx_download_url || curDm.docx_download_url);
+      if (safeDocx && pdfDocxDownloadLinkEl) {
+        pdfDocxDownloadLinkEl.href = safeDocx;
+        pdfDocxDownloadLinkEl.style.display = "inline-flex";
+      }
+      renderPdfQuickFillPanel();
+      return;
+    }
+
+    // 2. Fallback lookup by PDF filename on ai-service
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/canvas/by-pdf/${encodeURIComponent(pdfBasename)}`);
+      if (!resp.ok) return;
+      const surface = await resp.json();
+      if (!isOpen || activePanelView !== "pdf" || currentPdfFilename !== pdfBasename) return;
+      if (surface?.mode === "minutes" && (surface.minutes_data || surface.dataModel?.minutes_data)) {
+        pdfQfSurface = surface;
+        pdfQfJobId = surface.job_id;
+        const safeDocx = sanitizeHttpUrl(surface.docx_download_url || surface.dataModel?.docx_download_url);
+        if (safeDocx && pdfDocxDownloadLinkEl) {
+          pdfDocxDownloadLinkEl.href = safeDocx;
+          pdfDocxDownloadLinkEl.style.display = "inline-flex";
+        }
+        renderPdfQuickFillPanel();
+      }
+    } catch {
+      // Non-minutes PDF or offline; keep Quick-Fill hidden
+    }
   }
 
   function ensurePdfPreviewDom() {
@@ -2662,6 +3283,25 @@
     kamusBtn.onclick = () => openRsiKamusDrawer();
     headerActions.appendChild(kamusBtn);
 
+    pdfPastRefBtnEl = document.createElement("button");
+    pdfPastRefBtnEl.type = "button";
+    pdfPastRefBtnEl.className = "a2ui-btn a2ui-btn-secondary";
+    pdfPastRefBtnEl.style.padding = "5px 10px";
+    pdfPastRefBtnEl.style.fontSize = "12px";
+    pdfPastRefBtnEl.textContent = t("pastRefHeaderBtn");
+    pdfPastRefBtnEl.title = t("pastRefTooltip");
+    pdfPastRefBtnEl.onclick = () => {
+      const excludeName = currentPdfFilename || getCurrentCanvasExcludeFilename();
+      const dm = currentSurface?.dataModel || {};
+      const dmPdf = String(dm.pdf_download_url || "");
+      const matchesCurrentSurface = Boolean(excludeName && dmPdf && dmPdf.includes(encodeURIComponent(excludeName)));
+      const seedQuery =
+        (matchesCurrentSurface ? String(dm.minutes?.title || "").trim() : "") ||
+        cleanMeetingQueryFromFilename(excludeName);
+      openRagRefPanel(seedQuery, excludeName);
+    };
+    headerActions.appendChild(pdfPastRefBtnEl);
+
     headerActions.appendChild(createLangToggle());
 
     pdfCloseBtnEl = document.createElement("button");
@@ -2674,6 +3314,9 @@
     headerActions.appendChild(pdfCloseBtnEl);
     header.appendChild(headerActions);
 
+    pdfQuickFillHostEl = document.createElement("div");
+    pdfQuickFillHostEl.style.cssText = "flex-shrink:0;max-height:42vh;overflow-y:auto;display:none;";
+
     pdfBodyEl = document.createElement("div");
     pdfBodyEl.className = "a2ui-pdf-body";
 
@@ -2685,14 +3328,21 @@
     pdfDownloadLinkEl.rel = "noopener noreferrer";
     setButtonIconLabel(pdfDownloadLinkEl, SVG.download, t("downloadPdf"));
 
+    pdfDocxDownloadLinkEl = document.createElement("a");
+    pdfDocxDownloadLinkEl.className = "a2ui-btn a2ui-btn-secondary";
+    pdfDocxDownloadLinkEl.target = "_blank";
+    pdfDocxDownloadLinkEl.rel = "noopener noreferrer";
+    pdfDocxDownloadLinkEl.style.display = "none";
+    setButtonIconLabel(pdfDocxDownloadLinkEl, SVG.download, t("downloadDocx"));
+
     pdfNewTabLinkEl = document.createElement("a");
     pdfNewTabLinkEl.className = "a2ui-btn a2ui-btn-ghost";
     pdfNewTabLinkEl.target = "_blank";
     pdfNewTabLinkEl.rel = "noopener noreferrer";
     setButtonIconLabel(pdfNewTabLinkEl, SVG.externalLink, t("openNewTab"));
 
-    footer.append(pdfDownloadLinkEl, pdfNewTabLinkEl);
-    pdfView.append(header, pdfBodyEl, footer);
+    footer.append(pdfDownloadLinkEl, pdfDocxDownloadLinkEl, pdfNewTabLinkEl);
+    pdfView.append(header, pdfQuickFillHostEl, pdfBodyEl, footer);
   }
 
   async function loadPdfIntoIframe(inlineUrl) {
@@ -2767,7 +3417,9 @@
     clearLiveCueHighlight();
 
     ensurePdfPreviewDom();
-    const fullName = String(rawFilename || "minit_mesyuarat.pdf").trim();
+    const urlBasename = decodeURIComponent((parsedUrl.pathname || "").split("/").pop() || "").trim();
+    const fullName = String(rawFilename || urlBasename || "minit_mesyuarat.pdf").trim();
+    currentPdfFilename = urlBasename || fullName;
     const displayName = stripUuidPrefix(fullName) || fullName;
     pdfHeaderSubEl.title = fullName;
     pdfHeaderSubEl.textContent = displayName;
@@ -2786,6 +3438,7 @@
       currentPdfInlineUrl = inlineUrl;
       loadPdfIntoIframe(inlineUrl);
     }
+    resolveAndMountPdfQuickFill(currentPdfFilename);
   }
 
   async function openCanvas(jobId, opts = {}) {
@@ -3719,6 +4372,22 @@
     kamusBtn.onclick = () => openRsiKamusDrawer();
     headerActions.appendChild(kamusBtn);
 
+    const pastRefBtn = document.createElement("button");
+    pastRefBtn.type = "button";
+    pastRefBtn.className = "a2ui-btn a2ui-btn-secondary";
+    pastRefBtn.style.padding = "5px 10px";
+    pastRefBtn.style.fontSize = "12px";
+    pastRefBtn.textContent = t("pastRefHeaderBtn");
+    pastRefBtn.title = t("pastRefTooltip");
+    pastRefBtn.onclick = () => {
+      const excludeName = getCurrentCanvasExcludeFilename();
+      const seedQuery =
+        String(dm.minutes?.title || "").trim() ||
+        cleanMeetingQueryFromFilename(displayFilename || fullFilename || excludeName);
+      openRagRefPanel(seedQuery, excludeName);
+    };
+    headerActions.appendChild(pastRefBtn);
+
     headerActions.appendChild(createLangToggle());
 
     const closeBtn = document.createElement("button");
@@ -4440,14 +5109,390 @@
       });
       body.appendChild(cueCard);
     } else {
-      const m = dm.minutes || {};
+      ensureRagRefStyles();
+      const m = currentSurface?.minutes_data || dm.minutes_data || dm.minutes || {};
+      const meta = m.metadata && typeof m.metadata === "object" ? m.metadata : {};
+
+      const isMissing5W1HVal = (v) => {
+        const s = String(v || "").trim().toLowerCase();
+        if (!s) return true;
+        if (s.includes("tidak dinyatakan")) return true;
+        return (
+          s === "segera / tbd" ||
+          s === "tbd" ||
+          s === "n/a" ||
+          s === "-" ||
+          s === "untuk pengesahan urus setia berdasarkan rekod kehadiran rasmi"
+        );
+      };
+
+      const rawActionList = Array.isArray(m.tindakan_susulan)
+        ? m.tindakan_susulan
+        : Array.isArray(m.action_items)
+          ? m.action_items
+          : [];
+
+      if (qfDraftJobId !== currentJobId || !qfDraft) {
+        qfDraftJobId = currentJobId;
+        qfDraft = {
+          title: isMissing5W1HVal(m.title) ? "" : String(m.title || ""),
+          tarikh: isMissing5W1HVal(m.tarikh) ? "" : String(m.tarikh || ""),
+          masa: isMissing5W1HVal(m.masa) ? "" : String(m.masa || ""),
+          tempat: isMissing5W1HVal(m.tempat || meta.tempat_platform)
+            ? ""
+            : String(m.tempat || meta.tempat_platform || ""),
+          pengerusi: isMissing5W1HVal(m.pengerusi) ? "" : String(m.pengerusi || ""),
+          actionUpdates: rawActionList.map((a) => ({
+            who: isMissing5W1HVal(a?.pihak_berkaitan || a?.assignee)
+              ? ""
+              : String(a?.pihak_berkaitan || a?.assignee || ""),
+            when: isMissing5W1HVal(a?.sasaran_status || a?.deadline)
+              ? ""
+              : String(a?.sasaran_status || a?.deadline || ""),
+          })),
+        };
+        const hasAnyMissingMeta =
+          isMissing5W1HVal(m.title) ||
+          isMissing5W1HVal(m.tarikh) ||
+          isMissing5W1HVal(m.masa) ||
+          isMissing5W1HVal(m.tempat || meta.tempat_platform) ||
+          isMissing5W1HVal(m.pengerusi);
+        const hasAnyMissingAction = rawActionList.some(
+          (a) =>
+            isMissing5W1HVal(a?.pihak_berkaitan || a?.assignee) ||
+            isMissing5W1HVal(a?.sasaran_status || a?.deadline)
+        );
+        qfShowAll = !(hasAnyMissingMeta || hasAnyMissingAction);
+      }
+
+      // Live preview references updated synchronously on input events via .textContent
+      const liveRefs = {
+        titleEl: null,
+        dateTimeEl: null,
+        venueEl: null,
+        chairEl: null,
+        actionCells: [],
+      };
+
+      const syncLivePreview = () => {
+        if (liveRefs.titleEl) {
+          liveRefs.titleEl.textContent =
+            String(qfDraft.title || "").trim() ||
+            String(m.title || t("meetingMinutesFallback"));
+        }
+        if (liveRefs.dateTimeEl) {
+          const dtParts = [
+            String(qfDraft.tarikh || "").trim(),
+            String(qfDraft.masa || "").trim(),
+          ].filter(Boolean);
+          liveRefs.dateTimeEl.textContent =
+            dtParts.join(", ") || String(meta.tarikh_masa || "Tidak dinyatakan");
+        }
+        if (liveRefs.venueEl) {
+          liveRefs.venueEl.textContent =
+            String(qfDraft.tempat || "").trim() ||
+            String(meta.tempat_platform || "Tidak dinyatakan");
+        }
+        if (liveRefs.chairEl) {
+          liveRefs.chairEl.textContent =
+            String(qfDraft.pengerusi || "").trim() ||
+            String(meta.pengerusi_kehadiran || "Tidak dinyatakan");
+        }
+        liveRefs.actionCells.forEach((cellPair, idx) => {
+          const orig = rawActionList[idx] || {};
+          const upd = (qfDraft.actionUpdates && qfDraft.actionUpdates[idx]) || {};
+          if (cellPair.whoTd) {
+            cellPair.whoTd.textContent =
+              String(upd.who || "").trim() ||
+              String(orig.pihak_berkaitan || orig.assignee || "");
+          }
+          if (cellPair.whenTd) {
+            cellPair.whenTd.textContent =
+              String(upd.when || "").trim() ||
+              String(orig.sasaran_status || orig.deadline || "");
+          }
+        });
+      };
+
+      // Collapsible Quick-Fill 5W1H Panel (Agent 2 Minutes Mode Only)
+      const qfCard = document.createElement("div");
+      qfCard.className = "a2ui-card";
+      qfCard.dataset.plaudQuickFill5w1h = "true";
+
+      const qfHeadRow = document.createElement("div");
+      qfHeadRow.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+
+      const qfToggleBtn = document.createElement("button");
+      qfToggleBtn.type = "button";
+      qfToggleBtn.className = "a2ui-collapsible-head";
+      qfToggleBtn.style.flex = "1";
+      qfToggleBtn.setAttribute("aria-expanded", qfIsOpen ? "true" : "false");
+      const qfTitleSpan = document.createElement("span");
+      qfTitleSpan.className = "a2ui-section-title";
+      qfTitleSpan.textContent = t("qfTitle");
+      const qfChevron = document.createElement("span");
+      qfChevron.className = "a2ui-collapsible-chevron";
+      qfChevron.textContent = qfIsOpen ? "▲" : "▼";
+      qfToggleBtn.append(qfTitleSpan, qfChevron);
+      qfToggleBtn.onclick = () => {
+        qfIsOpen = !qfIsOpen;
+        renderPanelPreserveScroll();
+      };
+      qfHeadRow.appendChild(qfToggleBtn);
+
+      if (qfIsOpen) {
+        const filterBtn = document.createElement("button");
+        filterBtn.type = "button";
+        filterBtn.className = "a2ui-btn a2ui-btn-secondary";
+        filterBtn.style.cssText = "padding:4px 8px;font-size:11.5px;";
+        filterBtn.textContent = qfShowAll ? t("qfFilterMissingOnly") : t("qfFilterShowAll");
+        filterBtn.onclick = () => {
+          qfShowAll = !qfShowAll;
+          renderPanelPreserveScroll();
+        };
+        qfHeadRow.appendChild(filterBtn);
+      }
+      qfCard.appendChild(qfHeadRow);
+
+      if (qfIsOpen) {
+        const qfFieldsSpec = [
+          { key: "title", label: t("qfLabelWhat"), orig: m.title },
+          { key: "tarikh", label: t("qfLabelWhenDate"), orig: m.tarikh },
+          { key: "masa", label: t("qfLabelWhenTime"), orig: m.masa },
+          { key: "tempat", label: t("qfLabelWhere"), orig: m.tempat || meta.tempat_platform },
+          { key: "pengerusi", label: t("qfLabelWho"), orig: m.pengerusi },
+        ];
+
+        const qfGrid = document.createElement("div");
+        qfGrid.style.cssText =
+          "display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:8px;";
+
+        let visibleFieldCount = 0;
+        qfFieldsSpec.forEach((spec) => {
+          const origMissing = isMissing5W1HVal(spec.orig);
+          if (!qfShowAll && !origMissing) return;
+          visibleFieldCount += 1;
+
+          const wrap = document.createElement("div");
+          wrap.style.cssText = "display:flex;flex-direction:column;gap:4px;";
+
+          const lblRow = document.createElement("div");
+          lblRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+          const lbl = document.createElement("label");
+          lbl.style.cssText = "font-size:11.5px;font-weight:600;color:var(--plaud-text);";
+          lbl.textContent = spec.label;
+
+          const badge = document.createElement("span");
+          badge.style.cssText = origMissing
+            ? "font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(245,158,11,0.18);color:#d97706;font-weight:600;"
+            : "font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(16,185,129,0.15);color:#059669;font-weight:600;";
+          badge.textContent = origMissing ? t("qfMissingBadge") : t("qfDetectedBadge");
+          lblRow.append(lbl, badge);
+
+          const inp = document.createElement("input");
+          inp.type = "text";
+          inp.className = "a2ui-input";
+          inp.value = String(qfDraft[spec.key] || "");
+          inp.placeholder = spec.label;
+          inp.disabled = qfApplying;
+          inp.addEventListener("input", () => {
+            qfDraft[spec.key] = inp.value;
+            syncLivePreview();
+          });
+
+          wrap.append(lblRow, inp);
+          qfGrid.appendChild(wrap);
+        });
+
+        if (visibleFieldCount > 0) {
+          qfCard.appendChild(qfGrid);
+        }
+
+        // Section 4 missing action item assignees/deadlines
+        const actionRowsToRender = rawActionList
+          .map((a, idx) => ({
+            idx,
+            a,
+            missingWho: isMissing5W1HVal(a?.pihak_berkaitan || a?.assignee),
+            missingWhen: isMissing5W1HVal(a?.sasaran_status || a?.deadline),
+          }))
+          .filter((item) => qfShowAll || item.missingWho || item.missingWhen);
+
+        if (actionRowsToRender.length > 0) {
+          const actHead = document.createElement("div");
+          actHead.className = "a2ui-section-title";
+          actHead.style.cssText = "margin-top:10px;font-size:11.5px;";
+          actHead.textContent = t("qfActionItemsHeading");
+          qfCard.appendChild(actHead);
+
+          actionRowsToRender.forEach(({ idx, a, missingWho, missingWhen }) => {
+            const rowBox = document.createElement("div");
+            rowBox.style.cssText =
+              "margin-top:6px;padding:6px 8px;border:1px solid var(--plaud-border);border-radius:6px;display:flex;flex-direction:column;gap:6px;";
+            const taskLbl = document.createElement("div");
+            taskLbl.style.cssText = "font-size:11.5px;color:var(--plaud-text);font-weight:500;";
+            taskLbl.textContent = `#${idx + 1} ${String(a?.tindakan || a?.task || "")}`;
+            rowBox.appendChild(taskLbl);
+
+            const inputsRow = document.createElement("div");
+            inputsRow.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;";
+
+            if (!qfDraft.actionUpdates[idx]) {
+              qfDraft.actionUpdates[idx] = { who: "", when: "" };
+            }
+
+            const whoInp = document.createElement("input");
+            whoInp.type = "text";
+            whoInp.className = "a2ui-input";
+            whoInp.placeholder = t("qfColWho");
+            whoInp.value = String(qfDraft.actionUpdates[idx].who || "");
+            whoInp.disabled = qfApplying;
+            if (missingWho) whoInp.style.borderColor = "#d97706";
+            whoInp.addEventListener("input", () => {
+              qfDraft.actionUpdates[idx].who = whoInp.value;
+              syncLivePreview();
+            });
+
+            const whenInp = document.createElement("input");
+            whenInp.type = "text";
+            whenInp.className = "a2ui-input";
+            whenInp.placeholder = t("qfColWhen");
+            whenInp.value = String(qfDraft.actionUpdates[idx].when || "");
+            whenInp.disabled = qfApplying;
+            if (missingWhen) whenInp.style.borderColor = "#d97706";
+            whenInp.addEventListener("input", () => {
+              qfDraft.actionUpdates[idx].when = whenInp.value;
+              syncLivePreview();
+            });
+
+            inputsRow.append(whoInp, whenInp);
+            rowBox.appendChild(inputsRow);
+            qfCard.appendChild(rowBox);
+          });
+        } else if (visibleFieldCount === 0) {
+          const doneMsg = document.createElement("div");
+          doneMsg.style.cssText = "font-size:12px;color:#059669;margin-top:6px;";
+          doneMsg.textContent = t("qfAllComplete");
+          qfCard.appendChild(doneMsg);
+        }
+
+        const qfBtnRow = document.createElement("div");
+        qfBtnRow.style.cssText = "display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;";
+
+        const applyQfBtn = document.createElement("button");
+        applyQfBtn.type = "button";
+        applyQfBtn.className = "a2ui-btn a2ui-btn-primary";
+        applyQfBtn.disabled = qfApplying || isBusy;
+        applyQfBtn.textContent = qfApplying ? t("qfApplyingBtn") : t("qfApplyBtn");
+        applyQfBtn.onclick = async () => {
+          if (qfApplying || !currentJobId) return;
+          qfApplying = true;
+          renderPanelPreserveScroll();
+          try {
+            const actionUpdatesPayload = [];
+            (qfDraft.actionUpdates || []).forEach((u, idx) => {
+              const who = String(u?.who || "").trim();
+              const when = String(u?.when || "").trim();
+              if (who || when) {
+                const entry = { index: idx };
+                if (who) entry.who = who;
+                if (when) entry.when = when;
+                actionUpdatesPayload.push(entry);
+              }
+            });
+            const res = await fetch(`${API_BASE}/api/v1/canvas/${encodeURIComponent(currentJobId)}/action`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "apply_quick_fill_5w1h",
+                fields: {
+                  title: String(qfDraft.title || "").trim(),
+                  tarikh: String(qfDraft.tarikh || "").trim(),
+                  masa: String(qfDraft.masa || "").trim(),
+                  tempat: String(qfDraft.tempat || "").trim(),
+                  pengerusi: String(qfDraft.pengerusi || "").trim(),
+                },
+                action_item_updates: actionUpdatesPayload,
+              }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              throw new Error(data?.detail || `HTTP ${res.status}`);
+            }
+            if (data.surface) {
+              currentSurface = data.surface;
+            }
+            qfDraft = null;
+            statusMsg = "";
+            statusI18n = { key: "qfSuccessNotice", vars: {} };
+            statusType = "success";
+            if (pdfIframeEl && data.pdf_download_url) {
+              const safeUrl = sanitizeHttpUrl(data.pdf_download_url);
+              if (safeUrl) {
+                const sep = safeUrl.includes("?") ? "&" : "?";
+                pdfIframeEl.src = `${safeUrl}${sep}v=${Date.now()}`;
+              }
+            }
+          } catch (err) {
+            statusMsg = "";
+            statusI18n = { key: "qfErrorNotice", vars: { error: err?.message || String(err) } };
+            statusType = "error";
+          } finally {
+            qfApplying = false;
+            renderPanelPreserveScroll();
+          }
+        };
+
+        const resetQfBtn = document.createElement("button");
+        resetQfBtn.type = "button";
+        resetQfBtn.className = "a2ui-btn a2ui-btn-secondary";
+        resetQfBtn.disabled = qfApplying;
+        resetQfBtn.textContent = t("qfResetBtn");
+        resetQfBtn.onclick = () => {
+          qfDraft = null;
+          renderPanelPreserveScroll();
+        };
+
+        qfBtnRow.append(applyQfBtn, resetQfBtn);
+        qfCard.appendChild(qfBtnRow);
+      }
+
+      body.appendChild(qfCard);
+
       const minCard = document.createElement("div");
       minCard.className = "a2ui-card";
 
+      const mTitleRow = document.createElement("div");
+      mTitleRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;";
       const mTitle = document.createElement("h4");
-      mTitle.style.cssText = "margin:0 0 8px 0;font-size:15px;color:var(--plaud-text);";
+      mTitle.style.cssText = "margin:0;font-size:15px;color:var(--plaud-text);";
       mTitle.textContent = String(m.title || t("meetingMinutesFallback"));
-      minCard.appendChild(mTitle);
+      liveRefs.titleEl = mTitle;
+      const liveBadge = document.createElement("span");
+      liveBadge.style.cssText =
+        "font-size:10.5px;padding:2px 6px;border-radius:999px;background:rgba(59,130,246,0.14);color:#2563eb;font-weight:600;flex-shrink:0;";
+      liveBadge.textContent = t("qfLivePreviewBadge");
+      mTitleRow.append(mTitle, liveBadge);
+      minCard.appendChild(mTitleRow);
+
+      // Synchronized 5W1H Metadata Header Preview
+      const metaBox = document.createElement("div");
+      metaBox.style.cssText =
+        "display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12px;margin-bottom:10px;padding:8px;border-radius:6px;background:var(--plaud-surface-2,rgba(127,127,127,0.08));";
+      const addMetaRow = (labelText, initialVal) => {
+        const kEl = document.createElement("strong");
+        kEl.style.color = "var(--plaud-text-muted)";
+        kEl.textContent = `${labelText}:`;
+        const vEl = document.createElement("span");
+        vEl.style.color = "var(--plaud-text)";
+        vEl.textContent = String(initialVal || "Tidak dinyatakan");
+        metaBox.append(kEl, vEl);
+        return vEl;
+      };
+      liveRefs.dateTimeEl = addMetaRow(t("qfMetaDateTime"), meta.tarikh_masa);
+      liveRefs.venueEl = addMetaRow(t("qfMetaVenue"), meta.tempat_platform);
+      liveRefs.chairEl = addMetaRow(t("qfMetaChair"), meta.pengerusi_kehadiran);
+      minCard.appendChild(metaBox);
 
       if (m.executive_summary) {
         const mSum = document.createElement("div");
@@ -4456,6 +5501,88 @@
         minCard.appendChild(mSum);
       }
 
+      const createPastRefTriggerBtn = (topicText) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "rag-ref-trigger-btn";
+        btn.title = t("pastRefTooltip");
+        btn.setAttribute("aria-label", t("pastRefTooltip"));
+        btn.textContent = "🔍";
+        btn.onclick = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openRagRefPanel(topicText);
+        };
+        return btn;
+      };
+
+      // Section 2: Perkara Dibincangkan (Matters Discussed)
+      const topicList =
+        Array.isArray(m.perkara_dibincangkan) && m.perkara_dibincangkan.length > 0
+          ? m.perkara_dibincangkan
+          : Array.isArray(m.key_discussion_points)
+            ? m.key_discussion_points
+            : [];
+      if (topicList.length > 0) {
+        const tHead = document.createElement("div");
+        tHead.className = "a2ui-section-title";
+        tHead.style.marginTop = "8px";
+        tHead.textContent = t("discussionsHeading");
+        minCard.appendChild(tHead);
+
+        const tList = document.createElement("ul");
+        tList.className = "rag-ref-topic-list";
+        topicList.forEach((topic) => {
+          const li = document.createElement("li");
+          li.className = "rag-ref-topic-item";
+          if (topic && typeof topic === "object") {
+            const tajuk = String(topic.tajuk || topic.title || "").trim();
+            const subpoints = Array.isArray(topic.subpoints) ? topic.subpoints : [];
+            const querySeed = tajuk || String(subpoints[0] || "").trim();
+
+            const row = document.createElement("div");
+            row.className = "rag-ref-item-row";
+            const titleSpan = document.createElement("span");
+            titleSpan.className = "rag-ref-topic-title";
+            titleSpan.textContent = tajuk || querySeed;
+            row.appendChild(titleSpan);
+            if (querySeed) {
+              row.appendChild(createPastRefTriggerBtn(querySeed));
+            }
+            li.appendChild(row);
+
+            if (subpoints.length > 0) {
+              const subUl = document.createElement("ul");
+              subUl.className = "rag-ref-subpoints";
+              subpoints.forEach((sp) => {
+                const spText = String(sp || "").trim();
+                if (!spText) return;
+                const subLi = document.createElement("li");
+                subLi.textContent = spText;
+                subUl.appendChild(subLi);
+              });
+              if (subUl.childNodes.length > 0) {
+                li.appendChild(subUl);
+              }
+            }
+          } else {
+            const textVal = String(topic || "").trim();
+            const row = document.createElement("div");
+            row.className = "rag-ref-item-row";
+            const textSpan = document.createElement("span");
+            textSpan.textContent = textVal;
+            row.appendChild(textSpan);
+            if (textVal) {
+              row.appendChild(createPastRefTriggerBtn(textVal));
+            }
+            li.appendChild(row);
+          }
+          tList.appendChild(li);
+        });
+        minCard.appendChild(tList);
+      }
+
+      // Section 3: Keputusan Mesyuarat (Meeting Decisions)
       const decisionList = m.keputusan_mesyuarat || m.decisions_made || [];
       if (Array.isArray(decisionList) && decisionList.length > 0) {
         const dHead = document.createElement("div");
@@ -4465,8 +5592,17 @@
         const ul = document.createElement("ul");
         ul.style.cssText = "margin:4px 0 10px 18px;font-size:12.5px;line-height:1.5;";
         decisionList.forEach((d) => {
+          const decText = String(d || "").trim();
           const li = document.createElement("li");
-          li.textContent = String(d || "");
+          const row = document.createElement("div");
+          row.className = "rag-ref-item-row";
+          const txtSpan = document.createElement("span");
+          txtSpan.textContent = decText;
+          row.appendChild(txtSpan);
+          if (decText) {
+            row.appendChild(createPastRefTriggerBtn(decText));
+          }
+          li.appendChild(row);
           ul.appendChild(li);
         });
         minCard.append(dHead, ul);
@@ -4493,22 +5629,23 @@
         const tbody = document.createElement("tbody");
         actionList.forEach((a, i) => {
           const tr = document.createElement("tr");
-          [
-            String(i + 1),
-            String(a?.tindakan || a?.task || ""),
-            String(a?.pihak_berkaitan || a?.assignee || ""),
-            String(a?.sasaran_status || a?.deadline || ""),
-          ].forEach((cellVal) => {
-            const td = document.createElement("td");
-            td.textContent = cellVal;
-            tr.appendChild(td);
-          });
+          const tdIdx = document.createElement("td");
+          tdIdx.textContent = String(i + 1);
+          const tdTask = document.createElement("td");
+          tdTask.textContent = String(a?.tindakan || a?.task || "");
+          const tdWho = document.createElement("td");
+          tdWho.textContent = String(a?.pihak_berkaitan || a?.assignee || "");
+          const tdWhen = document.createElement("td");
+          tdWhen.textContent = String(a?.sasaran_status || a?.deadline || "");
+          tr.append(tdIdx, tdTask, tdWho, tdWhen);
+          liveRefs.actionCells[i] = { whoTd: tdWho, whenTd: tdWhen };
           tbody.appendChild(tr);
         });
         tbl.append(thead, tbody);
         minCard.append(aHead, tbl);
       }
 
+      syncLivePreview();
       body.appendChild(minCard);
     }
 
@@ -5112,6 +6249,22 @@
   queuePanel.setAttribute("aria-label", t("aiQueue"));
   document.body.appendChild(queuePanel);
 
+  // Full-Pane RAG Search (Past Meeting References) state & container
+  const ragSearchPanel = document.createElement("section");
+  ragSearchPanel.id = "plaud-rag-search-panel";
+  ragSearchPanel.setAttribute("aria-label", t("ragSearchTitle"));
+  document.body.appendChild(ragSearchPanel);
+
+  let isRagSearchOpen = false;
+  let ragSearchQuery = "";
+  let ragSearchResults = [];
+  let ragSearchLoading = false;
+  let ragSearchColdStart = false;
+  let ragSearchAvailable = true;
+  let ragSearchHasSearched = false;
+  let ragSearchAbortController = null;
+  let ragSearchColdTimer = null;
+
   function toFiniteQueueNumber(val) {
     if (val === null || val === undefined || typeof val === "boolean") return NaN;
     if (typeof val === "string" && val.trim() === "") return NaN;
@@ -5293,7 +6446,7 @@
       const isVertical = (cs.display.includes("flex") && cs.flexDirection.startsWith("column")) || box.tagName === "UL";
       if (!isVertical) continue;
       const directItems = Array.from(box.children).filter((ch) => {
-        if (ch.dataset?.plaudQueueBtn === "true") return false;
+        if (ch.dataset?.plaudQueueBtn === "true" || ch.dataset?.plaudRagSearchBtn === "true") return false;
         const r = ch.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && r.height <= 64 && (ch.matches("button, a") || ch.querySelector("button, a"));
       });
@@ -5379,7 +6532,7 @@
 
   function findMainChatViewport() {
     const mainEl = document.querySelector("main");
-    if (mainEl && !mainEl.closest("#plaud-a2ui-panel, #plaud-queue-panel")) {
+    if (mainEl && !mainEl.closest("#plaud-a2ui-panel, #plaud-queue-panel, #plaud-rag-search-panel")) {
       const mr = mainEl.getBoundingClientRect();
       if (mr.width > 120 && mr.height > 120) {
         let target = mainEl;
@@ -5406,6 +6559,9 @@
       queueResizeObserver = new ResizeObserver(() => {
         if (isQueueOpen) {
           updateQueuePanelOffset();
+        }
+        if (isRagSearchOpen) {
+          updateRagSearchPanelOffset();
         }
       });
     }
@@ -5451,8 +6607,8 @@
     let leftPx = 60;
     const sidebars = document.querySelectorAll("nav, aside");
     sidebars.forEach((sb) => {
-      if (sb.id === "plaud-a2ui-panel" || sb.id === "plaud-queue-panel") return;
-      if (sb.closest("#plaud-a2ui-panel, #plaud-queue-panel")) return;
+      if (sb.id === "plaud-a2ui-panel" || sb.id === "plaud-queue-panel" || sb.id === "plaud-rag-search-panel") return;
+      if (sb.closest("#plaud-a2ui-panel, #plaud-queue-panel, #plaud-rag-search-panel")) return;
       const cs = window.getComputedStyle(sb);
       if (cs.display === "none" || cs.visibility === "hidden") return;
       const r = sb.getBoundingClientRect();
@@ -5488,28 +6644,28 @@
     if (!rail || rail.dataset.plaudQueueRailBound === "1") return;
     rail.dataset.plaudQueueRailBound = "1";
     rail.addEventListener("click", (e) => {
-      if (!isQueueOpen) return;
+      if (!isQueueOpen && !isRagSearchOpen) return;
       const target = e.target;
       if (!target || typeof target.closest !== "function") return;
-      if (target.closest('[data-plaud-queue-btn="true"]')) return;
+      if (target.closest('[data-plaud-queue-btn="true"]') || target.closest('[data-plaud-rag-search-btn="true"]')) return;
       if (target.closest("button, a")) {
         closeQueuePanel();
+        closeRagSearchPanel();
       }
     });
   }
 
   function ensureQueueSidebarButton() {
-    const existing = document.querySelector('[data-plaud-queue-btn="true"]');
-    if (existing) {
-      bindLeftRailAutoClose(existing);
-      return;
+    let queueBtn = document.querySelector('[data-plaud-queue-btn="true"]');
+    if (!queueBtn) {
+      const anchor = findMcpRailAnchor();
+      if (!anchor) return;
+      queueBtn = createQueueRailButton();
+      anchor.insertAdjacentElement("afterend", queueBtn);
     }
-    const anchor = findMcpRailAnchor();
-    if (!anchor) return;
-    const btn = createQueueRailButton();
-    anchor.insertAdjacentElement("afterend", btn);
-    bindLeftRailAutoClose(btn);
+    bindLeftRailAutoClose(queueBtn);
     updateQueueBadge();
+    ensureRagSearchSidebarButton(queueBtn);
   }
 
   const pendingQueueJobIds = new Set();
@@ -6558,11 +7714,15 @@
     if (isQueueOpen) {
       updateQueuePanelOffset();
     }
+    if (isRagSearchOpen) {
+      updateRagSearchPanelOffset();
+    }
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && isQueueOpen) {
-      closeQueuePanel();
+    if (e.key === "Escape") {
+      if (isQueueOpen) closeQueuePanel();
+      if (isRagSearchOpen) closeRagSearchPanel();
     }
   });
 
@@ -6684,6 +7844,9 @@
 
   function toggleQueuePanel() {
     isQueueOpen = !isQueueOpen;
+    if (isQueueOpen) {
+      closeRagSearchPanel();
+    }
     renderQueuePanel();
     if (isQueueOpen) {
       fetchQueueStatus();
@@ -6716,11 +7879,20 @@
       railBtn.setAttribute("aria-label", t("aiQueue"));
     }
 
+    const ragRailBtn = document.querySelector('[data-plaud-rag-search-btn="true"]');
+    if (ragRailBtn) {
+      ragRailBtn.title = t("ragSearchRailTooltip");
+      ragRailBtn.setAttribute("aria-label", t("ragSearchRailTooltip"));
+    }
+
     if (queueShellBuilt) {
       syncQueueShellLanguage();
     }
     if (isQueueOpen) {
       renderQueuePanel();
+    }
+    if (isRagSearchOpen) {
+      renderRagSearchPanel();
     }
     if (isOpen && activePanelView === "vtt" && currentSurface) {
       renderPanel();
@@ -9325,6 +10497,845 @@
     drawer.append(head, body);
     backdrop.appendChild(drawer);
     body.scrollTop = prevScrollTop;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Past Meeting References (Nextcloud RAG) Slide-Over Side Panel
+  // ---------------------------------------------------------------------------
+  function ensureRagRefStyles() {
+    if (document.getElementById("plaud-rag-ref-styles")) return;
+    const style = document.createElement("style");
+    style.id = "plaud-rag-ref-styles";
+    style.textContent = `
+      .rag-ref-topic-list {
+        margin: 4px 0 10px 18px;
+        padding: 0;
+        font-size: 12.5px;
+        line-height: 1.5;
+      }
+      .rag-ref-topic-item {
+        margin-bottom: 6px;
+      }
+      .rag-ref-topic-title {
+        font-weight: 600;
+        color: var(--plaud-text, #f5f5f5);
+      }
+      .rag-ref-subpoints {
+        margin: 3px 0 4px 16px;
+        padding: 0;
+        color: var(--plaud-text-muted, #bdbdbd);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+      .rag-ref-item-row {
+        display: inline-flex;
+        align-items: flex-start;
+        gap: 6px;
+        width: 100%;
+        justify-content: space-between;
+      }
+      .rag-ref-trigger-btn {
+        flex-shrink: 0;
+        background: transparent;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 6px;
+        color: var(--plaud-text-muted, #bdbdbd);
+        font-size: 11px;
+        line-height: 1;
+        padding: 3px 6px;
+        cursor: pointer;
+        opacity: 0.72;
+        transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+      }
+      .rag-ref-trigger-btn:hover,
+      .rag-ref-trigger-btn:focus-visible {
+        opacity: 1;
+        background: rgba(255, 255, 255, 0.08);
+        border-color: rgba(255, 255, 255, 0.32);
+        outline: none;
+      }
+      #plaud-rag-ref-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.55);
+        z-index: 100060;
+        display: flex;
+        justify-content: flex-end;
+      }
+      #plaud-rag-ref-drawer {
+        width: min(460px, 94vw);
+        height: 100vh;
+        background: #171717;
+        color: #e5e5e5;
+        border-left: 1px solid #2f2f2f;
+        display: flex;
+        flex-direction: column;
+        box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+        font-family: inherit;
+      }
+      .rag-ref-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 14px 16px;
+        border-bottom: 1px solid #2f2f2f;
+      }
+      .rag-ref-head h3 {
+        margin: 0;
+        font-size: 14.5px;
+        font-weight: 600;
+        color: #f5f5f5;
+      }
+      .rag-ref-search-bar {
+        display: flex;
+        gap: 8px;
+        padding: 12px 16px;
+        border-bottom: 1px solid #262626;
+        background: #1c1c1c;
+      }
+      .rag-ref-search-input {
+        flex: 1;
+        min-width: 0;
+        background: #242424;
+        color: #f5f5f5;
+        border: 1px solid #3a3a3a;
+        border-radius: 7px;
+        padding: 7px 10px;
+        font-size: 12.5px;
+        outline: none;
+      }
+      .rag-ref-search-input:focus {
+        border-color: #6b7280;
+      }
+      .rag-ref-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .rag-ref-card {
+        background: #212121;
+        border: 1px solid #2f2f2f;
+        border-radius: 10px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .rag-ref-card-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .rag-ref-filename {
+        font-size: 13px;
+        font-weight: 600;
+        color: #f5f5f5;
+        word-break: break-word;
+        line-height: 1.35;
+      }
+      .rag-ref-score-badge {
+        flex-shrink: 0;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(34, 197, 94, 0.16);
+        color: #86efac;
+        border: 1px solid rgba(34, 197, 94, 0.35);
+      }
+      .rag-ref-snippet {
+        font-size: 12.25px;
+        color: #c7c7c7;
+        line-height: 1.5;
+        margin: 0;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .rag-ref-card-foot {
+        display: flex;
+        justify-content: flex-end;
+      }
+      .rag-ref-state-box {
+        background: #212121;
+        border: 1px solid #2f2f2f;
+        border-radius: 10px;
+        padding: 18px 14px;
+        text-align: center;
+        font-size: 12.5px;
+        color: #a3a3a3;
+        line-height: 1.5;
+      }
+      .rag-ref-state-box.offline {
+        border-color: rgba(245, 158, 11, 0.4);
+        background: rgba(245, 158, 11, 0.08);
+        color: #fde68a;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function cleanMeetingQueryFromFilename(filename) {
+    const raw = String(filename || "").trim();
+    if (!raw) return "";
+    const base = raw.split(/[\\/]/).pop() || raw;
+    let stem = (stripUuidPrefix(base) || base).replace(/\.[a-z0-9]{2,5}$/i, "");
+    stem = stem.replace(/^(?:minit[_\s-]*mesyuarat|transkrip|minutes|transcript)[_\s-]*/i, "");
+    stem = stem.replace(/[_\s-]+[0-9a-f]{6,12}$/i, "");
+    return stem.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function getCurrentCanvasExcludeFilename() {
+    if (activePanelView === "pdf" && currentPdfFilename) {
+      return currentPdfFilename;
+    }
+    const dm = currentSurface?.dataModel || {};
+    if (dm.pdf_download_url) {
+      try {
+        const u = new URL(dm.pdf_download_url, API_BASE);
+        const seg = decodeURIComponent((u.pathname || "").split("/").pop() || "");
+        if (seg) return seg;
+      } catch {}
+    }
+    return String(dm.vtt_filename || dm.source_filename || "").trim();
+  }
+
+  function onRagRefKeydown(ev) {
+    if (ev.key === "Escape" && isRagRefOpen) {
+      ev.preventDefault();
+      closeRagRefPanel();
+    }
+  }
+
+  function openRagRefPanel(initialQuery, excludeOverride = "") {
+    ensureRagRefStyles();
+    isRagRefOpen = true;
+    ragRefQuery = String(initialQuery || "").trim();
+    ragRefExcludeOverride = String(excludeOverride || "").trim();
+    ragRefResults = [];
+    ragRefAvailable = true;
+    ragRefSearched = false;
+    if (!ragRefKeydownBound) {
+      window.addEventListener("keydown", onRagRefKeydown);
+      ragRefKeydownBound = true;
+    }
+    renderRagRefPanel();
+    if (ragRefQuery) {
+      fetchRagReferences(ragRefQuery);
+    }
+  }
+
+  function closeRagRefPanel() {
+    isRagRefOpen = false;
+    if (ragRefAbortController) {
+      try {
+        ragRefAbortController.abort();
+      } catch {}
+      ragRefAbortController = null;
+    }
+    if (ragRefKeydownBound) {
+      window.removeEventListener("keydown", onRagRefKeydown);
+      ragRefKeydownBound = false;
+    }
+    const existing = document.getElementById("plaud-rag-ref-backdrop");
+    if (existing) existing.remove();
+  }
+
+  async function fetchRagReferences(queryText) {
+    const q = String(queryText || "").trim();
+    ragRefQuery = q;
+    if (!q) {
+      ragRefResults = [];
+      ragRefLoading = false;
+      ragRefAvailable = true;
+      ragRefSearched = true;
+      renderRagRefPanel();
+      return;
+    }
+    if (ragRefAbortController) {
+      try {
+        ragRefAbortController.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    ragRefAbortController = controller;
+    ragRefLoading = true;
+    ragRefAvailable = true;
+    renderRagRefPanel();
+
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/canvas/rag-references`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: q,
+          exclude_filename: ragRefExcludeOverride || getCurrentCanvasExcludeFilename(),
+          top_k: 3,
+        }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        ragRefAvailable = false;
+        ragRefResults = [];
+      } else {
+        const data = await resp.json();
+        ragRefAvailable = data?.available !== false;
+        ragRefResults = Array.isArray(data?.results) ? data.results : [];
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      ragRefAvailable = false;
+      ragRefResults = [];
+    } finally {
+      if (ragRefAbortController === controller) {
+        ragRefAbortController = null;
+        ragRefLoading = false;
+        ragRefSearched = true;
+        if (isRagRefOpen) renderRagRefPanel();
+      }
+    }
+  }
+
+  function renderRagRefPanel() {
+    let backdrop = document.getElementById("plaud-rag-ref-backdrop");
+    if (!isRagRefOpen) {
+      if (backdrop) backdrop.remove();
+      return;
+    }
+    const prevBody = backdrop ? backdrop.querySelector(".rag-ref-body") : null;
+    const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
+    const prevInput = backdrop ? backdrop.querySelector(".rag-ref-search-input") : null;
+    const wasInputFocused = prevInput && document.activeElement === prevInput;
+    const prevSelStart = wasInputFocused ? prevInput.selectionStart : null;
+    const prevSelEnd = wasInputFocused ? prevInput.selectionEnd : null;
+
+    if (!backdrop) {
+      backdrop = document.createElement("div");
+      backdrop.id = "plaud-rag-ref-backdrop";
+      backdrop.onclick = (ev) => {
+        if (ev.target === backdrop) closeRagRefPanel();
+      };
+      document.body.appendChild(backdrop);
+    }
+    backdrop.textContent = "";
+
+    const drawer = document.createElement("div");
+    drawer.id = "plaud-rag-ref-drawer";
+    drawer.setAttribute("role", "dialog");
+    drawer.setAttribute("aria-modal", "true");
+    drawer.setAttribute("aria-label", t("ragRefTitle"));
+
+    const head = document.createElement("div");
+    head.className = "rag-ref-head";
+    const title = document.createElement("h3");
+    title.textContent = t("ragRefTitle");
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "a2ui-btn a2ui-btn-secondary";
+    closeBtn.style.padding = "4px 10px";
+    closeBtn.textContent = t("close");
+    closeBtn.onclick = closeRagRefPanel;
+    head.append(title, closeBtn);
+
+    const searchBar = document.createElement("form");
+    searchBar.className = "rag-ref-search-bar";
+    searchBar.onsubmit = (ev) => {
+      ev.preventDefault();
+      fetchRagReferences(searchInput.value);
+    };
+
+    const searchInput = document.createElement("input");
+    searchInput.type = "text";
+    searchInput.className = "rag-ref-search-input";
+    searchInput.value = ragRefQuery;
+    searchInput.placeholder = t("ragRefSearchPlaceholder");
+    searchInput.setAttribute("aria-label", t("ragRefQueryAria"));
+    searchInput.oninput = (ev) => {
+      ragRefQuery = ev.target.value;
+    };
+
+    const searchBtn = document.createElement("button");
+    searchBtn.type = "submit";
+    searchBtn.className = "a2ui-btn a2ui-btn-primary";
+    searchBtn.style.padding = "6px 12px";
+    searchBtn.disabled = ragRefLoading;
+    searchBtn.textContent = t("ragRefSearchBtn");
+
+    searchBar.append(searchInput, searchBtn);
+
+    const body = document.createElement("div");
+    body.className = "rag-ref-body";
+
+    if (ragRefLoading) {
+      const box = document.createElement("div");
+      box.className = "rag-ref-state-box";
+      box.textContent = t("ragRefSearching");
+      body.appendChild(box);
+    } else if (!ragRefAvailable) {
+      const box = document.createElement("div");
+      box.className = "rag-ref-state-box offline";
+      box.textContent = t("ragRefOffline");
+      body.appendChild(box);
+    } else if (ragRefSearched && ragRefResults.length === 0) {
+      const box = document.createElement("div");
+      box.className = "rag-ref-state-box";
+      box.textContent = t("ragRefEmpty");
+      body.appendChild(box);
+    } else {
+      ragRefResults.forEach((item) => {
+        const card = document.createElement("div");
+        card.className = "rag-ref-card";
+
+        const cardHead = document.createElement("div");
+        cardHead.className = "rag-ref-card-head";
+
+        const fnEl = document.createElement("div");
+        fnEl.className = "rag-ref-filename";
+        fnEl.textContent = String(item?.filename || "Minit_Mesyuarat.pdf");
+
+        const pct = Math.max(0, Math.min(100, Math.round(Number(item?.score || 0) * 100)));
+        const badge = document.createElement("span");
+        badge.className = "rag-ref-score-badge";
+        badge.title = `${t("ragRefMatchLabel")}: ${pct}%`;
+        badge.textContent = `${pct}%`;
+
+        cardHead.append(fnEl, badge);
+
+        const snippetEl = document.createElement("p");
+        snippetEl.className = "rag-ref-snippet";
+        snippetEl.textContent = String(item?.snippet || "");
+
+        card.append(cardHead, snippetEl);
+
+        const rawRefFilename = String(item?.filename || "").trim().split(/[\\/]/).pop() || "";
+        const directPdfUrl = rawRefFilename.toLowerCase().endsWith(".pdf")
+          ? `${API_BASE}/api/v1/canvas/rag-pdf/${encodeURIComponent(rawRefFilename)}`
+          : sanitizeHttpUrl(item?.pdf_url);
+        if (directPdfUrl) {
+          const foot = document.createElement("div");
+          foot.className = "rag-ref-card-foot";
+          const openLink = document.createElement("a");
+          openLink.className = "a2ui-btn a2ui-btn-secondary";
+          openLink.style.padding = "5px 10px";
+          openLink.style.fontSize = "12px";
+          openLink.href = directPdfUrl;
+          openLink.target = "_blank";
+          openLink.rel = "noopener noreferrer";
+          setButtonIconLabel(openLink, SVG.externalLink, t("ragRefOpenPdf"));
+          foot.appendChild(openLink);
+          card.appendChild(foot);
+        }
+
+        body.appendChild(card);
+      });
+    }
+
+    drawer.append(head, searchBar, body);
+    backdrop.appendChild(drawer);
+    body.scrollTop = prevScrollTop;
+    if (wasInputFocused) {
+      searchInput.focus();
+      if (prevSelStart !== null && prevSelEnd !== null) {
+        try {
+          searchInput.setSelectionRange(prevSelStart, prevSelEnd);
+        } catch {}
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Full-Pane RAG Search (Past Meeting References) Sidebar Rail & Overlay View
+  // ---------------------------------------------------------------------------
+  function syncRagSearchSolidTheme(viewportEl) {
+    const htmlEl = document.documentElement;
+    let solid = null;
+    for (const candidate of [viewportEl, document.querySelector("main"), document.body, htmlEl]) {
+      if (!candidate) continue;
+      const parsed = parseOpaqueRgb(window.getComputedStyle(candidate).backgroundColor);
+      if (parsed) {
+        solid = parsed;
+        break;
+      }
+    }
+    const isDark = htmlEl.classList.contains("dark") || (!htmlEl.classList.contains("light") && (!solid || solid.luminance < 0.5));
+    ragSearchPanel.classList.toggle("plaud-q-light", !isDark);
+    if (solid && ((isDark && solid.luminance < 0.5) || (!isDark && solid.luminance >= 0.5))) {
+      ragSearchPanel.style.backgroundColor = solid.css;
+    } else {
+      ragSearchPanel.style.backgroundColor = isDark ? "#171717" : "#ffffff";
+    }
+  }
+
+  function updateRagSearchPanelOffset() {
+    ensureQueueResizeObserver();
+    const viewportEl = findMainChatViewport();
+    syncRagSearchSolidTheme(viewportEl);
+
+    if (viewportEl) {
+      const rect = viewportEl.getBoundingClientRect();
+      ragSearchPanel.style.top = `${Math.max(0, Math.round(rect.top))}px`;
+      ragSearchPanel.style.left = `${Math.max(0, Math.round(rect.left))}px`;
+      ragSearchPanel.style.width = `${Math.max(200, Math.round(rect.width))}px`;
+      ragSearchPanel.style.height = `${Math.max(200, Math.round(rect.height))}px`;
+      ragSearchPanel.style.right = "auto";
+      ragSearchPanel.style.bottom = "auto";
+      return;
+    }
+
+    let leftPx = 60;
+    const sidebars = document.querySelectorAll("nav, aside");
+    sidebars.forEach((sb) => {
+      if (sb.id === "plaud-a2ui-panel" || sb.id === "plaud-queue-panel" || sb.id === "plaud-rag-search-panel") return;
+      if (sb.closest("#plaud-a2ui-panel, #plaud-queue-panel, #plaud-rag-search-panel")) return;
+      const cs = window.getComputedStyle(sb);
+      if (cs.display === "none" || cs.visibility === "hidden") return;
+      const r = sb.getBoundingClientRect();
+      if (r.width > 0 && r.height >= 200 && r.left <= 120 && r.right <= Math.max(480, window.innerWidth * 0.6)) {
+        leftPx = Math.max(leftPx, Math.round(r.right));
+      }
+    });
+    const btn = document.querySelector('[data-plaud-rag-search-btn="true"]') || document.querySelector('[data-plaud-queue-btn="true"]');
+    if (btn) {
+      const rail = getLeftRailContainer(btn);
+      const r = (rail || btn).getBoundingClientRect();
+      if (r && r.right >= 40 && r.right <= 120) {
+        leftPx = Math.max(leftPx, Math.round(r.right));
+      }
+    }
+    ragSearchPanel.style.top = "0px";
+    ragSearchPanel.style.left = `${leftPx}px`;
+    ragSearchPanel.style.width = `${Math.max(200, window.innerWidth - leftPx)}px`;
+    ragSearchPanel.style.height = `${window.innerHeight}px`;
+    ragSearchPanel.style.right = "auto";
+    ragSearchPanel.style.bottom = "auto";
+  }
+
+  function updateRagSearchRailButtonState() {
+    const btn = document.querySelector('[data-plaud-rag-search-btn="true"]');
+    if (!btn) return;
+    btn.classList.toggle("active", isRagSearchOpen);
+    btn.setAttribute("aria-pressed", isRagSearchOpen ? "true" : "false");
+  }
+
+  function createRagSearchRailButton() {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.dataset.plaudRagSearchBtn = "true";
+    btn.title = t("ragSearchRailTooltip");
+    btn.setAttribute("aria-label", t("ragSearchRailTooltip"));
+    btn.setAttribute("aria-pressed", "false");
+    btn.innerHTML = SVG.search;
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleRagSearchPanel();
+    });
+    return btn;
+  }
+
+  function ensureRagSearchSidebarButton(queueBtn) {
+    const existing = document.querySelector('[data-plaud-rag-search-btn="true"]');
+    if (existing) {
+      updateRagSearchRailButtonState();
+      return;
+    }
+    const anchor = queueBtn || document.querySelector('[data-plaud-queue-btn="true"]');
+    if (!anchor) return;
+    const btn = createRagSearchRailButton();
+    anchor.insertAdjacentElement("afterend", btn);
+    updateRagSearchRailButtonState();
+  }
+
+  function clearRagSearchColdTimer() {
+    if (ragSearchColdTimer !== null) {
+      clearTimeout(ragSearchColdTimer);
+      ragSearchColdTimer = null;
+    }
+  }
+
+  function closeRagSearchPanel() {
+    if (!isRagSearchOpen) return;
+    isRagSearchOpen = false;
+    clearRagSearchColdTimer();
+    ragSearchPanel.classList.remove("open");
+    updateRagSearchRailButtonState();
+  }
+
+  function toggleRagSearchPanel() {
+    isRagSearchOpen = !isRagSearchOpen;
+    if (isRagSearchOpen) {
+      closeQueuePanel();
+      updateRagSearchPanelOffset();
+      ragSearchPanel.classList.add("open");
+      renderRagSearchPanel();
+      updateRagSearchRailButtonState();
+      setTimeout(() => {
+        const inp = ragSearchPanel.querySelector(".plaud-rag-search-input");
+        if (inp && isRagSearchOpen) inp.focus();
+      }, 0);
+    } else {
+      clearRagSearchColdTimer();
+      ragSearchPanel.classList.remove("open");
+      updateRagSearchRailButtonState();
+    }
+  }
+
+  // Clicking any chat conversation link in LibreChat's sidebar closes full-pane overlays cleanly
+  document.addEventListener("click", (e) => {
+    if (!isRagSearchOpen && !isQueueOpen) return;
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return;
+    if (
+      target.closest("#plaud-rag-search-panel, #plaud-queue-panel, #plaud-a2ui-panel, #plaud-rag-ref-backdrop, #plaud-rsi-kamus-backdrop") ||
+      target.closest('[data-plaud-rag-search-btn="true"], [data-plaud-queue-btn="true"]')
+    ) {
+      return;
+    }
+    if (target.closest('nav a, aside a, [data-testid="convo-item"], [data-testid="new-chat-button"]')) {
+      closeRagSearchPanel();
+      closeQueuePanel();
+    }
+  }, true);
+
+  async function executeRagFullSearch(queryText) {
+    const q = String(queryText || "").trim();
+    ragSearchQuery = q;
+    if (!q) {
+      ragSearchResults = [];
+      ragSearchLoading = false;
+      ragSearchColdStart = false;
+      ragSearchAvailable = true;
+      ragSearchHasSearched = false;
+      clearRagSearchColdTimer();
+      if (isRagSearchOpen) renderRagSearchPanel();
+      return;
+    }
+
+    if (ragSearchAbortController) {
+      try {
+        ragSearchAbortController.abort();
+      } catch {}
+    }
+    clearRagSearchColdTimer();
+    const controller = new AbortController();
+    ragSearchAbortController = controller;
+    ragSearchLoading = true;
+    ragSearchColdStart = false;
+    ragSearchAvailable = true;
+    if (isRagSearchOpen) renderRagSearchPanel();
+
+    ragSearchColdTimer = setTimeout(() => {
+      if (ragSearchAbortController === controller && ragSearchLoading) {
+        ragSearchColdStart = true;
+        if (isRagSearchOpen) renderRagSearchPanel();
+      }
+    }, 3000);
+
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/canvas/rag-references`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: q,
+          exclude_filename: "",
+          top_k: 8,
+        }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        ragSearchAvailable = false;
+        ragSearchResults = [];
+      } else {
+        const data = await resp.json();
+        ragSearchAvailable = data?.available !== false;
+        ragSearchResults = Array.isArray(data?.results) ? data.results : [];
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      ragSearchAvailable = false;
+      ragSearchResults = [];
+    } finally {
+      if (ragSearchAbortController === controller) {
+        ragSearchAbortController = null;
+        clearRagSearchColdTimer();
+        ragSearchLoading = false;
+        ragSearchColdStart = false;
+        ragSearchHasSearched = true;
+        if (isRagSearchOpen) renderRagSearchPanel();
+      }
+    }
+  }
+
+  function renderRagSearchPanel() {
+    if (!isRagSearchOpen) {
+      ragSearchPanel.classList.remove("open");
+      return;
+    }
+    updateRagSearchPanelOffset();
+    ragSearchPanel.classList.add("open");
+    ragSearchPanel.setAttribute("aria-label", t("ragSearchTitle"));
+
+    const prevScrollTop = ragSearchPanel.scrollTop;
+    const prevInput = ragSearchPanel.querySelector(".plaud-rag-search-input");
+    const wasInputFocused = prevInput && document.activeElement === prevInput;
+    const prevSelStart = wasInputFocused ? prevInput.selectionStart : null;
+    const prevSelEnd = wasInputFocused ? prevInput.selectionEnd : null;
+
+    ragSearchPanel.textContent = "";
+
+    const container = document.createElement("div");
+    container.className = "plaud-q-container";
+
+    // Header (matching AI Queue topbar)
+    const topbar = document.createElement("div");
+    topbar.className = "plaud-q-topbar";
+
+    const titleGroup = document.createElement("div");
+    const titleEl = document.createElement("h2");
+    titleEl.className = "plaud-q-title";
+    titleEl.textContent = t("ragSearchTitle");
+    const subEl = document.createElement("div");
+    subEl.className = "plaud-q-subtitle";
+    subEl.textContent = t("ragSearchSubtitle");
+    titleGroup.append(titleEl, subEl);
+
+    const actions = document.createElement("div");
+    actions.className = "plaud-q-actions";
+
+    const backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "plaud-q-btn plaud-q-btn-primary";
+    backBtn.title = t("backToChatTitle");
+    setButtonIconLabel(backBtn, SVG.arrowLeft, t("backBtn"));
+    backBtn.addEventListener("click", () => {
+      closeRagSearchPanel();
+    });
+
+    actions.append(createLangToggle(), backBtn);
+    topbar.append(titleGroup, actions);
+    container.appendChild(topbar);
+
+    // Prominent Search Bar
+    const searchForm = document.createElement("form");
+    searchForm.className = "plaud-rag-search-form";
+    searchForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      executeRagFullSearch(searchInput.value);
+    });
+
+    const searchInput = document.createElement("input");
+    searchInput.type = "text";
+    searchInput.className = "plaud-rag-search-input";
+    searchInput.value = ragSearchQuery;
+    searchInput.placeholder = t("ragSearchPlaceholder");
+    searchInput.setAttribute("aria-label", t("ragRefQueryAria"));
+    searchInput.addEventListener("input", (ev) => {
+      ragSearchQuery = ev.target.value;
+    });
+
+    const searchBtn = document.createElement("button");
+    searchBtn.type = "submit";
+    searchBtn.className = "plaud-q-btn plaud-q-btn-primary";
+    searchBtn.style.height = "42px";
+    searchBtn.style.padding = "0 18px";
+    searchBtn.disabled = ragSearchLoading;
+    setButtonIconLabel(searchBtn, SVG.search, t("ragRefSearchBtn"));
+
+    searchForm.append(searchInput, searchBtn);
+    container.appendChild(searchForm);
+
+    // Results / States Area
+    if (ragSearchLoading) {
+      const box = document.createElement("div");
+      box.className = ragSearchColdStart ? "plaud-rag-search-state cold" : "plaud-rag-search-state";
+      box.textContent = ragSearchColdStart ? t("ragSearchColdStart") : t("ragRefSearching");
+      container.appendChild(box);
+    } else if (!ragSearchAvailable) {
+      const box = document.createElement("div");
+      box.className = "plaud-rag-search-state offline";
+      box.textContent = t("ragRefOffline");
+      container.appendChild(box);
+    } else if (!ragSearchHasSearched) {
+      const box = document.createElement("div");
+      box.className = "plaud-rag-search-state";
+      box.textContent = t("ragSearchInitialHint");
+      container.appendChild(box);
+    } else if (ragSearchResults.length === 0) {
+      const box = document.createElement("div");
+      box.className = "plaud-rag-search-state";
+      box.textContent = t("ragRefEmpty");
+      container.appendChild(box);
+    } else {
+      const meta = document.createElement("div");
+      meta.className = "plaud-rag-search-meta";
+      meta.textContent = t("ragSearchResultsCount", { count: ragSearchResults.length });
+      container.appendChild(meta);
+
+      const listEl = document.createElement("div");
+      listEl.className = "plaud-rag-search-results";
+
+      ragSearchResults.forEach((item) => {
+        const card = document.createElement("div");
+        card.className = "plaud-rag-search-card";
+
+        const head = document.createElement("div");
+        head.className = "plaud-rag-search-card-head";
+
+        const fnEl = document.createElement("div");
+        fnEl.className = "plaud-rag-search-filename";
+        fnEl.textContent = String(item?.filename || "Minit_Mesyuarat.pdf");
+
+        const pct = Math.max(0, Math.min(100, Math.round(Number(item?.score || 0) * 100)));
+        const badge = document.createElement("span");
+        badge.className = "plaud-rag-search-badge";
+        badge.title = `${t("ragRefMatchLabel")}: ${pct}%`;
+        badge.textContent = `${pct}%`;
+
+        head.append(fnEl, badge);
+
+        const snippetEl = document.createElement("p");
+        snippetEl.className = "plaud-rag-search-snippet";
+        snippetEl.textContent = String(item?.snippet || "");
+
+        card.append(head, snippetEl);
+
+        const rawRefFilename = String(item?.filename || "").trim().split(/[\\/]/).pop() || "";
+        const directPdfUrl = rawRefFilename.toLowerCase().endsWith(".pdf")
+          ? `${API_BASE}/api/v1/canvas/rag-pdf/${encodeURIComponent(rawRefFilename)}`
+          : sanitizeHttpUrl(item?.pdf_url);
+        if (directPdfUrl) {
+          const foot = document.createElement("div");
+          foot.className = "plaud-rag-search-card-foot";
+          const openLink = document.createElement("a");
+          openLink.className = "plaud-q-btn";
+          openLink.href = directPdfUrl;
+          openLink.target = "_blank";
+          openLink.rel = "noopener noreferrer";
+          setButtonIconLabel(openLink, SVG.externalLink, t("ragRefOpenPdf"));
+          foot.appendChild(openLink);
+          card.appendChild(foot);
+        }
+
+        listEl.appendChild(card);
+      });
+
+      container.appendChild(listEl);
+    }
+
+    ragSearchPanel.appendChild(container);
+    ragSearchPanel.scrollTop = prevScrollTop;
+    if (wasInputFocused) {
+      searchInput.focus();
+      if (prevSelStart !== null && prevSelEnd !== null) {
+        try {
+          searchInput.setSelectionRange(prevSelStart, prevSelEnd);
+        } catch {}
+      }
+    }
   }
 
   window.openPlaudA2UICanvas = openCanvas;

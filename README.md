@@ -147,6 +147,7 @@ graph TD
 * **Indexed Quote Grounding (`ai-service/grounding.py`):** Every decision (Section 3) and follow-up action (Section 4) must include a `line_id` (`[L001]`, ...) and verbatim `quote`. Items are deterministically rejected if `line_id` does not exist, the quote does not match (`>= 0.85` token-overlap fallback), it contains hallucinated figures, refers to already-completed past work (`sudah menukar`, `telah disiapkan`), or repeats an already-answered question.
 * **5W1H Follow-Up Actions:** `SEC4_JSON_SCHEMA` extracts core fields (`who`, `what`, `when`) and optional context fields (`where`, `how`, `why`) grounded against the cited line and ±1 adjacent line from the same speaker — ungrounded optional fields are cleared (`""`) without dropping valid actions, and merged into a single formal Bahasa Melayu sentence in the standard 4-column table.
 * **Automatic `Semakan 5W1H` Reminder:** Whenever any action item contains `"Tidak dinyatakan"` for its assignee (`who`) or target date (`when`), the engine automatically appends a `Semakan 5W1H` reminder under `PERKARA UNTUK PENGESAHAN SEBELUM EDARAN RASMI` listing the relevant `Bil.` numbers.
+* **Quick-Fill 5W1H Side Panel (Agent 2 Minutes Only):** Inside the A2UI Canvas **PDF Preview** drawer (`ai-service/static/a2ui-canvas.js`), Agent 2 minutes jobs (`mode: "minutes"`) automatically surface a collapsible bilingual (`EN | BM`) **Quick-Fill 5W1H** panel above the PDF preview iframe (resolved via `GET /api/v1/canvas/{job_id}/surface` or fallback `GET /api/v1/canvas/by-pdf/{pdf_filename}`). Users can fill missing `What/When/Where/Who` metadata and Section 4 assignees/deadlines with real-time XSS-safe `.textContent` preview, then click **Apply & Regenerate PDF/DOCX** (`POST /api/v1/canvas/{job_id}/action` with `apply_quick_fill_5w1h`) to deterministically sanitize inputs, update/clear `Semakan 5W1H`, regenerate both PDF and `.docx` files without re-running the LLM, and cache-bust reload the PDF preview. Agent 1 (`Audio to VTT`) remains strictly in VTT + Speaker Mapping + RSI mode.
 * **Loopback-Only Host Enforcement:** `validate_ollama_host()` restricts `OLLAMA_HOST` / `OLLAMA_BASE_URL` to loopback addresses (`127.0.0.1`, `localhost`, `::1`) to prevent accidental leakage of meeting data, unless explicitly overridden via `OLLAMA_ALLOW_NON_LOOPBACK=true`.
 
 ### Hybrid Architecture: RSL (Recursive Self-Learning) ↔ RSI (Recursive Self-Improvement)
@@ -190,6 +191,10 @@ AI Minute Meeting pdf/
 ├── test_adversarial_domains.py        # 4 unseen-domain adversarial tests (Academic, Legal, Daily Standup, DevOps Manglish)
 ├── test_remediation_verification.py   # 9 remediation & security verification tests (safe DOM, URL sanitization, RAG resilience)
 ├── test_speaker_mapping.py            # 8 Speaker Mapping & Bulk Rename tests (VTT sanitization, role tags, RSI isolation, chair_label)
+├── test_quick_fill_5w1h.py            # 4 Quick-Fill 5W1H tests (Agent 1 isolation, by-pdf lookup, XSS sanitization, PDF/DOCX regen, EN/BM parity)
+├── tests/
+│   ├── run_meeting_audit.py           # Automated E2E Meeting Audit Suite (hallucination, format, RAG isolation, latency, webhook mock)
+│   └── audit_report.md                # Generated Markdown audit report & evidence summary
 ├── Jalankan_PLAUD.bat / _RUST.bat     # Master Fast Launcher (AI Microservice + LibreChat)
 └── README.md                          # Main project documentation
 ```
@@ -228,8 +233,9 @@ AI Minute Meeting pdf/
 | `GET` | `/api/v1/pdf/{filename}` | Downloads or previews a generated PDF file. |
 | `GET` | `/api/v1/docx/{filename}` | Downloads a generated Word (`.docx`) file. |
 | `GET` | `/api/v1/vtt/{filename}` | Downloads a generated or edited WebVTT (`.vtt`) file. |
-| `GET` | `/api/v1/canvas/{job_id}/surface` | Loads the A2UI Canvas surface (audio URL, VTT cue list, and job metadata). |
-| `POST` | `/api/v1/canvas/{job_id}/action` | Saves VTT edits to Nextcloud (`save_vtt_nextcloud`) or executes other Canvas actions. |
+| `GET` | `/api/v1/canvas/{job_id}/surface` | Loads the A2UI Canvas surface (VTT cues for Agent 1; `mode: "minutes"` + `minutes_data` for Agent 2). |
+| `GET` | `/api/v1/canvas/by-pdf/{pdf_filename}` | Resolves an Agent 2 minutes Canvas surface (`job_id` + `minutes_data`) from its generated PDF filename for the PDF Preview drawer. |
+| `POST` | `/api/v1/canvas/{job_id}/action` | Executes Canvas actions: `save_vtt_nextcloud`, `generate_minutes`, `switch_mode`, and `apply_quick_fill_5w1h` (deterministic 5W1H update + PDF/DOCX regeneration). |
 | `POST` | `/api/v1/process-audio` | Direct `multipart/form-data` audio upload for transcription & summarization. |
 | `POST` | `/api/v1/summarize-text` | Generates structured minutes directly from raw transcript text. |
 | `POST` | `/api/v1/minutes/finalize-feedback` | **Closed-Loop DOCX:** Validates final `.docx` (≤ 10MB), sends term diffs to `rsi-service` (`:8002`) and clean style excerpts to `nextcloud-rag-service` (`:8001`). |
@@ -257,8 +263,8 @@ AI Minute Meeting pdf/
 
 ## ✅ 9. Automated Testing & Quality Verification
 
-This repository includes an automated verification suite covering **108 unit, integration, adversarial, remediation, speaker-mapping, corporate-readiness, and RSL ↔ RSI tests (108/108 passing, 100%)** plus **9/9 live End-to-End verification tests passing** across `:8000`, `:8001`, `:8002`, and `:3080`:
-* **97 Core Regression & Corporate-Readiness Tests (`RUST_ANYTHING_MODE=old` & `new`):** `test_production_verification.py` (76) + `test_adversarial_domains.py` (4) + `test_remediation_verification.py` (9) + `test_speaker_mapping.py` (8) — **97/97 passing**.
+This repository includes an automated verification suite covering **112 unit, integration, adversarial, remediation, speaker-mapping, Quick-Fill 5W1H, corporate-readiness, and RSL ↔ RSI tests (112/112 passing, 100%)** plus **9/9 live End-to-End verification tests passing** across `:8000`, `:8001`, `:8002`, and `:3080`:
+* **101 Core Regression & Corporate-Readiness Tests (`RUST_ANYTHING_MODE=old` & `new`):** `test_production_verification.py` (76) + `test_adversarial_domains.py` (4) + `test_remediation_verification.py` (9) + `test_speaker_mapping.py` (8) + `test_quick_fill_5w1h.py` (4) — **101/101 passing**.
 * **11 RSL ↔ RSI Phase 4 Tests:** `rsi-service/tests/test_rsl_rsi_phase4.py` (5) + `ai-service/tests/test_rsl_integration.py` (5) + `nextcloud-rag-service/tests/test_style_memory.py` (1) — **11/11 passing**.
 * **9 Live End-to-End Verification Checks:** Verified live across `ai-service` (`:8000`), `nextcloud-rag-service` (`:8001`), `rsi-service` (`:8002`), and LibreChat A2UI Canvas (`:3080`) with 0 console errors, 0 failed network requests, and 0 data pollution.
 
@@ -266,11 +272,17 @@ This repository includes an automated verification suite covering **108 unit, in
 # Python syntax verification
 .\ai-service\venv\Scripts\python.exe -m py_compile ai-service/main.py ai-service/grounding.py ai-service/minutes_core.py ai-service/pdf_generator.py ai-service/docx_generator.py rsi-service/main.py rsi-service/database.py rsi-service/engine.py nextcloud-rag-service/app.py nextcloud-rag-service/rag_engine.py services/asr-tools/python/persistent_worker.py
 
-# Run all 97 core regression tests (both Python & Rust PyO3 modes)
-.\ai-service\venv\Scripts\python.exe -m unittest test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
+# Run all 101 core regression tests (both Python & Rust PyO3 modes)
+.\ai-service\venv\Scripts\python.exe -m unittest test_quick_fill_5w1h.py test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
 
 # Run Phase 4 RSL <-> RSI tests
 .\rsi-service\.venv\Scripts\python.exe -m pytest rsi-service\tests\test_rsl_rsi_phase4.py -v
+
+# Run Automated E2E Meeting-Minutes Audit Suite (hallucination, format, RAG isolation, latency & webhook mock)
+.\ai-service\venv\Scripts\python.exe tests\run_meeting_audit.py
+
+# Run targeted E2E regression on specific transcript files
+.\ai-service\venv\Scripts\python.exe tests\run_meeting_audit.py --files meeting_38_client_kickoff.vtt edge_02_contradiction_correction_budget_pic.vtt edge_07_boundary_very_long_chunking.vtt
 ```
 
 ### Verified Test Scope (95/95 Automated + 9/9 Live E2E Passing)
@@ -291,7 +303,9 @@ This repository includes an automated verification suite covering **108 unit, in
   * Formalizes leaked casual/Manglish fillers (`aduh`, `thanks sebab join`, `good job everyone`, `idea mantap`, `jugak`, `petang ni`, `kau`, `dah boleh`) across bullets and finalized Section 4 action cells while preserving technical terms (`Swagger`, `Figma`, `seeder script`).
 * **Strict Grounding & Anti-Hallucination Hardening (`grounding.py`, `main.py`):**
   * **Opening-Turn Metadata Date & Location Guard:** Restricts `Tarikh / Masa` extraction to opening turns (`[L001]`–`[L003]`) or explicit meeting-opening phrasing; rejects meeting/series IDs (`Meeting 40`, `Siri 39`) from `Tempat / Platform`.
-  * **Fabricated / Wrong Weekday Sanitizer (`sanitize_ungrounded_weekdays`):** Strips ungrounded or calendar-contradicting weekday prefixes (e.g., `pada hari Isnin, 23 Disember 2026` → `pada 23 Disember 2026`) while preserving valid grounded weekdays.
+  * **Fabricated / Wrong Weekday & Calendar Date Sanitizers (`sanitize_ungrounded_weekdays`, `sanitize_ungrounded_dates`):** Strips ungrounded or calendar-contradicting weekday prefixes and strips/replaces ungrounded `DD Month [YYYY]` dates in `keputusan_mesyuarat` and `tindakan_susulan` (matching both `DD Month` and US-format `Month DD` in BM/EN).
+  * **Deterministic Superseded-PIC Filter (`filter_superseded_pic_actions`):** Detects explicit BM/EN PIC reassignments (`serahkan tugas PIC kepada`, `tukar PIC kepada`, `dilantik sebagai PIC baharu`, `ambil alih daripada`, `reassign to`, `hand over to`) and drops/reassigns superseded PIC rows so only the final agreed PIC remains.
+  * **Automated E2E Meeting Audit Suite (`tests/run_meeting_audit.py`):** End-to-end audit runner validating transcript parsing, LLM summarization, PDF/DOCX integrity (0 Markdown/`<think>` leaks), money/date/PIC/zero-action grounding, isolated ChromaDB RAG cross-meeting isolation, stage latency, and dry-run Slack/webhook error handling across 52 dummy & stress-test transcripts.
   * **Institutional Entity Neutralization & Opening Agenda Gate:** Neutralizes ungrounded `"Kerajaan"` / `"Kementerian"` / `"pihak berkuasa"` / `"Parlimen"` → `"pihak berkenaan"` and blocks opening agenda statements (`Agenda utama kita hari ini...`) from leaking into Section 3 decisions.
   * **Section 4 Delegation, Floor-Cue Filter, Date Backfill & PIC Deduplication:** Supports vocative/cross-sentence delegation (`[Nama B], sila ...` and `... [Nama B]. Sila ...`), drops pure need/request statements and live in-meeting floor handoffs (`sila bentangkan ...`), backfills explicit calendar dates from cited `line_id`s, and merges duplicate `"Tidak dinyatakan"` rows into matching named-PIC rows.
 * **Malaysian BM (DBP), LaTeX Sanitization, Title Numbers & PDF Table `NOSPLIT` (`minutes_core.py` + `minutes-core-rs`, `pdf_generator.py`, `docx_generator.py`):**
