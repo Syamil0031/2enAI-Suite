@@ -52,6 +52,34 @@ from dotenv import load_dotenv
 # Local PDF and Word generator modules
 from pdf_generator import build_meeting_pdf, clean_speaker_prefix
 from docx_generator import build_meeting_docx
+from template_manager import TemplateManager, TemplateValidationError
+from template_renderer import convert_docx_to_pdf_hybrid, convert_docx_to_pdf_soffice, render_docx_from_template
+from template_generator import TemplateGenerateRequest, generate_template_docx_bytes
+from governance_config import (
+    append_audit_log,
+    check_permission,
+    get_ai_config,
+    get_public_governance_config,
+    get_recent_audit,
+    get_request_role,
+    load_governance_config,
+    remove_email_enrolment,
+    resolve_user_role,
+    save_governance_config,
+    set_default_template_in_config,
+    upsert_email_enrolment,
+    verify_role_pin,
+)
+from drawio_engine import (
+    DEFAULT_DIAGRAMS_DIR,
+    FlowchartDiagramSpec,
+    PipelineDiagramSpec,
+    UseCaseDiagramSpec,
+    build_flowchart_drawio,
+    build_pipeline_drawio,
+    build_usecase_drawio,
+)
+from thesis_docx_exporter import ThesisDocumentRequest, export_thesis_docx
 from canvas_a2ui import (
     apply_quick_fill_5w1h_to_minutes,
     build_a2ui_surface,
@@ -78,6 +106,7 @@ PDF_DIR = os.path.join(BASE_DIR, "generated_pdfs")
 os.makedirs(PDF_DIR, exist_ok=True)
 
 DOCX_DIR = os.path.join(BASE_DIR, "generated_docs")
+template_manager = TemplateManager()
 os.makedirs(DOCX_DIR, exist_ok=True)
 
 VTT_DIR = os.path.join(BASE_DIR, "generated_vtts")
@@ -2084,6 +2113,10 @@ class ProcessMeetingToolRequest(BaseModel):
         default="", 
         description="Direct transcript text or WebVTT content if passed directly"
     )
+    template_id: Optional[str] = Field(
+        default=None,
+        description="Optional custom .docx template ID (leave empty or 'default' for built-in SV/DBP format)"
+    )
 
 class ProcessMeetingToolResponse(BaseModel):
     success: bool
@@ -2208,8 +2241,16 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_ALLOWED_ORIGINS,
     allow_credentials=_ALLOW_CREDENTIALS,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "*",
+        "Content-Type",
+        "Authorization",
+        "X-2enAI-Role",
+        "X-2enAI-Token",
+        "X-2enAI-Email",
+        "X-2enAI-LibreChat-Role",
+    ],
 )
 
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -2243,7 +2284,7 @@ def validate_transcript_quality(transcript_text: str) -> str:
     return result
 
 ALLOWED_MEETING_EXTENSIONS = (
-    ".vtt", ".json", ".wav", ".mp3", ".mp4", ".m4a", ".ogg", ".webm", ".mkv", ".mov", ".txt", ".md"
+    ".vtt", ".json", ".wav", ".mp3", ".mp4", ".m4a", ".aac", ".flac", ".ogg", ".webm", ".mkv", ".mov", ".txt", ".md"
 )
 EXCLUDED_DIR_NAMES = {
     "venv", ".git", "node_modules", "__pycache__", "vendor", ".freebuff",
@@ -6949,17 +6990,60 @@ def _generate_pdf_and_docx_exports_sync(
     export_name_source: str,
     title: str,
     full_data: Dict[str, Any],
+    template_id: Optional[str] = None,
 ) -> Tuple[str, str, str, str]:
     pdf_filename, docx_filename = build_export_filenames(export_name_source)
     pdf_output_path = os.path.join(PDF_DIR, pdf_filename)
-    build_meeting_pdf(output_path=pdf_output_path, title=title, data=full_data)
-    logger.info(f"PDF generated successfully at {pdf_output_path}")
-    log_generated_export("pdf", pdf_output_path)
-
     docx_output_path = os.path.join(DOCX_DIR, docx_filename)
-    build_meeting_docx(output_path=docx_output_path, title=title, data=full_data)
-    logger.info(f"Word document generated successfully at {docx_output_path}")
-    log_generated_export("docx", docx_output_path)
+
+    gov_ai_cfg = get_ai_config()
+    normalized_tpl_id = (template_id or "").strip()
+    if not normalized_tpl_id:
+        normalized_tpl_id = str(gov_ai_cfg.get("default_template_id") or "").strip()
+    use_custom_template = bool(normalized_tpl_id and normalized_tpl_id != "default")
+    gov_pdf_engine = str(gov_ai_cfg.get("pdf_engine") or "word_com_hybrid").strip().lower()
+    gov_converter_mode = "reportlab" if gov_pdf_engine == "reportlab_only" else None
+
+    if use_custom_template:
+        tpl_record = template_manager.get_template(normalized_tpl_id)
+        if not tpl_record or not tpl_record.get("docx_file_path") or not os.path.isfile(tpl_record["docx_file_path"]):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Templat tersuai tidak dijumpai: '{normalized_tpl_id}'.",
+            )
+        render_docx_from_template(
+            template_path=tpl_record["docx_file_path"],
+            minutes_data=full_data,
+            output_docx_path=docx_output_path,
+        )
+        logger.info("Custom template Word document generated at %s (template_id=%s)", docx_output_path, normalized_tpl_id)
+        log_generated_export("docx", docx_output_path)
+
+        converted_pdf, pdf_backend = convert_docx_to_pdf_hybrid(
+            docx_output_path,
+            pdf_output_path,
+            converter_mode=gov_converter_mode,
+        )
+        if converted_pdf and os.path.isfile(pdf_output_path):
+            logger.info("Custom template PDF converted via %s at %s", pdf_backend, pdf_output_path)
+            log_generated_export("pdf", pdf_output_path)
+        else:
+            logger.warning(
+                "Hybrid PDF conversion unavailable for custom template '%s' (%s); falling back to default PDF generator while preserving custom .docx.",
+                normalized_tpl_id,
+                pdf_backend,
+            )
+            build_meeting_pdf(output_path=pdf_output_path, title=title, data=full_data)
+            log_generated_export("pdf", pdf_output_path)
+    else:
+        build_meeting_pdf(output_path=pdf_output_path, title=title, data=full_data)
+        logger.info(f"PDF generated successfully at {pdf_output_path}")
+        log_generated_export("pdf", pdf_output_path)
+
+        build_meeting_docx(output_path=docx_output_path, title=title, data=full_data)
+        logger.info(f"Word document generated successfully at {docx_output_path}")
+        log_generated_export("docx", docx_output_path)
+
     cleanup_generated_exports()
 
     try:
@@ -7012,7 +7096,7 @@ async def _execute_process_meeting_pipeline(
                 transcript_text, segments = await asyncio.to_thread(
                     _read_and_parse_transcript_file_sync, target_path, file_ext
                 )
-            elif file_ext in [".wav", ".mp3", ".m4a", ".ogg", ".webm", ".mp4", ".mkv", ".mov"]:
+            elif file_ext in [".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".webm", ".mp4", ".mkv", ".mov"]:
                 logger.info(f"Transcribing media file {target_path} via faster-whisper (lazy-loaded async thread pool)...")
                 try:
                     segments, transcript_text, dur, _ = await asyncio.to_thread(_transcribe_sync, target_path)
@@ -7029,7 +7113,7 @@ async def _execute_process_meeting_pipeline(
             else:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Format fail tidak disokong: {file_ext}. Format disokong: .vtt, .json, .wav, .mp3, .mp4, .m4a, .webm, .txt"
+                    detail=f"Format fail tidak disokong: {file_ext}. Format disokong: .vtt, .json, .wav, .mp3, .mp4, .m4a, .aac, .flac, .webm, .txt"
                 )
         elif req.raw_content and len(req.raw_content.strip()) > 80:
             # Fallback to direct raw text ONLY if no audio/media file exists and text is substantial
@@ -7082,6 +7166,7 @@ async def _execute_process_meeting_pipeline(
             export_name_source,
             minutes.title,
             full_data,
+            req.template_id,
         )
 
         ai_queue_tracker.set_outputs(
@@ -7187,7 +7272,7 @@ async def _execute_process_meeting_pipeline(
         minutes_dict=full_data,
         pdf_download_url=download_url,
         docx_download_url=docx_download_url,
-        source_audio_path=target_path if (target_path and os.path.splitext(target_path)[1].lower() in (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".mp4", ".mkv", ".mov")) else None,
+        source_audio_path=target_path if (target_path and os.path.splitext(target_path)[1].lower() in (".mp3", ".wav", ".m4a", ".aac", ".flac", ".webm", ".ogg", ".mp4", ".mkv", ".mov")) else None,
         segments=segments,
         source_filename=queue_filename,
         pdf_filename=pdf_filename,
@@ -7684,7 +7769,7 @@ async def transcribe_to_vtt_tool(
     2. multipart/form-data (direct file upload via curl/Swagger):
        file=<binary>
     """
-    allowed_exts = (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".mp4", ".mkv", ".mov")
+    allowed_exts = (".mp3", ".wav", ".m4a", ".aac", ".flac", ".webm", ".ogg", ".mp4", ".mkv", ".mov")
     content_type = (request.headers.get("content-type") or "").lower()
     t_req_start = time.perf_counter()
 
@@ -8136,6 +8221,8 @@ async def stream_canvas_audio(job_id: str):
         ".wav": "audio/wav",
         ".mp3": "audio/mpeg",
         ".m4a": "audio/mp4",
+        ".aac": "audio/aac",
+        ".flac": "audio/flac",
         ".ogg": "audio/ogg",
         ".webm": "audio/webm",
         ".mp4": "video/mp4",
@@ -8254,12 +8341,16 @@ async def handle_canvas_action(job_id: str, payload: Dict[str, Any]):
                 "Memformat dokumen rasmi PDF dan Word (.docx)",
                 progress=95,
             )
+            selected_template_id = str(payload.get("template_id") or job.get("template_id") or "").strip() or None
             pdf_filename, docx_filename, _, _ = await asyncio.to_thread(
                 _generate_pdf_and_docx_exports_sync,
                 canvas_export_src,
                 minutes.title,
                 full_data,
+                selected_template_id,
             )
+            if selected_template_id:
+                job["template_id"] = selected_template_id
             ai_queue_tracker.set_outputs(
                 canvas_q_id,
                 {
@@ -8316,12 +8407,16 @@ async def handle_canvas_action(job_id: str, payload: Dict[str, Any]):
             action_item_updates=action_item_updates,
         )
         export_src = job.get("source_filename") or updated_minutes.get("title") or f"minutes_{job_id}"
+        selected_template_id = str(payload.get("template_id") or job.get("template_id") or "").strip() or None
         pdf_filename, docx_filename, _, _ = await asyncio.to_thread(
             _generate_pdf_and_docx_exports_sync,
             export_src,
             str(updated_minutes.get("title") or "Minit Mesyuarat"),
             updated_minutes,
+            selected_template_id,
         )
+        if selected_template_id:
+            job["template_id"] = selected_template_id
         pdf_download_url = f"{PUBLIC_BASE_URL}/api/v1/pdf/{pdf_filename}"
         docx_download_url = f"{PUBLIC_BASE_URL}/api/v1/docx/{docx_filename}"
 
@@ -8686,7 +8781,7 @@ async def process_audio(
     file: UploadFile = File(...),
     language: Optional[str] = Query(None, description="ISO-639-1 code"),
 ):
-    allowed_exts = (".mp3", ".wav", ".m4a", ".webm", ".ogg", ".mp4", ".mkv", ".mov")
+    allowed_exts = (".mp3", ".wav", ".m4a", ".aac", ".flac", ".webm", ".ogg", ".mp4", ".mkv", ".mov")
     if not file.filename.lower().endswith(allowed_exts):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -8885,3 +8980,488 @@ async def finalize_minutes_feedback(
         "rsi_feedback_sent": rsi_sent,
         "style_memory_sent": style_sent,
     }
+
+
+# ---------------------------------------------------------------------------
+# Admin & HOD Governance Hub REST API (Config, RBAC, PIN & Audit Trail)
+# ---------------------------------------------------------------------------
+
+class GovernanceConfigUpdateRequest(BaseModel):
+    ai_config: Optional[Dict[str, Any]] = None
+    permissions: Optional[Dict[str, Dict[str, bool]]] = None
+
+
+class GovernancePinVerifyRequest(BaseModel):
+    role: str
+    pin: str
+
+
+class GovernanceEnrolmentRequest(BaseModel):
+    email: str
+    role: str
+    label: Optional[str] = ""
+
+
+@app.get("/api/v1/governance/me")
+async def get_governance_me(
+    request: Request,
+    email: Optional[str] = None,
+    librechat_role: Optional[str] = None,
+):
+    """Resolve the current LibreChat user's effective 2enAI role, hub visibility, and permissions."""
+    eff_email = (
+        request.headers.get("X-2enAI-Email")
+        or request.headers.get("x-2enai-email")
+        or email
+        or ""
+    ).strip().lower()
+    eff_lc_role = (
+        request.headers.get("X-2enAI-LibreChat-Role")
+        or request.headers.get("x-2enai-librechat-role")
+        or librechat_role
+        or ""
+    ).strip()
+    role = await asyncio.to_thread(resolve_user_role, eff_email, eff_lc_role)
+    cfg = await asyncio.to_thread(load_governance_config)
+    perms = cfg.get("permissions", {}).get(role, {})
+    return {
+        "success": True,
+        "email": eff_email,
+        "librechat_role": eff_lc_role,
+        "role": role,
+        "can_access_hub": role in ("admin", "hod"),
+        "permissions": perms,
+    }
+
+
+@app.post("/api/v1/governance/enrolments")
+async def add_governance_enrolment(request: Request, req: GovernanceEnrolmentRequest):
+    """Admin-only: add or update an email enrolment ('admin' or 'hod')."""
+    actor = check_permission(request, "can_edit_ai_config")
+    try:
+        enrolments = await asyncio.to_thread(
+            upsert_email_enrolment,
+            req.email,
+            req.role,
+            req.label or "",
+            actor or "admin",
+        )
+        return {
+            "success": True,
+            "email_enrolments": enrolments,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@app.delete("/api/v1/governance/enrolments/{email:path}")
+async def delete_governance_enrolment(request: Request, email: str):
+    """Admin-only: remove an email from the enrolment registry."""
+    actor = check_permission(request, "can_edit_ai_config")
+    try:
+        enrolments = await asyncio.to_thread(
+            remove_email_enrolment,
+            email,
+            actor or "admin",
+        )
+        return {
+            "success": True,
+            "email_enrolments": enrolments,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except KeyError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
+@app.get("/api/v1/governance/config")
+async def get_governance_config():
+    """Return client-safe AI config, RBAC permissions matrix, and last 15 audit entries (never returns demo_pins)."""
+    data = await asyncio.to_thread(get_public_governance_config, 15)
+    return {
+        "success": True,
+        **data,
+    }
+
+
+@app.put("/api/v1/governance/config")
+async def update_governance_config(request: Request, req: GovernanceConfigUpdateRequest):
+    """Validate and atomically persist governance AI config and/or role permissions."""
+    role = check_permission(request, "can_edit_ai_config")
+    try:
+        updated = await asyncio.to_thread(
+            save_governance_config,
+            req.ai_config,
+            req.permissions,
+            role or "admin",
+        )
+        # Keep SQLite template registry is_default flag in sync with ai_config.default_template_id
+        if req.ai_config and "default_template_id" in req.ai_config:
+            new_default_id = str(updated["ai_config"].get("default_template_id") or "")
+            await asyncio.to_thread(template_manager.set_default_template, new_default_id or "default")
+        return {
+            "success": True,
+            **updated,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        logger.exception("Failed to update governance config: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Gagal menyimpan tetapan tadbir urus: {exc}",
+        )
+
+
+@app.post("/api/v1/governance/verify-pin")
+async def verify_governance_pin(req: GovernancePinVerifyRequest):
+    """Verify Admin or HOD PIN against server-side demo_pins."""
+    role_norm = (req.role or "").strip().lower()
+    is_valid = await asyncio.to_thread(verify_role_pin, role_norm, req.pin)
+    return {
+        "valid": bool(is_valid),
+        "role": role_norm,
+    }
+
+
+@app.get("/api/v1/governance/audit")
+async def get_governance_audit():
+    """Return latest 30 governance & template audit log entries."""
+    entries = await asyncio.to_thread(get_recent_audit, 30)
+    return {
+        "success": True,
+        "audit": entries,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Dynamic Meeting Minutes Template Engine REST API
+# ---------------------------------------------------------------------------
+
+@app.post("/api/v1/templates/upload")
+async def upload_document_template(
+    request: Request,
+    file: UploadFile = File(...),
+    name: Optional[str] = Form(default=None),
+    use_case_code: Optional[str] = Form(default=None),
+    category: Optional[str] = Form(default=None),
+    uploaded_by_role: Optional[str] = Form(default=None),
+):
+    """Upload a custom .docx Jinja2 template, validate security constraints, and auto-detect placeholders."""
+    role = check_permission(request, "can_upload_templates")
+    effective_role = (uploaded_by_role or role or "system").strip().lower() or "system"
+    try:
+        content = await file.read()
+        record = await asyncio.to_thread(
+            template_manager.save_uploaded_template,
+            file.filename or "",
+            content,
+            name,
+            use_case_code,
+            category,
+            effective_role,
+        )
+        await asyncio.to_thread(
+            append_audit_log,
+            effective_role,
+            "upload_template",
+            record["name"],
+            {"template_id": record["id"], "category": record.get("category")},
+        )
+        return {
+            "success": True,
+            "template": record,
+        }
+    except TemplateValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    except Exception as exc:
+        logger.exception("Template upload failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Gagal memuat naik templat: {exc}",
+        )
+
+
+@app.get("/api/v1/templates")
+async def list_document_templates():
+    """List all registered templates (including built-in 'default' SV/DBP format) with their fields_schema."""
+    templates = await asyncio.to_thread(template_manager.list_templates)
+    return {
+        "success": True,
+        "templates": templates,
+    }
+
+
+@app.post("/api/v1/templates/{template_id}/set-default")
+async def set_default_document_template(request: Request, template_id: str):
+    """Set a template (or 'default') as the active default template and sync ai_config."""
+    role = check_permission(request, "can_set_default_template")
+    try:
+        record = await asyncio.to_thread(template_manager.set_default_template, template_id)
+    except TemplateValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Templat '{template_id}' tidak dijumpai.",
+        )
+    synced_id = await asyncio.to_thread(
+        set_default_template_in_config,
+        "" if template_id == "default" else template_id,
+        role or "system",
+    )
+    await asyncio.to_thread(
+        append_audit_log,
+        role or "system",
+        "set_default_template",
+        record.get("name") or template_id,
+        {"template_id": template_id, "default_template_id": synced_id},
+    )
+    return {
+        "success": True,
+        "template": record,
+        "default_template_id": synced_id,
+    }
+
+
+@app.delete("/api/v1/templates/{template_id}")
+async def delete_document_template(request: Request, template_id: str):
+    """Safely remove a custom template record, its stored .docx file, and cached previews."""
+    role = check_permission(request, "can_delete_templates")
+    existing = await asyncio.to_thread(template_manager.get_template, template_id)
+    was_default = bool(existing and existing.get("is_default"))
+    tpl_name = (existing or {}).get("name") or template_id
+    try:
+        deleted = await asyncio.to_thread(template_manager.delete_template, template_id)
+    except TemplateValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Templat '{template_id}' tidak dijumpai.",
+        )
+    if was_default or str(get_ai_config().get("default_template_id") or "") == template_id:
+        await asyncio.to_thread(set_default_template_in_config, "", role or "system")
+    await asyncio.to_thread(
+        append_audit_log,
+        role or "system",
+        "delete_template",
+        tpl_name,
+        {"template_id": template_id, "was_default": was_default},
+    )
+    return {
+        "success": True,
+        "deleted_id": template_id,
+    }
+
+
+@app.get("/api/v1/templates/{template_id}/preview.pdf")
+async def preview_document_template_pdf(request: Request, template_id: str):
+    """Serve cached preview PDF (or generate once under Word COM lock) with Content-Disposition: inline."""
+    check_permission(request, "can_preview_templates")
+    if not template_id or ".." in template_id or "/" in template_id or "\\" in template_id or ":" in template_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="ID templat tidak sah.")
+    if template_id == "default":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Templat lalai adalah terbina dalam dan tidak mempunyai pratonton PDF mentah.",
+        )
+    pdf_path = await asyncio.to_thread(template_manager.ensure_preview_pdf, template_id)
+    if not pdf_path or not pdf_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Pratonton PDF tidak tersedia untuk templat '{template_id}'.",
+        )
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{template_id}.pdf"',
+            "Cache-Control": "public, max-age=300",
+        },
+    )
+
+
+@app.get("/api/v1/templates/{template_id}/preview.png")
+async def preview_document_template_png(request: Request, template_id: str):
+    """Serve cached page-1 PNG thumbnail (returns 404 cleanly if unavailable — never triggers Word COM)."""
+    check_permission(request, "can_preview_templates")
+    if not template_id or ".." in template_id or "/" in template_id or "\\" in template_id or ":" in template_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="ID templat tidak sah.")
+    png_path = template_manager.preview_png_path(template_id)
+    if template_manager.preview_dir.resolve() not in png_path.parents or not png_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Imej lakaran kecil tidak tersedia untuk templat '{template_id}'.",
+        )
+    return FileResponse(
+        path=str(png_path),
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
+@app.get("/api/v1/templates/{template_id}/preview-meta")
+async def preview_document_template_meta(request: Request, template_id: str):
+    """Return full template metadata, fields_schema, preview URLs, and download URL."""
+    check_permission(request, "can_preview_templates")
+    if not template_id or ".." in template_id or "/" in template_id or "\\" in template_id or ":" in template_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="ID templat tidak sah.")
+    record = await asyncio.to_thread(template_manager.get_template, template_id)
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Templat '{template_id}' tidak dijumpai.",
+        )
+    is_builtin = template_id == "default"
+    return {
+        "success": True,
+        "template": record,
+        "fields_schema": record.get("fields_schema") or [],
+        "preview_pdf_url": None if is_builtin else f"{PUBLIC_BASE_URL}/api/v1/templates/{template_id}/preview.pdf",
+        "preview_png_url": (
+            f"{PUBLIC_BASE_URL}/api/v1/templates/{template_id}/preview.png"
+            if (not is_builtin and record.get("has_preview_png"))
+            else None
+        ),
+        "docx_download_url": None if is_builtin else f"{PUBLIC_BASE_URL}/api/v1/templates/{template_id}/download",
+    }
+
+
+@app.post(
+    "/api/v1/templates/generate",
+    operation_id="generate_meeting_template",
+    summary="Generate & Auto-Register Reusable Jinja2 .docx Template",
+)
+async def generate_document_template(req: TemplateGenerateRequest):
+    """
+    Programmatically generate a clean, docxtpl-compatible Jinja2 .docx meeting minutes template,
+    auto-register it into TemplateManager, and return its template_id & download link.
+    """
+    try:
+        docx_bytes, _ = await asyncio.to_thread(generate_template_docx_bytes, req)
+        safe_base = re.sub(r"[^A-Za-z0-9._\- ]+", "_", req.name.strip()).strip(" ._") or "template"
+        filename = f"{safe_base}.docx"
+        record = await asyncio.to_thread(
+            template_manager.save_uploaded_template,
+            filename,
+            docx_bytes,
+            req.name.strip(),
+            req.use_case_code,
+        )
+        tpl_id = record["id"]
+        download_url = f"{PUBLIC_BASE_URL}/api/v1/templates/{tpl_id}/download"
+        md_msg = (
+            f"Templat **{record['name']}** (`{tpl_id}`) berjaya dijana dan didaftarkan secara automatik.\n"
+            f"- **Medan dikesan:** {len(record['fields_schema'])} pemboleh ubah Jinja2\n"
+            f"- **[Muat Turun Templat (.docx)]({download_url})**\n"
+            f"- Sedia dipilih di A2UI Canvas atau melalui parameter `template_id: \"{tpl_id}\"`."
+        )
+        return {
+            "success": True,
+            "template_id": tpl_id,
+            "name": record["name"],
+            "fields_schema": record["fields_schema"],
+            "docx_download_url": download_url,
+            "template": record,
+            "markdown_message": md_msg,
+        }
+    except TemplateValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    except Exception as exc:
+        logger.exception("Template generation failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Gagal menjana templat .docx: {exc}",
+        )
+
+
+@app.get("/api/v1/templates/{template_id}/download")
+async def download_document_template(template_id: str):
+    """Safely serve the raw .docx template file for download/inspection."""
+    if not template_id or ".." in template_id or "/" in template_id or "\\" in template_id or ":" in template_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="ID templat tidak sah.")
+    if template_id == "default":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Templat lalai adalah terbina dalam dan tidak mempunyai fail .docx mentah.",
+        )
+    record = await asyncio.to_thread(template_manager.get_template, template_id)
+    if not record or not record.get("docx_file_path"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Templat '{template_id}' tidak dijumpai.")
+
+    from pathlib import Path
+    resolved_path = Path(record["docx_file_path"]).resolve()
+    allowed_root = template_manager.upload_dir.resolve()
+    if allowed_root not in resolved_path.parents or not resolved_path.is_file():
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Akses fail templat ditolak.")
+
+    return FileResponse(
+        path=str(resolved_path),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=resolved_path.name,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Draw.io Diagrams & Thesis-Format Word (.docx) Exporter REST API
+# ---------------------------------------------------------------------------
+
+@app.post("/api/v1/diagrams/usecase", operation_id="draft_usecase_diagram")
+async def create_usecase_diagram_endpoint(spec: UseCaseDiagramSpec):
+    res = await asyncio.to_thread(build_usecase_drawio, spec)
+    res["drawio_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/diagrams/{res['drawio_filename']}"
+    res["png_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/diagrams/{res['png_filename']}"
+    return {"success": True, **res}
+
+
+@app.post("/api/v1/diagrams/flowchart", operation_id="draft_flowchart_diagram")
+async def create_flowchart_diagram_endpoint(spec: FlowchartDiagramSpec):
+    res = await asyncio.to_thread(build_flowchart_drawio, spec)
+    res["drawio_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/diagrams/{res['drawio_filename']}"
+    res["png_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/diagrams/{res['png_filename']}"
+    return {"success": True, **res}
+
+
+@app.post("/api/v1/diagrams/pipeline", operation_id="draft_pipeline_diagram")
+async def create_pipeline_diagram_endpoint(spec: PipelineDiagramSpec):
+    res = await asyncio.to_thread(build_pipeline_drawio, spec)
+    res["drawio_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/diagrams/{res['drawio_filename']}"
+    res["png_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/diagrams/{res['png_filename']}"
+    return {"success": True, **res}
+
+
+@app.get("/api/v1/diagrams/{filename}")
+async def download_generated_diagram(filename: str):
+    """Safely serve a generated .drawio or .png diagram file with strict path traversal guard."""
+    if (
+        not filename
+        or ".." in filename
+        or "/" in filename
+        or "\\" in filename
+        or ":" in filename
+        or "\x00" in filename
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Nama fail rajah tidak sah.")
+    ext = os.path.splitext(filename)[1].lower()
+    if ext not in (".drawio", ".png"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Jenis fail rajah tidak dibenarkan.")
+
+    from pathlib import Path
+    allowed_root = Path(DEFAULT_DIAGRAMS_DIR).resolve()
+    resolved = (allowed_root / filename).resolve()
+    if allowed_root not in resolved.parents or not resolved.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Fail rajah '{filename}' tidak dijumpai.")
+
+    media_type = "image/png" if ext == ".png" else "application/xml"
+    return FileResponse(path=str(resolved), media_type=media_type, filename=resolved.name)
+
+
+@app.post("/api/v1/tools/export-thesis-docx", operation_id="export_thesis_docx")
+async def export_thesis_docx_endpoint(req: ThesisDocumentRequest):
+    """Export an academic thesis-format Word (.docx) document with embedded diagrams and tables."""
+    res = await asyncio.to_thread(export_thesis_docx, req)
+    res["docx_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/docx/{res['docx_filename']}"
+    if res.get("pdf_filename"):
+        res["pdf_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/pdf/{res['pdf_filename']}"
+    return res

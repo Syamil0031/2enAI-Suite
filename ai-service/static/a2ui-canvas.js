@@ -282,6 +282,12 @@
       qfResetBtn: "Reset",
       qfAllComplete: "All 5W1H fields are filled.",
       qfSuccessNotice: "5W1H updated and PDF/DOCX regenerated.",
+      templateLabel: "Template",
+      templateDefaultOption: "Default SV / DBP Official Format",
+      templateUploadBtn: "Upload Template (.docx)",
+      templateUploading: "Uploading template...",
+      templateUploadSuccess: "Template uploaded: {name}",
+      templateUploadError: "Template upload failed: {error}",
       qfErrorNotice: "Failed to update 5W1H: {error}",
       qfLivePreviewBadge: "Live Preview",
       qfMetaDateTime: "Date / Time",
@@ -557,6 +563,12 @@
       qfResetBtn: "Set Semula",
       qfAllComplete: "Semua medan 5W1H telah lengkap.",
       qfSuccessNotice: "5W1H dikemas kini dan PDF/DOCX dijana semula.",
+      templateLabel: "Templat",
+      templateDefaultOption: "Format Rasmi SV / DBP (Lalai)",
+      templateUploadBtn: "Muat Naik Templat (.docx)",
+      templateUploading: "Memuat naik templat...",
+      templateUploadSuccess: "Templat dimuat naik: {name}",
+      templateUploadError: "Muat naik templat gagal: {error}",
       qfErrorNotice: "Gagal mengemas kini 5W1H: {error}",
       qfLivePreviewBadge: "Pratonton Langsung",
       qfMetaDateTime: "Tarikh / Masa",
@@ -739,6 +751,111 @@
   let busyAction = null;
   let statusMsg = "";
   let statusI18n = null;
+  let availableTemplates = [];
+  let selectedTemplateId = "default";
+  let templatesLoaded = false;
+  let templateUploading = false;
+
+  async function loadDocumentTemplates(force = false) {
+    if (templatesLoaded && !force) return;
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/templates`);
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && Array.isArray(data.templates)) {
+        availableTemplates = data.templates;
+        templatesLoaded = true;
+      }
+    } catch (_err) {
+      // Fail-open: keep default template option
+    }
+  }
+
+  function createTemplateSelectorBar(onRefresh = null) {
+    const refreshFn = typeof onRefresh === "function" ? onRefresh : renderPanelPreserveScroll;
+    if (!templatesLoaded) {
+      loadDocumentTemplates().then(() => {
+        if (isOpen) refreshFn();
+      });
+    }
+    const bar = document.createElement("div");
+    bar.className = "a2ui-card";
+    bar.dataset.plaudTemplateBar = "true";
+    bar.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 10px;margin-bottom:10px;";
+
+    const lbl = document.createElement("label");
+    lbl.style.cssText = "font-size:12px;font-weight:600;color:var(--plaud-text-muted);flex-shrink:0;";
+    lbl.textContent = `${t("templateLabel")}:`;
+
+    const sel = document.createElement("select");
+    sel.style.cssText = "flex:1;min-width:160px;font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid var(--plaud-border);background:var(--plaud-surface);color:var(--plaud-text);";
+    const list = availableTemplates.length > 0
+      ? availableTemplates
+      : [{ id: "default", name: t("templateDefaultOption"), is_default: true }];
+    list.forEach((tpl) => {
+      const opt = document.createElement("option");
+      opt.value = String(tpl.id || "default");
+      opt.textContent = tpl.is_default ? t("templateDefaultOption") : String(tpl.name || tpl.id);
+      if (opt.value === selectedTemplateId) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.onchange = () => {
+      selectedTemplateId = sel.value || "default";
+    };
+
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.accept = ".docx";
+    fileInput.style.display = "none";
+
+    const uploadBtn = document.createElement("button");
+    uploadBtn.type = "button";
+    uploadBtn.className = "a2ui-btn a2ui-btn-secondary";
+    uploadBtn.style.cssText = "padding:4px 10px;font-size:12px;flex-shrink:0;";
+    uploadBtn.disabled = templateUploading;
+    uploadBtn.textContent = templateUploading ? t("templateUploading") : t("templateUploadBtn");
+    uploadBtn.onclick = () => fileInput.click();
+
+    fileInput.onchange = async () => {
+      const file = fileInput.files && fileInput.files[0];
+      fileInput.value = "";
+      if (!file) return;
+      templateUploading = true;
+      refreshFn();
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        const resp = await fetch(`${API_BASE}/api/v1/templates/upload`, {
+          method: "POST",
+          body: fd,
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+        await loadDocumentTemplates(true);
+        if (data.template && data.template.id) {
+          selectedTemplateId = String(data.template.id);
+        }
+        statusI18n = { key: "templateUploadSuccess", vars: { name: String(data.template?.name || file.name) } };
+        statusMsg = t("templateUploadSuccess", { name: String(data.template?.name || file.name) });
+        statusType = "success";
+        if (onRefresh) {
+          pdfQfStatus = { type: "success", i18nKey: "templateUploadSuccess", vars: { name: String(data.template?.name || file.name) } };
+        }
+      } catch (err) {
+        statusI18n = { key: "templateUploadError", vars: { error: err?.message || String(err) } };
+        statusMsg = t("templateUploadError", { error: err?.message || String(err) });
+        statusType = "error";
+        if (onRefresh) {
+          pdfQfStatus = { type: "error", i18nKey: "templateUploadError", vars: { error: err?.message || String(err) } };
+        }
+      } finally {
+        templateUploading = false;
+        refreshFn();
+      }
+    };
+
+    bar.append(lbl, sel, uploadBtn, fileInput);
+    return bar;
+  }
   let statusType = "info";
   let audioEl = null;
   let activeCueId = null;
@@ -2709,6 +2826,7 @@
   let currentPdfBlobUrl = "";
   let pdfFetchAbortController = null;
   let pdfHeaderTitleEl = null;
+  let pdfTemplateBarHostEl = null;
   let pdfHeaderSubEl = null;
   let pdfPastRefBtnEl = null;
   let pdfCloseBtnEl = null;
@@ -2848,8 +2966,21 @@
     document.body.classList.remove("plaud-a2ui-open");
   }
 
+  function renderPdfTemplateBar() {
+    if (!pdfTemplateBarHostEl) return;
+    try {
+      pdfTemplateBarHostEl.textContent = "";
+      const tplBar = createTemplateSelectorBar(renderPdfTemplateBar);
+      tplBar.style.margin = "8px 12px 0 12px";
+      pdfTemplateBarHostEl.appendChild(tplBar);
+    } catch (err) {
+      console.error("[A2UI TemplateBar]", err);
+    }
+  }
+
   function syncPdfPreviewLanguage() {
     if (pdfHeaderTitleEl) pdfHeaderTitleEl.textContent = t("pdfPreviewTitle");
+    renderPdfTemplateBar();
     if (pdfPastRefBtnEl) {
       pdfPastRefBtnEl.textContent = t("pastRefHeaderBtn");
       pdfPastRefBtnEl.title = t("pastRefTooltip");
@@ -3142,6 +3273,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               action: "apply_quick_fill_5w1h",
+              template_id: selectedTemplateId !== "default" ? selectedTemplateId : undefined,
               fields: {
                 title: String(pdfQfDraft.title || "").trim(),
                 tarikh: String(pdfQfDraft.tarikh || "").trim(),
@@ -3314,6 +3446,10 @@
     headerActions.appendChild(pdfCloseBtnEl);
     header.appendChild(headerActions);
 
+    pdfTemplateBarHostEl = document.createElement("div");
+    pdfTemplateBarHostEl.style.cssText = "flex-shrink:0;";
+    renderPdfTemplateBar();
+
     pdfQuickFillHostEl = document.createElement("div");
     pdfQuickFillHostEl.style.cssText = "flex-shrink:0;max-height:42vh;overflow-y:auto;display:none;";
 
@@ -3342,7 +3478,7 @@
     setButtonIconLabel(pdfNewTabLinkEl, SVG.externalLink, t("openNewTab"));
 
     footer.append(pdfDownloadLinkEl, pdfDocxDownloadLinkEl, pdfNewTabLinkEl);
-    pdfView.append(header, pdfQuickFillHostEl, pdfBodyEl, footer);
+    pdfView.append(header, pdfTemplateBarHostEl, pdfQuickFillHostEl, pdfBodyEl, footer);
   }
 
   async function loadPdfIntoIframe(inlineUrl) {
@@ -3701,10 +3837,14 @@
       scheduleQueuePoll();
     }
     try {
+      const payloadBody = { action: actionName, cues: cuesState, ...extra };
+      if (actionName === "generate_minutes" && selectedTemplateId && selectedTemplateId !== "default") {
+        payloadBody.template_id = selectedTemplateId;
+      }
       const resp = await fetch(`${API_BASE}/api/v1/canvas/${encodeURIComponent(currentJobId)}/action`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: actionName, cues: cuesState, ...extra }),
+        body: JSON.stringify(payloadBody),
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
@@ -5405,6 +5545,7 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 action: "apply_quick_fill_5w1h",
+                template_id: selectedTemplateId !== "default" ? selectedTemplateId : undefined,
                 fields: {
                   title: String(qfDraft.title || "").trim(),
                   tarikh: String(qfDraft.tarikh || "").trim(),
@@ -5457,6 +5598,7 @@
         qfCard.appendChild(qfBtnRow);
       }
 
+      body.appendChild(createTemplateSelectorBar());
       body.appendChild(qfCard);
 
       const minCard = document.createElement("div");
@@ -11337,6 +11479,28 @@
       }
     }
   }
+
+  window.addEventListener("plaud:templates-updated", function () {
+    loadDocumentTemplates(true).then(function () {
+      if (typeof renderPdfTemplateBar === "function") {
+        try {
+          renderPdfTemplateBar();
+        } catch (_err) {}
+      }
+    });
+  });
+
+  // Load Admin & HOD Governance Hub (standalone isolated IIFE) with cache-busting param
+  (function loadGovernanceHubScript() {
+    try {
+      if (window.__plaudGovHubLoaded || document.getElementById("plaud-gov-hub-script")) return;
+      const script = document.createElement("script");
+      script.id = "plaud-gov-hub-script";
+      script.src = `${API_BASE}/static/governance-hub.js?v=20261216e`;
+      script.async = true;
+      (document.head || document.documentElement).appendChild(script);
+    } catch (_err) {}
+  })();
 
   window.openPlaudA2UICanvas = openCanvas;
 })();

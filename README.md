@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > This is the **[`rust-anything`](https://github.com/erkamyaman/rust-anything)** hybrid edition of the `AI Minute Meeting pdf` project (the original Python-only project remains untouched).
-> Core deterministic modules (**6 modules, 51 functions**) under `ai-service/` have been ported to Rust (`#![forbid(unsafe_code)]`) via PyO3 bindings, verified with **100% matching cases (0% fallback)** using `rust-anything diff` & `rust-anything gate` across all 6 crates, and validated with **97 / 97 core automated tests** (`RUST_ANYTHING_MODE=new` & `old`).
+> Core deterministic modules (**6 modules, 51 functions**) under `ai-service/` have been ported to Rust (`#![forbid(unsafe_code)]`) via PyO3 bindings, verified with **100% matching cases (0% fallback)** using `rust-anything diff` & `rust-anything gate` across all 6 crates, and validated with **101 / 101 core automated tests** (`RUST_ANYTHING_MODE=new` & `old`).
 >
 > **Quick controls (`rust-anything-env.ps1`):**
 > ```powershell
@@ -174,7 +174,10 @@ AI Minute Meeting pdf/
 │   ├── grounding.py                   # [L001] line indexer, quote/number/deadline/5W1H grounding & loopback guard
 │   ├── minutes_core.py                # Core deterministic utilities (backed by Rust PyO3 bridge)
 │   ├── canvas_a2ui.py                 # A2UI Canvas job store & surface builder (VTT <-> JSON cues)
+│   ├── governance_config.py           # Admin & HOD RBAC, email enrolment registry & JSONL audit trail
+│   ├── template_manager.py            # Custom .docx template vault, SQLite registry & cached PDF/PNG previews
 │   ├── static/a2ui-canvas.js          # Bilingual (EN/BM) A2UI Canvas & AI Queue UI for LibreChat
+│   ├── static/governance-hub.js       # Native LibreChat Admin & HOD Hub (rail icon, RBAC & Template Vault)
 │   ├── pdf_generator.py               # Official SV-standard PDF generator (ReportLab, thread-safe)
 │   ├── docx_generator.py              # Editable Word (.docx) generator (python-docx)
 │   ├── requirements.txt               # Python dependencies
@@ -187,7 +190,7 @@ AI Minute Meeting pdf/
 │   ├── config/                        # PDO MySQL & CORS configuration
 │   ├── services/                      # AIServiceClient, VttParser & JsonTranscriptParser
 │   └── database/                      # MySQL schema scripts
-├── test_production_verification.py    # 65 production unit & integration tests (5W1H grounding, anti-hallucination, security, API)
+├── test_production_verification.py    # 76 production unit & integration tests (5W1H grounding, anti-hallucination, security, API)
 ├── test_adversarial_domains.py        # 4 unseen-domain adversarial tests (Academic, Legal, Daily Standup, DevOps Manglish)
 ├── test_remediation_verification.py   # 9 remediation & security verification tests (safe DOM, URL sanitization, RAG resilience)
 ├── test_speaker_mapping.py            # 8 Speaker Mapping & Bulk Rename tests (VTT sanitization, role tags, RSI isolation, chair_label)
@@ -241,8 +244,18 @@ AI Minute Meeting pdf/
 | `POST` | `/api/v1/minutes/finalize-feedback` | **Closed-Loop DOCX:** Validates final `.docx` (≤ 10MB), sends term diffs to `rsi-service` (`:8002`) and clean style excerpts to `nextcloud-rag-service` (`:8001`). |
 | `GET` | `(:8002) /api/v1/rsi/whisper-glossary` | Returns prioritized, sanitized `verified` RSI terms (`≤ 400` chars) for dynamic Whisper `initial_prompt` injection. |
 | `POST` | `(:8002) /api/v1/rsi/telemetry` | Records `grounding_stats`, `canvas_edit_rate`, and `threshold_tune` telemetry events (aggregated in `GET /api/v1/rsi/stats`). |
+| `POST` | `(:8001) /api/v1/rag/search-references` | Lightweight semantic search for past meeting minutes references in `nextcloud_minit_mesyuarat` (excluding the current document). |
 | `POST` | `(:8001) /api/v1/style-memory/learn` | Stores PII-filtered minutes style examples in the isolated `minutes_style_fewshot` ChromaDB collection. |
 | `POST` | `(:8001) /api/v1/style-memory/retrieve` | Retrieves 1–2 closest style examples from `minutes_style_fewshot` for KV-cache-safe Ollama Dynamic Few-Shot. |
+| `GET` | `/api/v1/governance/me` | Resolves LibreChat user identity (`X-2enAI-Email` / `X-2enAI-LibreChat-Role`) into effective role (`admin` / `hod` / `staff`) and `can_access_hub` flag. |
+| `GET` / `PUT` | `/api/v1/governance/config` | Reads or atomically updates `ai_config`, RBAC `permissions`, and `email_enrolments` (Admin-only on `PUT`, append-only audit log). |
+| `POST` / `DELETE` | `/api/v1/governance/enrolments` | Admin-only management of enrolled `admin` / `hod` LibreChat emails (native LibreChat `ADMIN` accounts always retain access). |
+| `GET` | `/api/v1/governance/audit` | Returns the latest 30 governance & template vault audit trail entries (`governance_audit.jsonl`). |
+| `POST` | `/api/v1/templates/upload` | Uploads a `.docx` Jinja2 template (≤ 15MB, ZIP validation), extracts `{{ variables }}`, and caches PDF + page-1 PNG thumbnail. |
+| `POST` | `/api/v1/templates/{id}/set-default` | Sets a custom (or built-in) template as the active default and syncs `ai_config.default_template_id`. |
+| `GET` | `/api/v1/templates/{id}/preview.pdf` | Serves cached inline PDF preview (`Content-Disposition: inline`, Word COM lock + ReportLab fallback). |
+| `GET` | `/api/v1/templates/{id}/preview.png` | Serves cached page-1 PNG thumbnail for Brick View (never triggers Word COM on grid render). |
+| `GET` | `/api/v1/templates/{id}/preview-meta` | Returns template metadata, detected `fields_schema`, preview URLs, and `.docx` download URL. |
 | `GET` | `/health` | Health check for Whisper, Ollama, and document generators. |
 
 ---
@@ -285,7 +298,7 @@ This repository includes an automated verification suite covering **112 unit, in
 .\ai-service\venv\Scripts\python.exe tests\run_meeting_audit.py --files meeting_38_client_kickoff.vtt edge_02_contradiction_correction_budget_pic.vtt edge_07_boundary_very_long_chunking.vtt
 ```
 
-### Verified Test Scope (95/95 Automated + 9/9 Live E2E Passing)
+### Verified Test Scope (112/112 Automated + 9/9 Live E2E Passing)
 * **Quote & 5W1H Grounding (Tacet-Inspired):** Hallucination-injection tests confirm 100% rejection of fabricated decisions, false actions citing real `line_id`s, hallucinated figures (e.g., `2GB`), invented deadlines, completed past work (`sudah menukar`), answered questions, stripping of ungrounded optional 5W1H fields (`where`/`how`/`why`), and automatic `Semakan 5W1H` note generation.
 * **Host Security & 4GB VRAM Guardrails:** Tests loopback-only `OLLAMA_HOST` enforcement, 4GB-safe `num_ctx` limits, and Whisper lazy-loading with zero GPU overhead for `.vtt` files.
 * **Zero Benchmark Overfitting:** Source-code scan verifies no hardcoded domain keywords/names, paired with adversarial tests across 4 unseen domains (Academic, Legal, Daily Standup, DevOps Manglish).
@@ -310,6 +323,10 @@ This repository includes an automated verification suite covering **112 unit, in
   * **Section 4 Delegation, Floor-Cue Filter, Date Backfill & PIC Deduplication:** Supports vocative/cross-sentence delegation (`[Nama B], sila ...` and `... [Nama B]. Sila ...`), drops pure need/request statements and live in-meeting floor handoffs (`sila bentangkan ...`), backfills explicit calendar dates from cited `line_id`s, and merges duplicate `"Tidak dinyatakan"` rows into matching named-PIC rows.
 * **Malaysian BM (DBP), LaTeX Sanitization, Title Numbers & PDF Table `NOSPLIT` (`minutes_core.py` + `minutes-core-rs`, `pdf_generator.py`, `docx_generator.py`):**
   * Enforces DBP terms (`resmi`→`rasmi`, `kebijakan`→`dasar`, `tata letak`→`susun atur`, `disederhanakan`→`dipermudah`, `pukul`→`jam`), fixes `MINAT MESYUARAT` → `MINIT MESYUARAT`, filters noisy/Indonesian examples from `ENABLE_RSL_STYLE_MEMORY`, preserves trailing series numbers (`SIRI 36`), strips inline LaTeX `$...$` wrappers (`$UTC+8$` → `UTC+8`) without affecting `RM`/USD currency, and configures `Table(..., splitByRow=1)` with row-level `NOSPLIT` to eliminate orphan PDF rows.
+* **RAG Reference Search, RSI Glossary Priority & Launcher Hardening (`nextcloud-rag-service`, `rsi-service`, `.bat`):**
+  * Added `POST (:8001) /api/v1/rag/search-references` for lightweight semantic lookup of past meeting minutes references in `nextcloud_minit_mesyuarat` while excluding the active document.
+  * Updated `GET (:8002) /api/v1/rsi/whisper-glossary` to prioritize `learned` and `manual` verified rules ahead of seed rules.
+  * Hardened `Jalankan_PLAUD_RUST.bat` and `ai-service/start_rust.bat` with automatic zombie-socket/stale-process cleanup on ports `8000` & `8001` and strict `curl -fsS` health checks.
 
 ### v2.4 — Hybrid RSL ↔ RSI Architecture, A2UI Speaker Mapping & RSI 2-Step Safe Delete
 * **A2UI Canvas — Speaker Mapping & Bulk Rename (`ai-service/static/a2ui-canvas.js`):**
