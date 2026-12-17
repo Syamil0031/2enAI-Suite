@@ -1,0 +1,58 @@
+{
+  "engine": "faster_whisper",
+  "config": {
+    "model_size": "small",
+    "device": "cuda",
+    "compute_type": "int8_float16"
+  },
+  "load_time_s": 2.615,
+  "peak_ram_mb": 777.6,
+  "peak_vram_mb": 443.0,
+  "vram_delta_mb": 443.0,
+  "files": [
+    {
+      "audio": "formal_malay_01.wav",
+      "stem": "formal_malay_01",
+      "duration_s": 60.47,
+      "latency_s": 2.983,
+      "rtf": 0.0493,
+      "text": "Selamat pagi semua. Terima kasih kerana menghadiri mesyuarat penyelarasan projek suku ke-2 tahun 2026. Selamat pagi Tuan. Berdasarkan laporan terkini, perbelanjaan operasi bagi bulan MII adalah sebanyak 45200 arim, iaitu 8% di bawah budget asal. Baik, prestasi keuangan amat memuaskan. Bagaimana pula dengan Jadwal Pelaksanaan Sistem Pemulusan Dokumen Digital? Ujian penerimaan pengguna akan bermula pada 15 Jun 2022 dan dijangka selesai sepenuhnya menjelang 30 Jun. Sila pastikan semua ketua bahagian menghantar minit mesyuarat serta pelantingdakan masing-masing sebelum pukul 5 petang hari kamis ini. Faham Tuan. Saya akan mengedarkan senarai tindakan melalui e-mail rasmi cabatan sejurus selepas mesyuarat ini tamat.",
+      "vtt_path": "C:\\UniServerZ\\www\\2enAI-Suite\\tests\\stt_benchmark_outputs\\faster_whisper\\formal_malay_01.vtt",
+      "num_cues": 7,
+      "detected_lang": "ms"
+    },
+    {
+      "audio": "loghat_01.wav",
+      "stem": "loghat_01",
+      "duration_s": 50.95,
+      "latency_s": 2.406,
+      "rtf": 0.0472,
+      "text": "Hangpi mana tadi? Aku dok cari hang merata dah tak deng nak habat pasai mersuarat petang ni. Eh, surilah. Kawai pergi kedai kopi depan tu kejabali ayur. Demo ruyat mersuarat mula pukul 3 kan? Haah, pukul 3 tepat. Tapi bos habat kalau hang tak deng siap laporan tu, hantar draf dulu pun takpe. Beris, kawai dah siap separuh dah. Nanti Demo tolong tengokkan sikit bahagian budget. Takut ada salah kira. Boleh jah, tak dahal. Sti kita duduk sembang kat bilik mersuarat sambil minum air kopi panas. Molik sangat tu. Kaui kemas file atas meja ni dulu. Lepas tu terus naik tingkat dua.",
+      "vtt_path": "C:\\UniServerZ\\www\\2enAI-Suite\\tests\\stt_benchmark_outputs\\faster_whisper\\loghat_01.vtt",
+      "num_cues": 13,
+      "detected_lang": "ms"
+    },
+    {
+      "audio": "manglish_01.wav",
+      "stem": "manglish_01",
+      "duration_s": 54.07,
+      "latency_s": 2.079,
+      "rtf": 0.0384,
+      "text": "Eh guys, kita kena deploy api ni b4 jumaan, nanti klien bisen pula sebab demo dia minggu depan. Alamak, bahkan punya indipion dah ready, tapi data basi migratiun kat Staging seder masih ada era sikit. Tak payah, nanti lepas lunch kita per-programming sekejap. Jangan lupa cek dokar kontainer dengan redis caci sekali. Oke, Chon. Lagi satu, QA Team cakap login patch punya latensi agak slowbila ramai user hit serentak. HMM, maybe kita kena tambah index cuttable users 2. Kau push JHotfix ke branch tagging dulu nanti aku review pool request. Alrik Boss, nanti dah settle semua test cases aku update dalam group WhatsApp dengan Jira Boss sekali.",
+      "vtt_path": "C:\\UniServerZ\\www\\2enAI-Suite\\tests\\stt_benchmark_outputs\\faster_whisper\\manglish_01.vtt",
+      "num_cues": 9,
+      "detected_lang": "ms"
+    },
+    {
+      "audio": "meeting_40_post_mortem_pemasaran.wav",
+      "stem": "meeting_40_post_mortem_pemasaran",
+      "duration_s": 106.54,
+      "latency_s": 3.91,
+      "rtf": 0.0367,
+      "text": "Hai semua, thanks sebab Jan Meeting 40. Hari ini kita nak buat post-mortem untuk Kampania Ancel yang baru habis minggu lepas. Overall, total jualan kita cecah 215,000 RM, yaitu 15 peratus, menebihi target asal 185,000 RM. Trafik paling tinggi datang dari iklan tituk dengan roas sebanyak 4 perpuluhan dua kali. Betul. Didiopendik durasi 20 saat yang kita guna tistemoni pelanggan memang perform paling baik. Tapi iklan di Facebook agak pelahan sebab Kospel klik naik mendadak. Dari sudut operasi puda, kita terima hampir 120 aduan pada hari pertama sebab Kod Bouchard Yes 2026 tak boleh digunakan untuk pembelian bawah 50 RM, tapi poster tak nyatakan syarat tu jelas. Aduh, itu pengajaran besar untuk kita. Lepas ni, semua terma dan syarat bauca wajib disemak oleh tim customer sepuk sebelum poster naik live. Setuju. Saya akan buat satu checklist semakan kempen dan kongsi dalam Google Drive sebelum hari Jumaat 11 Disember ni. Untuk Kempin Tahun Baru China 2027 nanti, saya cadangkan kita alihkan 60% budget iklan ketitok dan Instagram Reels dan kurangkan budget Facebook kepada 20% sahaja. Ideam Antap Hazig. Sila sediakan draft cadangan budget CNY 2027 untuk kita bincang pada 16 Desember nanti. Good job everyone. Kita jumpa next meeting.",
+      "vtt_path": "C:\\UniServerZ\\www\\2enAI-Suite\\tests\\stt_benchmark_outputs\\faster_whisper\\meeting_40_post_mortem_pemasaran.vtt",
+      "num_cues": 14,
+      "detected_lang": "ms"
+    }
+  ]
+}

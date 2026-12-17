@@ -1,0 +1,188 @@
+{
+  "results": [
+    {
+      "filename": "edge_01_hallucination_trap_vague_no_actions.vtt",
+      "rel_path": "generated_edge_cases\\edge_01_hallucination_trap_vague_no_actions.vtt",
+      "status": "PASS",
+      "expected_reject": false,
+      "parse_ok": true,
+      "quality_gate_code": 0,
+      "quality_gate_msg": "OK",
+      "llm_ok": true,
+      "pdf_ok": true,
+      "docx_ok": true,
+      "hallucination_flags": [],
+      "format_issues": [],
+      "latency_issues": [],
+      "latencies": {
+        "parse": 0.003,
+        "llm": 30.696,
+        "export": 0.113
+      },
+      "total_latency": 30.812,
+      "error": "",
+      "pdf_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_2bsxrh02\\edge_01_hallucination_trap_vague_no_actions.pdf",
+      "docx_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_2bsxrh02\\edge_01_hallucination_trap_vague_no_actions.docx",
+      "minutes_title": "MESYUARAT SESUATU YANG TIDAK BERHASILA",
+      "action_items_count": 0,
+      "decisions_count": 1
+    },
+    {
+      "filename": "edge_02_contradiction_correction_budget_pic.vtt",
+      "rel_path": "generated_edge_cases\\edge_02_contradiction_correction_budget_pic.vtt",
+      "status": "FAIL",
+      "expected_reject": false,
+      "parse_ok": true,
+      "quality_gate_code": 0,
+      "quality_gate_msg": "OK",
+      "llm_ok": true,
+      "pdf_ok": true,
+      "docx_ok": true,
+      "hallucination_flags": [
+        "CONTRADICTION FAIL: Superseded PIC 'Encik Faizal' still assigned in tindakan_susulan"
+      ],
+      "format_issues": [],
+      "latency_issues": [],
+      "latencies": {
+        "parse": 0.001,
+        "llm": 31.274,
+        "export": 0.102
+      },
+      "total_latency": 31.377,
+      "error": "",
+      "pdf_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_2bsxrh02\\edge_02_contradiction_correction_budget_pic.pdf",
+      "docx_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_2bsxrh02\\edge_02_contradiction_correction_budget_pic.docx",
+      "minutes_title": "BENGKEL KESELAMATAN SIBER",
+      "action_items_count": 1,
+      "decisions_count": 4
+    },
+    {
+      "filename": "edge_07_boundary_very_long_chunking.vtt",
+      "rel_path": "generated_edge_cases\\edge_07_boundary_very_long_chunking.vtt",
+      "status": "FAIL",
+      "expected_reject": false,
+      "parse_ok": true,
+      "quality_gate_code": 0,
+      "quality_gate_msg": "OK",
+      "llm_ok": false,
+      "pdf_ok": false,
+      "docx_ok": false,
+      "hallucination_flags": [],
+      "format_issues": [],
+      "latency_issues": [],
+      "latencies": {
+        "parse": 0.01,
+        "llm": 300.012,
+        "export": 0.0
+      },
+      "total_latency": 300.022,
+      "error": "LLM API exception: timed out",
+      "pdf_path": "",
+      "docx_path": "",
+      "minutes_title": "",
+      "action_items_count": 0,
+      "decisions_count": 0
+    },
+    {
+      "filename": "meeting_38_client_kickoff.vtt",
+      "rel_path": "meeting_38_client_kickoff.vtt",
+      "status": "PASS",
+      "expected_reject": false,
+      "parse_ok": true,
+      "quality_gate_code": 0,
+      "quality_gate_msg": "OK",
+      "llm_ok": true,
+      "pdf_ok": true,
+      "docx_ok": true,
+      "hallucination_flags": [],
+      "format_issues": [],
+      "latency_issues": [
+        "LLM latency 176.781s > 60.0s"
+      ],
+      "latencies": {
+        "parse": 0.001,
+        "llm": 176.781,
+        "export": 0.115
+      },
+      "total_latency": 176.897,
+      "error": "",
+      "pdf_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_2bsxrh02\\meeting_38_client_kickoff.pdf",
+      "docx_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_2bsxrh02\\meeting_38_client_kickoff.docx",
+      "minutes_title": "MEETING 38 CLIENT KICKOFF",
+      "action_items_count": 3,
+      "decisions_count": 1
+    }
+  ],
+  "rag_audit": {
+    "ok": true,
+    "indexed_count": 3,
+    "indexed": [
+      {
+        "filename": "edge_01_hallucination_trap_vague_no_actions.vtt",
+        "chunks": 3,
+        "chars": 2018
+      },
+      {
+        "filename": "edge_02_contradiction_correction_budget_pic.vtt",
+        "chunks": 5,
+        "chars": 3063
+      },
+      {
+        "filename": "meeting_38_client_kickoff.vtt",
+        "chunks": 5,
+        "chars": 3529
+      }
+    ],
+    "index_latency_s": 1.923,
+    "query_latency_s": 0.172,
+    "meeting_a": "edge_01_hallucination_trap_vague_no_actions.vtt",
+    "meeting_b": "edge_02_contradiction_correction_budget_pic.vtt",
+    "query_a": "MESYUARAT SESUATU YANG TIDAK BERHASILA",
+    "query_b": "BENGKEL KESELAMATAN SIBER",
+    "a_top1_match": true,
+    "b_top1_match": true,
+    "a_excluded_ok": true,
+    "b_no_bleed_a": true,
+    "res_a_top": [
+      {
+        "filename": "edge_01_hallucination_trap_vague_no_actions.vtt",
+        "score": 0.7578,
+        "snippet": "DRAF UNTUK PENGESAHAN MINIT MESYUARAT MESYUARAT SESUATU YANG TIDAK BERHASILA Tarikh / Masa Tidak dinyatakan dengan jelas dalam transkrip Tempat / Platform Tidak dinyatakan dengan jelas dalam transkrip Pengerusi / Kehadiran Encik Kamal, Puan Laila Fokus mesyuarat Sesuatu yang tidak berhasila Asas penyediaan: Ringkasan berstruktur daripa...",
+        "pdf_url": "file://C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_2bsxrh02\\edge_01_hallucination_trap_vague_no_actions.pdf"
+      },
+      {
+        "filename": "edge_02_contradiction_correction_budget_pic.vtt",
+        "score": 0.7135,
+        "snippet": "pesanan sebelum 20 November 2026. 4. TINDAKAN SUSULAN Bil. Tindakan / Perkara Pihak berkaitan* Sasaran / Status 01 Menjadi pegawai bertanggungjawab untuk urusan pembelian tersebut Encik Faizal Tidak dinyatakan * Catatan: Pihak bertanggungjawab dinyatakan berdasarkan fungsi yang dibincangkan; nama pegawai, tarikh akhir sebenar dan statu...",
+        "pdf_url": "file://C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_2bsxrh02\\edge_02_contradiction_correction_budget_pic.pdf"
+      }
+    ],
+    "res_b_top": [
+      {
+        "filename": "edge_02_contradiction_correction_budget_pic.vtt",
+        "score": 0.7126,
+        "snippet": "DRAF UNTUK PENGESAHAN MINIT MESYUARAT BENGKEL KESELAMATAN SIBER Tarikh / Masa 10 November 2026 Tempat / Platform Tidak dinyatakan dengan jelas dalam transkrip Pengerusi / Kehadiran Tuan Hakim (Pengerusi), Encik Faizal, Puan Nadia (Kewangan) Fokus mesyuarat Peruntukan pembelian peralatan latihan untuk bengkel keselamatan siber Asas peny...",
+        "pdf_url": "file://C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_2bsxrh02\\edge_02_contradiction_correction_budget_pic.pdf"
+      },
+      {
+        "filename": "edge_01_hallucination_trap_vague_no_actions.vtt",
+        "score": 0.6127,
+        "snippet": "DRAF UNTUK PENGESAHAN MINIT MESYUARAT MESYUARAT SESUATU YANG TIDAK BERHASILA Tarikh / Masa Tidak dinyatakan dengan jelas dalam transkrip Tempat / Platform Tidak dinyatakan dengan jelas dalam transkrip Pengerusi / Kehadiran Encik Kamal, Puan Laila Fokus mesyuarat Sesuatu yang tidak berhasila Asas penyediaan: Ringkasan berstruktur daripa...",
+        "pdf_url": "file://C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_2bsxrh02\\edge_01_hallucination_trap_vague_no_actions.pdf"
+      }
+    ],
+    "pdf_parse_ok": {
+      "edge_01_hallucination_trap_vague_no_actions.vtt": true,
+      "edge_02_contradiction_correction_budget_pic.vtt": true,
+      "meeting_38_client_kickoff.vtt": true
+    }
+  },
+  "webhook_audit": {
+    "configured_in_codebase": false,
+    "mock_mode": true,
+    "char_limit_ok": true,
+    "handles_500": true,
+    "handles_timeout": true,
+    "ok": true
+  }
+}

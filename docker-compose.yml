@@ -22,3 +22,25 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  krisa-mcp-service:
+    build: ./krisa-mcp-service
+    container_name: krisa-mcp-service
+    ports:
+      - "8003:8003"
+    volumes:
+      - ./krisa-mcp-service/templates:/app/templates
+      - ./krisa-mcp-service/exports:/app/exports
+    environment:
+      - KRISA_PORT=8003
+      - RSI_SERVICE_URL=http://rsi-service:8002
+      - PUBLIC_KRISA_BASE_URL=http://localhost:8003
+    depends_on:
+      - rsi-service
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/health', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

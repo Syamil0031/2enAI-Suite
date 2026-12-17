@@ -147,8 +147,8 @@
       ragRefMatchLabel: "Match",
       ragRefQueryAria: "Search past meeting references",
       ragSearchRailTooltip: "RAG Search",
-      ragSearchTitle: "RAG Search",
-      ragSearchSubtitle: "Nextcloud Semantic Archive",
+      ragSearchTitle: "RAG+ Smart Archive Search",
+      ragSearchSubtitle: "Role-Scoped Nextcloud Semantic Archive",
       ragSearchPlaceholder: "Search past meeting minutes, topics, decisions, or keywords...",
       ragSearchColdStart: "Warming up embedding model (cold start may take up to 30s)...",
       ragSearchInitialHint: "Enter a topic, decision, project name, or keyword to search archived meeting minutes.",
@@ -246,6 +246,8 @@
       inlineActionTranscribeVttDone: "Transcribed audio to VTT",
       inlineActionListFilesRunning: "Checking uploaded meeting files",
       inlineActionListFilesDone: "Checked uploaded meeting files",
+      inlineActionKrisaDocRunning: "Preparing KRISA document",
+      inlineActionKrisaDocDone: "Prepared KRISA document",
       // Live Pending Job Hydration
       pendingJobQueued: "Your file is in queue (#{pos}) and will be processed in the background...",
       pendingJobProcessing: "Your file is being processed in the background...",
@@ -428,8 +430,8 @@
       ragRefMatchLabel: "Padanan",
       ragRefQueryAria: "Cari rujukan mesyuarat lepas",
       ragSearchRailTooltip: "Carian Minit",
-      ragSearchTitle: "Carian Minit Lepas",
-      ragSearchSubtitle: "Nextcloud Semantic Archive",
+      ragSearchTitle: "Carian Arkib Pintar (RAG+)",
+      ragSearchSubtitle: "Arkib Semantik Nextcloud Mengikut Jabatan",
       ragSearchPlaceholder: "Cari minit mesyuarat lepas, topik, keputusan, atau kata kunci...",
       ragSearchColdStart: "Memuatkan model embedding (permulaan sejuk mungkin mengambil masa sehingga 30 saat)...",
       ragSearchInitialHint: "Masukkan topik, keputusan, nama projek, atau kata kunci untuk mencari minit mesyuarat yang diarkibkan.",
@@ -527,6 +529,8 @@
       inlineActionTranscribeVttDone: "Audio telah ditranskripsi ke VTT",
       inlineActionListFilesRunning: "Menyemak fail mesyuarat yang dimuat naik",
       inlineActionListFilesDone: "Fail mesyuarat telah disemak",
+      inlineActionKrisaDocRunning: "Menyediakan dokumen KRISA",
+      inlineActionKrisaDocDone: "Dokumen KRISA telah disediakan",
       // Live Pending Job Hydration
       pendingJobQueued: "Fail anda berada dalam giliran (#{pos}) dan akan diproses di latar belakang...",
       pendingJobProcessing: "Fail anda sedang diproses di latar belakang...",
@@ -3589,7 +3593,21 @@
       currentPdfInlineUrl = inlineUrl;
       loadPdfIntoIframe(inlineUrl);
     }
-    resolveAndMountPdfQuickFill(currentPdfFilename);
+    const isKrisaPdf = (parsedUrl.pathname || "").toLowerCase().includes("/api/v1/krisa/files/");
+    if (isKrisaPdf) {
+      if (pdfDocxDownloadLinkEl) {
+        const siblingDocxUrl = downloadUrl.replace(/\.pdf$/i, ".docx");
+        pdfDocxDownloadLinkEl.href = siblingDocxUrl;
+        pdfDocxDownloadLinkEl.setAttribute("download", fullName.replace(/\.pdf$/i, ".docx"));
+        pdfDocxDownloadLinkEl.style.display = "inline-flex";
+      }
+      if (pdfQuickFillMountEl) {
+        pdfQuickFillMountEl.textContent = "";
+        pdfQuickFillMountEl.style.display = "none";
+      }
+    } else {
+      resolveAndMountPdfQuickFill(currentPdfFilename);
+    }
   }
 
   async function openCanvas(jobId, opts = {}) {
@@ -6214,6 +6232,10 @@
         kind = "pdf";
       } else if (lowPath.includes("/api/v1/docx/") && lowPath.endsWith(".docx")) {
         kind = "docx";
+      } else if (lowPath.includes("/api/v1/krisa/files/") && lowPath.endsWith(".pdf")) {
+        kind = "pdf";
+      } else if (lowPath.includes("/api/v1/krisa/files/") && lowPath.endsWith(".docx")) {
+        kind = "docx";
       } else {
         return null;
       }
@@ -6248,7 +6270,12 @@
         if (liAnchors.length === 0) return false;
         return liAnchors.every((la) => {
           const h = (la.getAttribute("href") || "").toLowerCase();
-          return h.includes("/api/v1/pdf/") || h.includes("/api/v1/docx/") || h.includes("/api/v1/canvas/");
+          return (
+            h.includes("/api/v1/pdf/") ||
+            h.includes("/api/v1/docx/") ||
+            h.includes("/api/v1/krisa/files/") ||
+            h.includes("/api/v1/canvas/")
+          );
         });
       });
       if (allAreExportLinks) {
@@ -6326,7 +6353,9 @@
       }
     });
 
-    const links = document.querySelectorAll('a[href*="/api/v1/pdf/"], a[href*="/api/v1/docx/"]');
+    const links = document.querySelectorAll(
+      'a[href*="/api/v1/pdf/"], a[href*="/api/v1/docx/"], a[href*="/api/v1/krisa/files/"]'
+    );
     const visitedBlocks = new Set();
 
     links.forEach((a) => {
@@ -6341,7 +6370,11 @@
 
       const blockLinks = block.matches("a")
         ? [block]
-        : Array.from(block.querySelectorAll('a[href*="/api/v1/pdf/"], a[href*="/api/v1/docx/"]'));
+        : Array.from(
+            block.querySelectorAll(
+              'a[href*="/api/v1/pdf/"], a[href*="/api/v1/docx/"], a[href*="/api/v1/krisa/files/"]'
+            )
+          );
 
       const seenPaths = new Set();
       const docItems = [];
@@ -8092,9 +8125,10 @@
     updateInlineChatFlows();
   }
 
-  const INLINE_ACTION_RE = /\b(process_meeting_file|transcribe_audio_to_vtt|list_meeting_files)(?:_action[a-zA-Z0-9_-]*)?\b/i;
+  const INLINE_ACTION_RE = /\b(process_meeting_file|transcribe_audio_to_vtt|list_meeting_files|generate_with_template|generate_minutes_with_selected_template|krisa_mcp|list_krisa_templates|init_krisa_doc|add_heading|add_paragraph|clone_and_fill_table|clone_and_insert_figure|validate_krisa_doc|export_krisa_doc)(?:_action[a-zA-Z0-9_-]*)?\b/i;
   const INLINE_RUNNING_RE = /\b(running|calling|executing|pending|processing)\b/i;
   const INLINE_DONE_RE = /\b(used|finished|completed|called|done|ran)\b/i;
+  const CONVO_SUMMARIZED_RE = /^\s*conversation\s+summarized\s*$/i;
   const FLOW_CACHE_STORAGE_KEY = "plaud_flow_steps_cache_v1";
   const FLOW_CACHE_MAX_JOBS = 30;
   let inlineFlowCounter = 0;
@@ -8179,9 +8213,28 @@
     const m = String(rawText || "").match(INLINE_ACTION_RE);
     if (!m) return "";
     const matched = m[1].toLowerCase();
-    if (matched === "process_meeting_file") return "process_meeting";
+    if (
+      matched === "process_meeting_file" ||
+      matched === "generate_with_template" ||
+      matched === "generate_minutes_with_selected_template"
+    ) {
+      return "process_meeting";
+    }
     if (matched === "transcribe_audio_to_vtt") return "transcribe_vtt";
     if (matched === "list_meeting_files") return "list_files";
+    if (
+      matched === "krisa_mcp" ||
+      matched === "list_krisa_templates" ||
+      matched === "init_krisa_doc" ||
+      matched === "add_heading" ||
+      matched === "add_paragraph" ||
+      matched === "clone_and_fill_table" ||
+      matched === "clone_and_insert_figure" ||
+      matched === "validate_krisa_doc" ||
+      matched === "export_krisa_doc"
+    ) {
+      return "krisa_doc";
+    }
     return "";
   }
 
@@ -8195,10 +8248,56 @@
     if (kind === "list_files") {
       return isRunning ? t("inlineActionListFilesRunning") : t("inlineActionListFilesDone");
     }
+    if (kind === "krisa_doc") {
+      return isRunning ? t("inlineActionKrisaDocRunning") : t("inlineActionKrisaDocDone");
+    }
     return "";
   }
 
   function getInlineActionFallbackSteps(kind, isRunning = true) {
+    if (kind === "krisa_doc") {
+      if (isRunning) {
+        return [
+          {
+            key: "krisa_init",
+            en: "Loading KRISA template structure and metadata",
+            bm: "Memuatkan struktur dan metadata templat KRISA",
+          },
+          {
+            key: "krisa_draft",
+            en: "Drafting document sections and business requirements",
+            bm: "Mendraf seksyen dokumen dan keperluan bisnes",
+          },
+        ];
+      }
+      return [
+        {
+          key: "krisa_init",
+          en: "Loading KRISA template structure and metadata",
+          bm: "Memuatkan struktur dan metadata templat KRISA",
+        },
+        {
+          key: "krisa_draft",
+          en: "Drafting document sections and business requirements",
+          bm: "Mendraf seksyen dokumen dan keperluan bisnes",
+        },
+        {
+          key: "krisa_validate",
+          en: "Validating JDN structure and DBP Bahasa Melayu compliance",
+          bm: "Mengesahkan struktur JDN dan pematuhan Bahasa Melayu DBP",
+        },
+        {
+          key: "krisa_export",
+          en: "Exporting official Word (.docx) document",
+          bm: "Mengeksport dokumen rasmi Word (.docx)",
+        },
+        {
+          key: "krisa_done",
+          en: "KRISA Word (.docx) document is ready",
+          bm: "Dokumen rasmi Word (.docx) KRISA telah siap",
+        },
+      ];
+    }
     if (kind === "transcribe_vtt") {
       return [
         isRunning
@@ -8243,6 +8342,12 @@
       return {
         id: hostEl?.dataset?.plaudInlineId || "list-files-done",
         flow_steps: getInlineActionFallbackSteps("list_files", false),
+      };
+    }
+    if (kind === "krisa_doc") {
+      return {
+        id: hostEl?.dataset?.plaudInlineId || "krisa-doc-done",
+        flow_steps: getInlineActionFallbackSteps("krisa_doc", false),
       };
     }
 
@@ -8542,6 +8647,7 @@
     }
     let foundNewRunning = false;
     let foundNewCompleted = false;
+    const krisaTurnsWithPrimary = new Map();
 
     matches.forEach(({ textNode: tNode, parentEl, rawVal }) => {
       const kind = detectInlineActionKind(rawVal);
@@ -8558,6 +8664,21 @@
       const anchorBlock = findOutermostToolCallBlock(parentEl, msgTurn);
       if (!anchorBlock || !anchorBlock.parentElement) return;
       if (anchorBlock.closest(".plaud-doc-card, .plaud-vtt-card, [data-plaud-doc-card], [data-plaud-vtt-card]")) return;
+
+      // Collapse repeated krisa_mcp action blocks in the same turn into one clean header + Processing steps drawer
+      if (kind === "krisa_doc" && msgTurn) {
+        const primaryAnchor = krisaTurnsWithPrimary.get(msgTurn);
+        if (primaryAnchor && primaryAnchor !== anchorBlock) {
+          anchorBlock.style.display = "none";
+          anchorBlock.dataset.plaudKrisaCollapsed = "1";
+          const primaryHost = primaryAnchor.nextElementSibling;
+          if (primaryHost && primaryHost.dataset && primaryHost.dataset.plaudInlineFlow === "true") {
+            primaryHost.dataset.plaudActionRunning = isRunning ? "1" : "0";
+          }
+          return;
+        }
+        krisaTurnsWithPrimary.set(msgTurn, anchorBlock);
+      }
 
       anchorBlock.dataset.plaudFlowAnchor = "1";
 
@@ -8589,6 +8710,27 @@
       } else {
         host.dataset.plaudActionKind = kind;
         host.dataset.plaudActionRunning = isRunning ? "1" : "0";
+      }
+    });
+
+    // Also hide raw "Conversation summarized" dividers inside KRISA turns that already have a Processing steps timeline
+    document.querySelectorAll('[data-plaud-inline-flow="true"][data-plaud-action-kind="krisa_doc"]').forEach((krisaHost) => {
+      const turn = getMessageTurnContainer(krisaHost);
+      if (!turn) return;
+      const turnWalker = document.createTreeWalker(turn, NodeFilter.SHOW_TEXT);
+      let n = turnWalker.nextNode();
+      while (n) {
+        if (CONVO_SUMMARIZED_RE.test(n.nodeValue || "")) {
+          const el = n.parentElement;
+          if (el && !el.closest('[data-plaud-inline-flow="true"]')) {
+            const sumBlock = findOutermostToolCallBlock(el, turn) || el.closest("div, button");
+            if (sumBlock && sumBlock !== turn && !sumBlock.contains(krisaHost)) {
+              sumBlock.style.display = "none";
+              sumBlock.dataset.plaudKrisaCollapsed = "1";
+            }
+          }
+        }
+        n = turnWalker.nextNode();
       }
     });
 
@@ -9166,7 +9308,9 @@
         const msgScope = a.closest(".markdown, .prose, [data-testid='message-content'], .message-render, article");
         if (
           msgScope &&
-          msgScope.querySelector('a[href*="/api/v1/pdf/"], a[href*="/api/v1/docx/"]') &&
+          msgScope.querySelector(
+            'a[href*="/api/v1/pdf/"], a[href*="/api/v1/docx/"], a[href*="/api/v1/krisa/files/"]'
+          ) &&
           !msgScope.querySelector('a[href*="/api/v1/vtt/"]')
         ) {
           const li = a.closest("li");
@@ -10928,7 +11072,7 @@
     try {
       const resp = await fetch(`${API_BASE}/api/v1/canvas/rag-references`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildRagAuthHeaders(),
         body: JSON.stringify({
           query: q,
           exclude_filename: ragRefExcludeOverride || getCurrentCanvasExcludeFilename(),
@@ -11259,11 +11403,33 @@
     }
   }, true);
 
+  let ragSearchScope = "";
+
+  function buildRagAuthHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    try {
+      if (typeof window.__2enaiGetUserEmail === "function") {
+        const em = String(window.__2enaiGetUserEmail() || "").trim();
+        if (em) headers["X-2enAI-Email"] = em;
+      }
+      const jwtTok = String(window.__2enaiAuthToken || "").trim();
+      if (jwtTok) headers["Authorization"] = `Bearer ${jwtTok}`;
+    } catch {}
+    return headers;
+  }
+
+  function formatRagScopeLabel(rawScope) {
+    const s = String(rawScope || "").trim().toUpperCase();
+    if (!s || s === "ALL") return "ALL";
+    return s.replace("+GLOBAL", " + Global");
+  }
+
   async function executeRagFullSearch(queryText) {
     const q = String(queryText || "").trim();
     ragSearchQuery = q;
     if (!q) {
       ragSearchResults = [];
+      ragSearchScope = "";
       ragSearchLoading = false;
       ragSearchColdStart = false;
       ragSearchAvailable = true;
@@ -11296,7 +11462,7 @@
     try {
       const resp = await fetch(`${API_BASE}/api/v1/canvas/rag-references`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildRagAuthHeaders(),
         body: JSON.stringify({
           query: q,
           exclude_filename: "",
@@ -11310,7 +11476,10 @@
       } else {
         const data = await resp.json();
         ragSearchAvailable = data?.available !== false;
-        ragSearchResults = Array.isArray(data?.results) ? data.results : [];
+        ragSearchScope = String(data?.scope || "");
+        ragSearchResults = Array.isArray(data?.sources)
+          ? data.sources
+          : (Array.isArray(data?.results) ? data.results : []);
       }
     } catch (err) {
       if (err && err.name === "AbortError") return;
@@ -11360,6 +11529,14 @@
     subEl.className = "plaud-q-subtitle";
     subEl.textContent = t("ragSearchSubtitle");
     titleGroup.append(titleEl, subEl);
+    if (ragSearchScope) {
+      const scopeBadge = document.createElement("span");
+      scopeBadge.className = "plaud-rag-search-badge";
+      scopeBadge.style.display = "inline-block";
+      scopeBadge.style.marginTop = "6px";
+      scopeBadge.textContent = `Scope: ${formatRagScopeLabel(ragSearchScope)}`;
+      titleGroup.appendChild(scopeBadge);
+    }
 
     const actions = document.createElement("div");
     actions.className = "plaud-q-actions";
@@ -11448,12 +11625,24 @@
         fnEl.textContent = String(item?.filename || "Minit_Mesyuarat.pdf");
 
         const pct = Math.max(0, Math.min(100, Math.round(Number(item?.score || 0) * 100)));
+        const badgeGroup = document.createElement("div");
+        badgeGroup.style.display = "flex";
+        badgeGroup.style.alignItems = "center";
+        badgeGroup.style.gap = "6px";
+
+        const rawDept = String(item?.department_id || "GLOBAL").trim().toUpperCase();
+        const deptBadge = document.createElement("span");
+        deptBadge.className = "plaud-rag-search-badge";
+        deptBadge.textContent = rawDept === "GLOBAL" ? "Global" : rawDept;
+        badgeGroup.appendChild(deptBadge);
+
         const badge = document.createElement("span");
         badge.className = "plaud-rag-search-badge";
         badge.title = `${t("ragRefMatchLabel")}: ${pct}%`;
         badge.textContent = `${pct}%`;
+        badgeGroup.appendChild(badge);
 
-        head.append(fnEl, badge);
+        head.append(fnEl, badgeGroup);
 
         const snippetEl = document.createElement("p");
         snippetEl.className = "plaud-rag-search-snippet";
@@ -11465,16 +11654,30 @@
         const directPdfUrl = rawRefFilename.toLowerCase().endsWith(".pdf")
           ? `${API_BASE}/api/v1/canvas/rag-pdf/${encodeURIComponent(rawRefFilename)}`
           : sanitizeHttpUrl(item?.pdf_url);
-        if (directPdfUrl) {
+        const ncUrl = sanitizeHttpUrl(item?.nextcloud_url);
+        if (directPdfUrl || ncUrl) {
           const foot = document.createElement("div");
           foot.className = "plaud-rag-search-card-foot";
-          const openLink = document.createElement("a");
-          openLink.className = "plaud-q-btn";
-          openLink.href = directPdfUrl;
-          openLink.target = "_blank";
-          openLink.rel = "noopener noreferrer";
-          setButtonIconLabel(openLink, SVG.externalLink, t("ragRefOpenPdf"));
-          foot.appendChild(openLink);
+          foot.style.display = "flex";
+          foot.style.gap = "8px";
+          if (directPdfUrl) {
+            const openLink = document.createElement("a");
+            openLink.className = "plaud-q-btn";
+            openLink.href = directPdfUrl;
+            openLink.target = "_blank";
+            openLink.rel = "noopener noreferrer";
+            setButtonIconLabel(openLink, SVG.externalLink, t("ragRefOpenPdf"));
+            foot.appendChild(openLink);
+          }
+          if (ncUrl) {
+            const ncLink = document.createElement("a");
+            ncLink.className = "plaud-q-btn";
+            ncLink.href = ncUrl;
+            ncLink.target = "_blank";
+            ncLink.rel = "noopener noreferrer";
+            setButtonIconLabel(ncLink, SVG.externalLink, "Nextcloud");
+            foot.appendChild(ncLink);
+          }
           card.appendChild(foot);
         }
 

@@ -1,0 +1,37 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:07.000
+Eh guys, kita kena deploy api ni b4 jumaan, nanti klien bisen pula sebab demo dia minggu depan.
+
+2
+00:00:08.000 --> 00:00:16.000
+Alamak, bahkan punya indipion dah ready, tapi data basi migratiun kat Staging seder masih ada era sikit.
+
+3
+00:00:17.000 --> 00:00:20.000
+Tak payah, nanti lepas lunch kita per-programming sekejap.
+
+4
+00:00:21.000 --> 00:00:25.000
+Jangan lupa cek dokar kontainer dengan redis caci sekali.
+
+5
+00:00:25.000 --> 00:00:27.000
+Oke, Chon.
+
+6
+00:00:27.000 --> 00:00:35.000
+Lagi satu, QA Team cakap login patch punya latensi agak slowbila ramai user hit serentak.
+
+7
+00:00:35.000 --> 00:00:40.000
+HMM, maybe kita kena tambah index cuttable users 2.
+
+8
+00:00:40.000 --> 00:00:46.000
+Kau push JHotfix ke branch tagging dulu nanti aku review pool request.
+
+9
+00:00:46.000 --> 00:00:54.000
+Alrik Boss, nanti dah settle semua test cases aku update dalam group WhatsApp dengan Jira Boss sekali.

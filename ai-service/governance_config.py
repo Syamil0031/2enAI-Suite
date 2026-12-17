@@ -556,3 +556,207 @@ def get_recent_audit(limit: int = 15) -> List[Dict[str, Any]]:
 def get_ai_config() -> Dict[str, Any]:
     """Convenience getter for current ai_config dict."""
     return load_governance_config()["ai_config"]
+
+
+# ---------------------------------------------------------------------------
+# Phase 1: JWT Authentication & Department-Aware User Resolution
+# ---------------------------------------------------------------------------
+
+def _is_truthy(val: Optional[str]) -> bool:
+    return str(val or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def get_jwt_secret() -> str:
+    return str(os.getenv("LIBRECHAT_JWT_SECRET") or "").strip()
+
+
+def get_jwt_algorithm() -> str:
+    return str(os.getenv("LIBRECHAT_JWT_ALGORITHM") or "HS256").strip() or "HS256"
+
+
+def allow_legacy_identity_headers() -> bool:
+    """
+    Default to True ONLY when LIBRECHAT_JWT_SECRET is unset (local/legacy test suites),
+    or when ALLOW_LEGACY_IDENTITY_HEADERS is explicitly set to true.
+    """
+    raw = os.getenv("ALLOW_LEGACY_IDENTITY_HEADERS")
+    if raw is not None and str(raw).strip() != "":
+        return _is_truthy(raw)
+    return not bool(get_jwt_secret())
+
+
+def decode_bearer_jwt(token: str) -> Dict[str, Any]:
+    """Verify a Bearer JWT using LIBRECHAT_JWT_SECRET and return its claims, or raise HTTP 401."""
+    secret = get_jwt_secret()
+    if not secret:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="LIBRECHAT_JWT_SECRET tidak dikonfigurasi pada pelayan.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        import jwt  # PyJWT
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Pustaka PyJWT tidak dipasang pada pelayan.",
+        ) from exc
+
+    alg = get_jwt_algorithm()
+    try:
+        payload = jwt.decode(
+            token,
+            secret,
+            algorithms=[alg],
+            options={"require": ["exp"]},
+        )
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token JWT telah tamat tempoh.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Token JWT tidak sah: {exc}",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Muatan token JWT tidak sah.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return payload
+
+
+def resolve_current_user(
+    request: Optional[Request],
+    template_manager: Any = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Resolve the authenticated user (email, role, department_id, department_code, auth_source).
+
+    1. If `Authorization: Bearer <token>` is present -> verify JWT strictly (HTTP 401 on failure).
+    2. Else if `ALLOW_LEGACY_IDENTITY_HEADERS` is False -> raise HTTP 401.
+    3. Else -> inspect legacy `X-2enAI-Email` / `X-2enAI-LibreChat-Role` / `X-2enAI-Role` / `X-2enAI-Department`.
+       If no identity headers are present at all, return None (internal/CLI/E2E backwards-compatible mode).
+    """
+    if request is None:
+        return None
+
+    auth_header = (request.headers.get("Authorization") or request.headers.get("authorization") or "").strip()
+    if auth_header:
+        if not auth_header.lower().startswith("bearer "):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Format header Authorization mestilah 'Bearer <token>'.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        token = auth_header[7:].strip()
+        if not token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token JWT kosong.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        claims = decode_bearer_jwt(token)
+        email = str(claims.get("email") or claims.get("sub") or "").strip().lower()
+        lc_role = str(claims.get("librechat_role") or claims.get("role") or "").strip()
+        claim_dept_id = claims.get("department_id")
+        claim_dept_code = str(claims.get("department_code") or claims.get("department") or "").strip().upper() or None
+
+        db_user = template_manager.get_user_by_email(email) if (template_manager is not None and email) else None
+        if db_user:
+            return {
+                "email": db_user["email"],
+                "role": db_user["role"],
+                "department_id": db_user["department_id"],
+                "department_code": db_user["department_code"],
+                "auth_source": "jwt",
+            }
+
+        # Fallback: resolve role from governance enrolments / claim, and dept from claim
+        if lc_role.lower() in VALID_ROLES:
+            eff_role = lc_role.lower()
+        else:
+            eff_role = resolve_user_role(email=email, librechat_role=lc_role)
+
+        eff_dept_id: Optional[int] = None
+        eff_dept_code: Optional[str] = claim_dept_code
+        if template_manager is not None:
+            if claim_dept_id is not None:
+                dept = template_manager.get_department_by_id(int(claim_dept_id))
+                if dept:
+                    eff_dept_id = dept["id"]
+                    eff_dept_code = dept["code"]
+            elif claim_dept_code:
+                dept = template_manager.get_department_by_code(claim_dept_code)
+                if dept:
+                    eff_dept_id = dept["id"]
+                    eff_dept_code = dept["code"]
+
+        return {
+            "email": email,
+            "role": eff_role,
+            "department_id": eff_dept_id,
+            "department_code": eff_dept_code,
+            "auth_source": "jwt",
+        }
+
+    # No Authorization header
+    if not allow_legacy_identity_headers():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Pengesahan JWT diperlukan (Authorization: Bearer <token>).",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    email = (request.headers.get("X-2enAI-Email") or request.headers.get("x-2enai-email") or "").strip().lower()
+    lc_role = (
+        request.headers.get("X-2enAI-LibreChat-Role")
+        or request.headers.get("x-2enai-librechat-role")
+        or ""
+    ).strip()
+    legacy_role = (request.headers.get("X-2enAI-Role") or request.headers.get("x-2enai-role") or "").strip().lower()
+    legacy_dept = (
+        request.headers.get("X-2enAI-Department")
+        or request.headers.get("x-2enai-department")
+        or ""
+    ).strip().upper()
+
+    if not email and not lc_role and not legacy_role and not legacy_dept:
+        return None
+
+    db_user = template_manager.get_user_by_email(email) if (template_manager is not None and email) else None
+    if db_user:
+        return {
+            "email": db_user["email"],
+            "role": db_user["role"],
+            "department_id": db_user["department_id"],
+            "department_code": db_user["department_code"],
+            "auth_source": "legacy_header",
+        }
+
+    if email or lc_role:
+        eff_role = resolve_user_role(email=email, librechat_role=lc_role)
+    else:
+        eff_role = legacy_role or "staff"
+
+    eff_dept_id = None
+    eff_dept_code = legacy_dept or None
+    if template_manager is not None and legacy_dept:
+        dept = template_manager.get_department_by_code(legacy_dept)
+        if dept:
+            eff_dept_id = dept["id"]
+            eff_dept_code = dept["code"]
+
+    return {
+        "email": email,
+        "role": eff_role,
+        "department_id": eff_dept_id,
+        "department_code": eff_dept_code,
+        "auth_source": "legacy_header",
+    }

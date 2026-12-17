@@ -1,0 +1,129 @@
+{
+  "results": [
+    {
+      "filename": "edge_02_contradiction_correction_budget_pic.vtt",
+      "rel_path": "generated_edge_cases\\edge_02_contradiction_correction_budget_pic.vtt",
+      "status": "FAIL",
+      "expected_reject": false,
+      "parse_ok": true,
+      "quality_gate_code": 0,
+      "quality_gate_msg": "OK",
+      "llm_ok": true,
+      "pdf_ok": true,
+      "docx_ok": true,
+      "hallucination_flags": [
+        "CONTRADICTION FAIL: Superseded PIC 'Encik Faizal' still assigned in tindakan_susulan",
+        "CONTRADICTION FAIL: Superseded PIC 'Encik Faizal' still assigned in tindakan_susulan"
+      ],
+      "format_issues": [],
+      "latency_issues": [],
+      "latencies": {
+        "parse": 0.005,
+        "llm": 42.61,
+        "export": 0.223
+      },
+      "total_latency": 42.838,
+      "error": "",
+      "pdf_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_1loueqsq\\edge_02_contradiction_correction_budget_pic.pdf",
+      "docx_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_1loueqsq\\edge_02_contradiction_correction_budget_pic.docx",
+      "minutes_title": "BENGKEL KESELAMATAN SIBER",
+      "action_items_count": 3,
+      "decisions_count": 4
+    },
+    {
+      "filename": "edge_07_boundary_very_long_chunking.vtt",
+      "rel_path": "generated_edge_cases\\edge_07_boundary_very_long_chunking.vtt",
+      "status": "PASS",
+      "expected_reject": false,
+      "parse_ok": true,
+      "quality_gate_code": 0,
+      "quality_gate_msg": "OK",
+      "llm_ok": true,
+      "pdf_ok": true,
+      "docx_ok": true,
+      "hallucination_flags": [],
+      "format_issues": [],
+      "latency_issues": [
+        "LLM latency 237.989s > 60.0s"
+      ],
+      "latencies": {
+        "parse": 0.011,
+        "llm": 237.989,
+        "export": 0.242
+      },
+      "total_latency": 238.242,
+      "error": "",
+      "pdf_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_1loueqsq\\edge_07_boundary_very_long_chunking.pdf",
+      "docx_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_1loueqsq\\edge_07_boundary_very_long_chunking.docx",
+      "minutes_title": "MESYUARAT EDGE 07 BOUNDARY VERY LONG CHUNKING",
+      "action_items_count": 10,
+      "decisions_count": 8
+    }
+  ],
+  "rag_audit": {
+    "ok": true,
+    "indexed_count": 2,
+    "indexed": [
+      {
+        "filename": "edge_02_contradiction_correction_budget_pic.vtt",
+        "chunks": 5,
+        "chars": 3191
+      },
+      {
+        "filename": "edge_07_boundary_very_long_chunking.vtt",
+        "chunks": 15,
+        "chars": 9538
+      }
+    ],
+    "index_latency_s": 3.639,
+    "query_latency_s": 2.64,
+    "meeting_a": "edge_02_contradiction_correction_budget_pic.vtt",
+    "meeting_b": "edge_07_boundary_very_long_chunking.vtt",
+    "query_a": "BENGKEL KESELAMATAN SIBER",
+    "query_b": "MESYUARAT EDGE 07 BOUNDARY VERY LONG CHUNKING",
+    "a_top1_match": true,
+    "b_top1_match": true,
+    "a_excluded_ok": true,
+    "b_no_bleed_a": true,
+    "res_a_top": [
+      {
+        "filename": "edge_02_contradiction_correction_budget_pic.vtt",
+        "score": 0.7201,
+        "snippet": "us 01 Memuktamadkan pesanan pembelian peralatan latihan untuk bengkel keselamatan siber Tuan Hakim (Pengerusi) 10 November 2026 02 Mengemukakan semakan terhadap baki kewangan dan menyatakan bahawa hanya RM3,500 yang boleh diluluskan kerana peralatan asas sudah ada dalam stor Encik Faizal Minggu depan 03 Bercuti mulai Isnin depan dan me...",
+        "pdf_url": "file://C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_1loueqsq\\edge_02_contradiction_correction_budget_pic.pdf"
+      },
+      {
+        "filename": "edge_07_boundary_very_long_chunking.vtt",
+        "score": 0.6565,
+        "snippet": "sesan berpunca daripada kapasiti lama dan cadangan peluasan pengesahan invois elektronik bernilai RM9,600, dengan sasaran semakan berkala ditetapkan untuk kluster 1-11. 2.4 Topik 4 2.4.1 Semakan kewangan mengesahkan bahawa peruntukan RM6,300 bagi Papan Pemuka Telemetri masih berada dalam siling tahunan sekiranya perolehan di Kuching di...",
+        "pdf_url": "file://C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_1loueqsq\\edge_07_boundary_very_long_chunking.pdf"
+      }
+    ],
+    "res_b_top": [
+      {
+        "filename": "edge_07_boundary_very_long_chunking.vtt",
+        "score": 0.7867,
+        "snippet": "DRAF UNTUK PENGESAHAN MINIT MESYUARAT MESYUARAT EDGE 07 BOUNDARY VERY LONG CHUNKING Tarikh / Masa Tidak dinyatakan dengan jelas dalam transkrip Tempat / Platform Tidak dinyatakan dengan jelas dalam transkrip Pengerusi / Kehadiran Puan Zaharah (Keselamatan), Dr. Lim Wei (Arkitek Data), Cik Suraya (Operasi), Encik Danial (Kewangan), Puan...",
+        "pdf_url": "file://C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_1loueqsq\\edge_07_boundary_very_long_chunking.pdf"
+      },
+      {
+        "filename": "edge_02_contradiction_correction_budget_pic.vtt",
+        "score": 0.4461,
+        "snippet": "us 01 Memuktamadkan pesanan pembelian peralatan latihan untuk bengkel keselamatan siber Tuan Hakim (Pengerusi) 10 November 2026 02 Mengemukakan semakan terhadap baki kewangan dan menyatakan bahawa hanya RM3,500 yang boleh diluluskan kerana peralatan asas sudah ada dalam stor Encik Faizal Minggu depan 03 Bercuti mulai Isnin depan dan me...",
+        "pdf_url": "file://C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_1loueqsq\\edge_02_contradiction_correction_budget_pic.pdf"
+      }
+    ],
+    "pdf_parse_ok": {
+      "edge_02_contradiction_correction_budget_pic.vtt": true,
+      "edge_07_boundary_very_long_chunking.vtt": true
+    }
+  },
+  "webhook_audit": {
+    "configured_in_codebase": false,
+    "mock_mode": true,
+    "char_limit_ok": true,
+    "handles_500": true,
+    "handles_timeout": true,
+    "ok": true
+  }
+}

@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -249,19 +249,206 @@ async def sync_now():
     return SyncNowResponse(**result)
 
 
+def _rag_is_truthy(val: Optional[str]) -> bool:
+    return str(val or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _rag_jwt_secret() -> str:
+    return str(os.getenv("LIBRECHAT_JWT_SECRET") or "").strip()
+
+
+def _rag_jwt_algorithm() -> str:
+    return str(os.getenv("LIBRECHAT_JWT_ALGORITHM") or "HS256").strip() or "HS256"
+
+
+def _rag_allow_legacy_headers() -> bool:
+    raw = os.getenv("ALLOW_LEGACY_IDENTITY_HEADERS")
+    if raw is not None and str(raw).strip() != "":
+        return _rag_is_truthy(raw)
+    return not bool(_rag_jwt_secret())
+
+
+def resolve_rag_user(request: Request) -> Optional[Dict[str, Any]]:
+    """
+    Verify Bearer JWT (using LIBRECHAT_JWT_SECRET) or fall back to legacy identity headers
+    when ALLOW_LEGACY_IDENTITY_HEADERS is enabled.
+    Returns None only when legacy mode is active and no identity headers are provided.
+    """
+    auth_header = (request.headers.get("Authorization") or request.headers.get("authorization") or "").strip()
+    if auth_header:
+        if not auth_header.lower().startswith("bearer "):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Format header Authorization mestilah 'Bearer <token>'.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        token = auth_header[7:].strip()
+        secret = _rag_jwt_secret()
+        if not token or not secret:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token JWT tidak sah atau LIBRECHAT_JWT_SECRET tidak dikonfigurasi.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        try:
+            import jwt  # PyJWT
+
+            claims = jwt.decode(
+                token,
+                secret,
+                algorithms=[_rag_jwt_algorithm()],
+                options={"require": ["exp"]},
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Token JWT tidak sah atau tamat tempoh: {exc}",
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
+        role = str(claims.get("role") or claims.get("librechat_role") or "staff").strip().lower()
+        if role not in ("admin", "hod", "staff"):
+            role = "admin" if role == "administrator" else "staff"
+        dept_code = str(claims.get("department_code") or claims.get("department") or "").strip().upper() or None
+        email = str(claims.get("email") or claims.get("sub") or "").strip().lower()
+        return {
+            "email": email,
+            "role": role,
+            "department_code": dept_code,
+            "auth_source": "jwt",
+        }
+
+    if not _rag_allow_legacy_headers():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Pengesahan JWT diperlukan (Authorization: Bearer <token>).",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    role_hdr = (
+        request.headers.get("X-2enAI-Role")
+        or request.headers.get("x-2enai-role")
+        or request.headers.get("X-2enAI-LibreChat-Role")
+        or request.headers.get("x-2enai-librechat-role")
+        or ""
+    ).strip().lower()
+    dept_hdr = (
+        request.headers.get("X-2enAI-Department")
+        or request.headers.get("x-2enai-department")
+        or ""
+    ).strip().upper()
+    email_hdr = (
+        request.headers.get("X-2enAI-Email")
+        or request.headers.get("x-2enai-email")
+        or ""
+    ).strip().lower()
+
+    if not role_hdr and not dept_hdr and not email_hdr:
+        return None
+
+    eff_role = "admin" if role_hdr == "admin" else ("hod" if role_hdr == "hod" else "staff")
+    return {
+        "email": email_hdr,
+        "role": eff_role,
+        "department_code": dept_hdr or None,
+        "auth_source": "legacy_header",
+    }
+
+
+class RagPlusSearchRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=1000)
+    top_k: int = Field(default=5, ge=1, le=20)
+
+
+class RagPlusSourceItem(BaseModel):
+    filename: str
+    department_id: str
+    source_path: str
+    nextcloud_url: str
+    snippet: str
+    score: float
+
+
+class RagPlusSearchResponse(BaseModel):
+    success: bool
+    query: str
+    scope: str
+    sources: List[RagPlusSourceItem]
+
+
+@app.post(
+    "/api/v1/rag/search",
+    response_model=RagPlusSearchResponse,
+    operation_id="rag_plus_search",
+    summary="RAG+ Department-Scoped Semantic Search with Structured Sources",
+)
+async def rag_plus_search(
+    req: RagPlusSearchRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(resolve_rag_user),
+):
+    """
+    In-place RAG+ semantic search enforcing department + Global RBAC isolation.
+    Admin searches all collections; HOD/Staff automatically filtered to own department + Global.
+    """
+    user_role = current_user.get("role") if current_user else None
+    user_dept = current_user.get("department_code") if current_user else None
+    try:
+        hits = await asyncio.to_thread(
+            rag_engine.search_documents,
+            req.query,
+            req.top_k,
+            user_role,
+            user_dept,
+        )
+    except Exception as exc:
+        logger.exception("RAG+ search failed for query=%r", req.query)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Ralat carian RAG+: {exc}",
+        )
+
+    scope_label = "ALL" if (user_role in (None, "admin")) else (f"{user_dept}+GLOBAL" if user_dept else "GLOBAL")
+    return RagPlusSearchResponse(
+        success=True,
+        query=req.query,
+        scope=scope_label,
+        sources=[
+            RagPlusSourceItem(
+                filename=h["filename"],
+                department_id=h["department_id"],
+                source_path=h["source_path"],
+                nextcloud_url=h["nextcloud_url"],
+                snippet=h["snippet"],
+                score=h["score"],
+            )
+            for h in hits
+        ],
+    )
+
+
 @app.post(
     "/api/v1/tools/search-nextcloud",
     response_model=SearchNextcloudResponse,
     operation_id="search_nextcloud_minutes",
     summary="Search Archived Meeting Minutes in Nextcloud (RAG)",
 )
-async def search_nextcloud(req: SearchNextcloudRequest):
+async def search_nextcloud(
+    req: SearchNextcloudRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(resolve_rag_user),
+):
     """
     Mencari petikan minit mesyuarat yang disimpan dalam Nextcloud berdasarkan soalan pengguna
     menggunakan carian semantik tempatan (Ollama nomic-embed-text + ChromaDB).
     """
+    user_role = current_user.get("role") if current_user else None
+    user_dept = current_user.get("department_code") if current_user else None
     try:
-        hits = await asyncio.to_thread(rag_engine.search_documents, req.query, req.top_k)
+        hits = await asyncio.to_thread(
+            rag_engine.search_documents,
+            req.query,
+            req.top_k,
+            user_role,
+            user_dept,
+        )
         total_chunks = await asyncio.to_thread(rag_engine.total_indexed_chunks)
     except Exception as exc:
         logger.exception("Search failed for query=%r", req.query)
@@ -274,7 +461,70 @@ async def search_nextcloud(req: SearchNextcloudRequest):
         success=True,
         query=req.query,
         total_indexed_chunks=total_chunks,
-        results=[SearchNextcloudResultItem(**h) for h in hits],
+        results=[
+            SearchNextcloudResultItem(
+                source_file=h["source_file"],
+                nextcloud_url=h["nextcloud_url"],
+                chunk_index=h["chunk_index"],
+                score=h["score"],
+                excerpt=h["excerpt"],
+            )
+            for h in hits
+        ],
+    )
+
+
+class SearchReferencesRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=1000)
+    exclude_filename: str = Field(default="", max_length=512)
+    top_k: int = Field(default=3, ge=1, le=10)
+
+
+class SearchReferenceItem(BaseModel):
+    filename: str
+    score: float
+    snippet: str
+    pdf_url: str
+
+
+class SearchReferencesResponse(BaseModel):
+    results: List[SearchReferenceItem]
+
+
+@app.post(
+    "/api/v1/rag/search-references",
+    response_model=SearchReferencesResponse,
+    operation_id="search_rag_references",
+    summary="Search Past Meeting Minutes References (excluding current document)",
+)
+async def search_rag_references(
+    req: SearchReferencesRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(resolve_rag_user),
+):
+    """
+    Lightweight semantic search against `nextcloud_minit_mesyuarat` using Ollama `nomic-embed-text`.
+    Excludes chunks belonging to `exclude_filename` and respects the caller's department/Global scope.
+    """
+    user_role = current_user.get("role") if current_user else None
+    user_dept = current_user.get("department_code") if current_user else None
+    try:
+        hits = await asyncio.to_thread(
+            rag_engine.search_references,
+            req.query,
+            req.exclude_filename,
+            req.top_k,
+            user_role,
+            user_dept,
+        )
+    except Exception as exc:
+        logger.warning("RAG search-references failed for query=%r: %s", req.query[:80], exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"RAG reference search unavailable: {exc}",
+        )
+
+    return SearchReferencesResponse(
+        results=[SearchReferenceItem(**h) for h in hits],
     )
 
 

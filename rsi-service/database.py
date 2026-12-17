@@ -963,7 +963,12 @@ class RSIDatabase:
                 """
                 SELECT target_text FROM rules
                 WHERE status = 'verified' AND is_regex = 0 AND profile = ?
-                ORDER BY hit_count DESC, confidence DESC, evidence_count DESC, id ASC
+                ORDER BY
+                    CASE WHEN source_type IN ('learned', 'manual') THEN 0 ELSE 1 END,
+                    hit_count DESC,
+                    confidence DESC,
+                    evidence_count DESC,
+                    id ASC
                 LIMIT ?
                 """,
                 (profile, safe_max_terms * 2),

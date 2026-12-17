@@ -35,7 +35,8 @@ elif STORAGE_BACKEND == "nextcloud" and (not NEXTCLOUD_USERNAME or not NEXTCLOUD
     logger.warning("NEXTCLOUD_USERNAME or NEXTCLOUD_APP_PASSWORD is not set; external Nextcloud ASR downloads will fail until configured.")
 NEXTCLOUD_BASE_PATH = os.getenv("NEXTCLOUD_BASE_PATH", "asr-poc").strip("/")
 ASR_POLL_INTERVAL_SECONDS = float(os.getenv("ASR_POLL_INTERVAL_SECONDS", "3.0"))
-ASR_JOB_TIMEOUT_SECONDS = float(os.getenv("ASR_JOB_TIMEOUT_SECONDS", "1800.0"))
+ASR_JOB_TIMEOUT_SECONDS = float(os.getenv("ASR_JOB_TIMEOUT_SECONDS", "3600.0"))
+ASR_UPLOAD_TIMEOUT_SECONDS = float(os.getenv("ASR_UPLOAD_TIMEOUT_SECONDS", "300.0"))
 
 
 def _download_transcript_payload(target_bucket: str, object_key: str) -> str:
@@ -273,7 +274,7 @@ def transcribe_via_asr_api(
             f"{ASR_API_BASE_URL}/jobs",
             files=files,
             data=data_parts,
-            timeout=120.0,
+            timeout=ASR_UPLOAD_TIMEOUT_SECONDS,
         )
     resp.raise_for_status()
     job_info = resp.json()

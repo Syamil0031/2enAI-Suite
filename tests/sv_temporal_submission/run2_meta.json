@@ -1,0 +1,17 @@
+{
+  "elapsed_s": 112.33,
+  "job": {
+    "jobId": "82e073aa-1a6f-4539-a8c6-d6d1d8a7da1b",
+    "workflowId": "asr-job-82e073aa-1a6f-4539-a8c6-d6d1d8a7da1b",
+    "status": "COMPLETED",
+    "currentStep": "DONE",
+    "progressPercent": 100,
+    "totalChunks": 5,
+    "completedChunks": 5,
+    "inputObjectKey": "uploads/82e073aa-1a6f-4539-a8c6-d6d1d8a7da1b/sudirman_scicom_transducer.wav",
+    "transcriptObjectKey": "results/82e073aa-1a6f-4539-a8c6-d6d1d8a7da1b/transcript.json",
+    "errorMessage": null,
+    "createdAt": "2026-12-07T06:39:29.352483Z",
+    "updatedAt": "2026-12-07T06:41:03.919717Z"
+  }
+}

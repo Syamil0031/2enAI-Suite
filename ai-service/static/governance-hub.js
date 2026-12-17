@@ -61,6 +61,7 @@
       })(),
       searchQuery: "",
       categoryFilter: "ALL",
+      engineFilter: "ALL",
       config: null,
       emailEnrolments: [],
       enrolEmail: "",
@@ -799,6 +800,53 @@
         }
         .plaud-gov-light .plaud-gov-pill-default {
           color: #059669;
+        }
+        .plaud-gov-pill-krisa {
+          background-color: rgba(99, 102, 241, 0.16);
+          border-color: rgba(99, 102, 241, 0.45);
+          color: #818cf8;
+          font-weight: 600;
+        }
+        .plaud-gov-light .plaud-gov-pill-krisa {
+          background-color: rgba(79, 70, 229, 0.10);
+          border-color: rgba(79, 70, 229, 0.35);
+          color: #4f46e5;
+        }
+        .plaud-gov-filter-bar {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-wrap: wrap;
+          margin-bottom: 12px;
+        }
+        .plaud-gov-filter-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          padding: 5px 11px;
+          border-radius: 999px;
+          font-size: 11.5px;
+          font-weight: 500;
+          cursor: pointer;
+          background-color: var(--gov-bg-secondary);
+          color: var(--gov-text-muted);
+          border: 1px solid var(--gov-border-strong);
+          transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+        }
+        .plaud-gov-filter-pill:hover {
+          background-color: var(--gov-hover);
+          color: var(--gov-text);
+        }
+        .plaud-gov-filter-pill.active {
+          background-color: rgba(99, 102, 241, 0.18);
+          border-color: rgba(99, 102, 241, 0.55);
+          color: #818cf8;
+          font-weight: 600;
+        }
+        .plaud-gov-light .plaud-gov-filter-pill.active {
+          background-color: rgba(79, 70, 229, 0.12);
+          border-color: rgba(79, 70, 229, 0.45);
+          color: #4f46e5;
         }
         .plaud-gov-dropzone {
           border: 1.5px dashed var(--gov-border-strong);
@@ -1930,6 +1978,35 @@
       toolbar.append(searchInp, catFilter, viewToggle);
       container.appendChild(toolbar);
 
+      // Compact Engine Filter Pills (All | Jinja2 Templates | KRISA Docs)
+      const krisaCount = state.templates.filter(function (t) {
+        return String(t.engine_type || "").toLowerCase() === "krisa_mcp";
+      }).length;
+      const filterBar = document.createElement("div");
+      filterBar.className = "plaud-gov-filter-bar";
+      const filterDefs = [
+        { key: "ALL", label: "Semua / All" },
+        { key: "jinja2", label: "Templat Jinja2 / Jinja2 Templates" },
+        { key: "krisa_mcp", label: "Dokumen KRISA (" + krisaCount + ") / KRISA Docs (" + krisaCount + ")" },
+      ];
+      const filterBtns = [];
+      filterDefs.forEach(function (fd) {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "plaud-gov-filter-pill" + (state.engineFilter === fd.key ? " active" : "");
+        pill.textContent = fd.label;
+        pill.addEventListener("click", function () {
+          state.engineFilter = fd.key;
+          filterBtns.forEach(function (b) {
+            b.el.className = "plaud-gov-filter-pill" + (state.engineFilter === b.key ? " active" : "");
+          });
+          renderVaultItems(itemsHost, canSetDef, canDelete);
+        });
+        filterBtns.push({ key: fd.key, el: pill });
+        filterBar.appendChild(pill);
+      });
+      container.appendChild(filterBar);
+
       const itemsHost = document.createElement("div");
       container.appendChild(itemsHost);
       renderVaultItems(itemsHost, canSetDef, canDelete);
@@ -1938,6 +2015,13 @@
     function getFilteredTemplates() {
       const q = (state.searchQuery || "").trim().toLowerCase();
       return state.templates.filter(function (t) {
+        const eng = String(t.engine_type || "jinja2").toLowerCase();
+        if (state.engineFilter === "jinja2" && eng !== "jinja2") {
+          return false;
+        }
+        if (state.engineFilter === "krisa_mcp" && eng !== "krisa_mcp") {
+          return false;
+        }
         if (state.categoryFilter !== "ALL" && (t.category || "Minit Mesyuarat") !== state.categoryFilter) {
           return false;
         }
@@ -1988,7 +2072,14 @@
           tdCat.appendChild(catPill);
 
           const tdVars = document.createElement("td");
-          tdVars.textContent = "{{ " + (tpl.fields_schema ? tpl.fields_schema.length : 0) + " }}";
+          if (String(tpl.engine_type || "").toLowerCase() === "krisa_mcp") {
+            const krisaPill = document.createElement("span");
+            krisaPill.className = "plaud-gov-pill plaud-gov-pill-krisa";
+            krisaPill.textContent = "KRISA MCP";
+            tdVars.appendChild(krisaPill);
+          } else {
+            tdVars.textContent = "{{ " + (tpl.fields_schema ? tpl.fields_schema.length : 0) + " }}";
+          }
 
           const tdSize = document.createElement("td");
           tdSize.textContent = formatBytes(tpl.file_size_bytes);
@@ -2045,8 +2136,13 @@
         badges.appendChild(catPill);
 
         const varPill = document.createElement("span");
-        varPill.className = "plaud-gov-pill";
-        varPill.textContent = "{{ " + (tpl.fields_schema ? tpl.fields_schema.length : 0) + " }}";
+        if (String(tpl.engine_type || "").toLowerCase() === "krisa_mcp") {
+          varPill.className = "plaud-gov-pill plaud-gov-pill-krisa";
+          varPill.textContent = "KRISA MCP";
+        } else {
+          varPill.className = "plaud-gov-pill";
+          varPill.textContent = "{{ " + (tpl.fields_schema ? tpl.fields_schema.length : 0) + " }}";
+        }
         badges.appendChild(varPill);
 
         if (tpl.is_default) {
@@ -2086,7 +2182,11 @@
     }
 
     function appendTemplateActionButtons(parent, tpl, canSetDef, canDelete) {
-      const isBuiltIn = tpl.id === "default";
+      const isDefaultBuiltIn = tpl.id === "default";
+      const isKrisa =
+        String(tpl.engine_type || "").toLowerCase() === "krisa_mcp" ||
+        String(tpl.id || "").indexOf("krisa_") === 0;
+      const isReadOnly = isDefaultBuiltIn || isKrisa || Boolean(tpl.is_builtin);
 
       const prevBtn = document.createElement("button");
       prevBtn.type = "button";
@@ -2097,7 +2197,7 @@
       });
       parent.appendChild(prevBtn);
 
-      if (canSetDef && !tpl.is_default) {
+      if (canSetDef && !tpl.is_default && !isKrisa) {
         const defBtn = document.createElement("button");
         defBtn.type = "button";
         defBtn.className = "plaud-gov-btn plaud-gov-btn-sm";
@@ -2117,7 +2217,7 @@
         parent.appendChild(defBtn);
       }
 
-      if (!isBuiltIn) {
+      if (!isDefaultBuiltIn) {
         const dlBtn = document.createElement("a");
         dlBtn.className = "plaud-gov-btn plaud-gov-btn-sm";
         dlBtn.style.textDecoration = "none";
@@ -2128,7 +2228,7 @@
         parent.appendChild(dlBtn);
       }
 
-      if (canDelete && !isBuiltIn) {
+      if (canDelete && !isReadOnly) {
         if (state.confirmDeleteId === tpl.id) {
           const yesBtn = document.createElement("button");
           yesBtn.type = "button";

@@ -150,9 +150,22 @@ def test_whisper_glossary_endpoint_sanitization_and_cap(tmp_path: Path) -> None:
     assert sanitize_whisper_term('e-Perolehan\n"test"{bad}') == "e-Perolehan test bad"
     app = create_app(db_path=str(tmp_path / "rsi.db"))
     with TestClient(app) as client:
-        resp = client.get("/api/v1/rsi/whisper-glossary?max_terms=25&max_chars=400")
+        # Add a manual verified rule and ensure it is prioritized ahead of seed rules
+        r_add = client.post(
+            "/api/v1/rsi/rules",
+            json={
+                "source_text": "merajok",
+                "target_text": "merajuk",
+                "status": "verified",
+                "confidence": 0.95,
+            },
+        )
+        assert r_add.status_code == 201
+
+        resp = client.get("/api/v1/rsi/whisper-glossary?max_terms=28&max_chars=400")
         assert resp.status_code == 200
         data = resp.json()
         assert data["char_count"] <= 400
         assert "\n" not in data["prompt_fragment"]
         assert isinstance(data["terms"], list)
+        assert data["terms"][0] == "merajuk"

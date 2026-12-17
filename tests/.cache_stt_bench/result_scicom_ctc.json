@@ -1,0 +1,53 @@
+{
+  "engine": "scicom_ctc",
+  "config": {
+    "repo_id": "Scicom-intl/Tiny-Malaysian-STT-CTC",
+    "runtime": "sherpa-onnx (CPU, 4 threads, int8) + Silero VAD"
+  },
+  "load_time_s": 2.165,
+  "peak_ram_mb": 310.1,
+  "peak_vram_mb": 0.0,
+  "vram_delta_mb": 0.0,
+  "files": [
+    {
+      "audio": "formal_malay_01.wav",
+      "stem": "formal_malay_01",
+      "duration_s": 60.47,
+      "latency_s": 1.646,
+      "rtf": 0.0272,
+      "text": "Selamat pagi semua Terima kasih kerana menghadiri mesyuarat penyelarasan projek suku kedua tahun 2026. Selamat pagi tuan Berdasarkan laporan terkini. Perbelanjaan operasi bagi bulan Mei adalah sebanyak RM45,200 arim. 8% di bawah bajget asal. Baik, prestasi kewangan amat memuaskan. Bagaimana pula dengan jadual pelaksanaan sistem pengurusan dokumen digital? Ujian penerimaan pengguna akan bermula pada 15 Jun 2026 dan dijangka selesai sepenuhnya menjelang 30 Jun. Sila pastikan semua ketua bahagian menghantar minit mesyuarat serta pelan tindakan masing-masing sebelum pukul 5 petang hari Khamis ini. Faham tuan Saya akan mengedarkan senarai tindakan melalui emel rasmi jabatan sejurus selepas mesyuarat ini tamat.",
+      "vtt_path": "C:\\UniServerZ\\www\\2enAI-Suite\\tests\\stt_benchmark_outputs\\scicom_ctc\\formal_malay_01.vtt",
+      "num_cues": 12
+    },
+    {
+      "audio": "loghat_01.wav",
+      "stem": "loghat_01",
+      "duration_s": 50.95,
+      "latency_s": 1.463,
+      "rtf": 0.0287,
+      "text": "Hang pi mana tadi Kud dokuk cari hang merata dah, tak dan nak habak pasai mesyuarat petang ni. Eh sorry la Kawe g kedai kopi depan tu kej beli ayur Demo rooyyak mesyuarat mula pukul 3 kan. Ha ah, pukul 3 tepat Tapi bos habak kalau hang tak dan siap laporan tu, hantar draft dulu pun tak apa. Paris Kawe dah siap separuh dah. Nanti Demo tolong tengokkan sikit bahagian budget. Kod ada salah kira. Boleh je, tak ada hal. Mest Sti kita duk sembangkat bilik mesyuarat sambil minum airur kopi panas. Mik sangat tu. Kawi kemas failile atas meja ni dulu. Pas tu terus naik tingkat2.",
+      "vtt_path": "C:\\UniServerZ\\www\\2enAI-Suite\\tests\\stt_benchmark_outputs\\scicom_ctc\\loghat_01.vtt",
+      "num_cues": 16
+    },
+    {
+      "audio": "manglish_01.wav",
+      "stem": "manglish_01",
+      "duration_s": 54.07,
+      "latency_s": 1.244,
+      "rtf": 0.023,
+      "text": "Eh guys, kita kena deploy api ni before Jumaat, nanti client Bon pula sebab demo dia minggu depan. Alamak Bahkan punya indipion dah ready. Pidatab bah Migrat staging sedia masih ada error sikit. Nanti lepas lunch kita perprogramming sekejap. Jangan lupa check Dokar container dengan rededis caci sekali Kun Lagi satu. Te cakap login page punya latonci agak slow bila, ramai userhit serentah. HMM, maybe kita kena tambah indekex kat table usus tu. Kau push JHortfx ke branch stugging dulu, nanti aku review pull request. I'll rebost Nanti dah settle semua taste cases aku update dalam group WhatsApp dengan jirabul sekali.",
+      "vtt_path": "C:\\UniServerZ\\www\\2enAI-Suite\\tests\\stt_benchmark_outputs\\scicom_ctc\\manglish_01.vtt",
+      "num_cues": 13
+    },
+    {
+      "audio": "meeting_40_post_mortem_pemasaran.wav",
+      "stem": "meeting_40_post_mortem_pemasaran",
+      "duration_s": 106.54,
+      "latency_s": 2.827,
+      "rtf": 0.0265,
+      "text": "Hai semua. Thanks sebab jo meeting 40. Hari ni kita nak buat postmotem untuk komare A and Cell yang baru habis minggu lepas. Overall, total jualan kita cecah RM215, 000 RM, iaitu 15% melebihi target asal RM185, 000 RM. Trafic paling tinggi datang dari iklan TikTok dengan RA sebanyak 4.2 kali. Betul Video pendek durasi 20 saat yang kita guna testimoni pelanggan memang perform paling baik. Pi iklan di Facebook agak perlahan sebab gopel Clik naik mendadah. Dari sudut operasi pula, kita terima hampir 120 aduan pada hari pertama sebab kod Bauar Yes 2026 tak boleh digunakan untuk pembelian bawah 50 RM, tapi poster tak nyatakan syarat tu jelas. Aduh Pengajaran besar untuk kita. Lepas ni. Semua terma dan syarat baucar wajib disemak oleh team customer support sebelum poster naik live. tuju Saya akan buat satu ceklis sem kempen dan kongsi dalam Google Dryve sebelum hari Jumaat 11 Dis Sembeni. Untuk kempen tahun Baru Cina 2027 nanti, saya cadangkan kita alihkan 60% budget iklan ke TikTok dan Instagram Rails, dan kurangkan budajget Facebook kepada 20% sahaja. Pia mantap Haziq. Sila sediakan draft cadangan budajget CNY-2027 untuk kita bincang pada 16 Disember nanti. Good je everyone Dah jumpa next meeting.",
+      "vtt_path": "C:\\UniServerZ\\www\\2enAI-Suite\\tests\\stt_benchmark_outputs\\scicom_ctc\\meeting_40_post_mortem_pemasaran.vtt",
+      "num_cues": 21
+    }
+  ]
+}

@@ -54,6 +54,7 @@
 
     let barEl = null;
     let selectEl = null;
+    let engineBadgeEl = null;
     let statusEl = null;
     let previewBtnEl = null;
     let modalEl = null;
@@ -229,6 +230,22 @@
           margin-left: auto;
           white-space: nowrap;
         }
+        .plaud-tp-badge {
+          border-radius: 999px;
+          padding: 2px 8px;
+          font-size: 10.5px;
+          font-weight: 600;
+          letter-spacing: 0.02em;
+          white-space: nowrap;
+        }
+        .plaud-tp-badge.krisa {
+          background-color: #1f4e79;
+          color: #ffffff;
+        }
+        .plaud-tp-badge.jinja2 {
+          background-color: rgba(128, 128, 128, 0.22);
+          color: inherit;
+        }
         .plaud-tp-modal-overlay {
           position: fixed;
           inset: 0;
@@ -338,16 +355,29 @@
       } catch (_err) {}
     }
 
+    function updateEngineBadge() {
+      if (!engineBadgeEl) return;
+      const tpl = state.templates.find(function (x) {
+        return x.id === state.activeTemplateId;
+      });
+      const isKrisa = tpl && String(tpl.engine_type || "jinja2").toLowerCase() === "krisa_mcp";
+      engineBadgeEl.className = "plaud-tp-badge " + (isKrisa ? "krisa" : "jinja2");
+      engineBadgeEl.textContent = isKrisa ? "KRISA MCP" : "Jinja2";
+    }
+
     function renderSelectOptions() {
       if (!selectEl) return;
       selectEl.textContent = "";
       state.templates.forEach(function (tpl) {
         const opt = document.createElement("option");
         opt.value = tpl.id;
-        opt.textContent = (tpl.is_default ? "★ " : "") + tpl.name;
+        const isKrisa = String(tpl.engine_type || "jinja2").toLowerCase() === "krisa_mcp";
+        const prefix = isKrisa ? "[KRISA MCP] " : (tpl.is_default ? "★ " : "");
+        opt.textContent = prefix + tpl.name;
         if (tpl.id === state.activeTemplateId) opt.selected = true;
         selectEl.appendChild(opt);
       });
+      updateEngineBadge();
     }
 
     function closePreviewModal() {
@@ -444,6 +474,7 @@
       }
       barEl = null;
       selectEl = null;
+      engineBadgeEl = null;
       statusEl = null;
       previewBtnEl = null;
       state.mounted = false;
@@ -479,7 +510,12 @@
       selectEl.className = "plaud-tp-select";
       selectEl.addEventListener("change", function () {
         saveActiveSelection(selectEl.value);
+        updateEngineBadge();
       });
+
+      engineBadgeEl = document.createElement("span");
+      engineBadgeEl.className = "plaud-tp-badge jinja2";
+      engineBadgeEl.textContent = "Jinja2";
 
       previewBtnEl = document.createElement("button");
       previewBtnEl.type = "button";
@@ -490,7 +526,7 @@
       statusEl = document.createElement("span");
       statusEl.className = "plaud-tp-status";
 
-      barEl.append(lbl, selectEl, previewBtnEl, statusEl);
+      barEl.append(lbl, selectEl, engineBadgeEl, previewBtnEl, statusEl);
       form.parentElement.insertBefore(barEl, form);
       state.mounted = true;
       console.debug("[2enAI TemplatePicker] Mounted on Agent 3 (Template Builder)", {

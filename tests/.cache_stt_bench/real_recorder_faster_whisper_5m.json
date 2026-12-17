@@ -1,0 +1,25 @@
+{
+  "engine": "faster_whisper",
+  "config": {
+    "model_size": "small",
+    "device": "cuda",
+    "compute_type": "int8_float16"
+  },
+  "load_time_s": 2.494,
+  "peak_ram_mb": 797.5,
+  "peak_vram_mb": 822.0,
+  "vram_delta_mb": 443.0,
+  "files": [
+    {
+      "audio": "recorder_first5m_16k.wav",
+      "stem": "recorder_first5m_16k",
+      "duration_s": 300.03,
+      "latency_s": 26.967,
+      "rtf": 0.0899,
+      "text": "Alamak Borukia tu, selamat jatuh, selamat pulang-pulang-pulang-pulang-pulang Positif, kelas, kelas, kelas Jauh belakang dulu, ini si pesan Kepan-pesur, penuhkan pangkat dulu, ada ini, tak ada, tak ada, kan? Ini, ya, S. Ibad, S. Ibad, kelas, kelas Terima kasih, terima kasih, dan bahagian bersyurat Dan semata ini, saya ingin berterima kasih kepada semua pihak atas komeduan titis anu yang telah ditelanjirkan, saya adalah SDS, berjaya disempurnakan dan mencapai menurutkan satu lakar penting dalam masing-masing mempunyai pendapat ilasan ikan yang lebih terancam tersusul dan senangkan kekuatan yang telah ditetapkan. Namun, kita perlu menjadari bahawa kejayaan protein ini bukan dikantung kepada pencapai yang telah mencapai setakat ini kembali yang membuatkan komitmen berturusan sehingga sama ada kesiluannya daripada semoga supaya boja dapat disiarkan sepenuhnya menikmati jadwal. Sebelum itu, saya menekankan supaya setiap aktivitim pelaksanaan sentiasa dilaksanikan mengikut skop jadwal pelaksanaan atau jadwal masa dan standar kualiti yang telah dipersekujui. Sebarang isu kekangan atau risiko yang berpertensi dijaskan pasangan projek ini dahlah dikendalapkan sendiri di awal dan ditangani secara proaktif oleh tindakan instigasi yang bersesuaian dapat dikasadikan tanpa dijaskan keseluruhan jadwab serta objektif projek ini. Tujuan syarat pada hari ini sehingga saya cipta jadwab kasi ini akan meneriti dan memperakukan memonat tentutan pailah kelima, kewadar kegerim sebelum dikerukakan perjawatan kuasa pemandu untuk pertimbangan dan rusak, kewadar kekupuk pemandu, akan kita buat pada bulan depan. Jadi saya harap kita boleh faham laksan kemuzatan ini dan sebenarnya ada kekakaran yang tidak berparti dan juga saya kurang faham hati bercaya yang kita akan buat kewadar khas supaya dapat kita laksan kejutan kursu pemandu pada minggu harapan. Saya berharap semua jatet kursu dapat berikan panangan secara jadikan input yang terkesaktif dalam syarat ini dan saya percayalah kita sama-sama perlu kerja sama-sama darat, komunikasi untuk kesan dan komitmer dan percuma pihak supaya kita dapat meyayapkan dan menangani sebaru isu kerana nanti bol dapat di-selesaikan secara mempaksukan. Taktir-taktir lagi terhaktif untuk mempaksukan daripada Melayu yang tidak ada satu pasukan. Untuk kita mengiapkan proyek ini, kita diamanakan rencana pada bulu pihak. Jadi saya harap, dalam syarat ini dapat mencapai hasil yang dihasirakan Dan seterusnya, projek diri ini kita langsung dekat dengan cara menjadi reality. Ini itu saya serahkan kepada pihak musnah untuk menurut saya, Najid, dan suaranya. Terima kasih. Assalamualaikum warahmatullahi wabarakatuh, terima kasih. Terima kasih. Terima kasih. Terima kasih. Terima kasih. Terima kasih. dan untuk membuat pindahan dengan keadaan kesejaan, untuk membuat penduduk di U.S. untuk kemas ujian. Kesejaan pindahan tapi kalau dalam masa kita buat maklum balas atau maklum balas, kita boleh lupakan empat. Dan itu sebab kita perlu diperbaiki kalau keadaan kesejaan. Teruskan? Terus. Jadi, keadaan maklum balas dan ujian. Terima kasih.",
+      "vtt_path": "C:\\UniServerZ\\www\\2enAI-Suite\\tests\\stt_benchmark_outputs\\real_recorder\\faster_whisper\\Recorder.vtt",
+      "num_cues": 71,
+      "detected_lang": "ms"
+    }
+  ]
+}

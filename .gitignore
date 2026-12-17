@@ -9,7 +9,10 @@ __pycache__/
 venv/
 */venv/
 .venv/
+*/.venv/
+**/.venv*/
 rsi-service/.venv/
+krisa-mcp-service/.venv/
 env/
 ENV/
 
@@ -54,6 +57,15 @@ nextcloud-rag-service/data/*
 !nextcloud-rag-service/data/.gitkeep
 rsi-service/data/
 rsi-service/*.db*
+krisa-mcp-service/sessions/*
+krisa-mcp-service/exports/*
+ai-service/templates/previews/*
+ai-service/templates/uploaded/*
+ai-service/generated_diagrams/*
+ai-service/config/governance_audit.jsonl
+tests/stt_dummy_audio/
+tests/stt_real_audio/
+backup_before_*/
 
 # Logs & temp
 *.log

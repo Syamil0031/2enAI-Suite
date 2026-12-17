@@ -661,6 +661,154 @@ def sanitize_ungrounded_weekdays(text: str, transcript_text: str) -> str:
     return _WEEKDAY_DATE_PAT.sub(_repl, str(text))
 
 
+_GROUNDED_DATE_DM_PAT = re.compile(
+    r"\b(\d{1,2})\s+(Januari|Februari|Mac|April|Mei|Jun|Julai|Ogos|September|Oktober|November|Disember|"
+    r"January|February|March|April|May|June|July|August|September|October|November|December)"
+    r"(?:\s+(\d{4}))?\b",
+    re.IGNORECASE,
+)
+
+_GROUNDED_DATE_MD_PAT = re.compile(
+    r"\b(Januari|Februari|Mac|April|Mei|Jun|Julai|Ogos|September|Oktober|November|Disember|"
+    r"January|February|March|April|May|June|July|August|September|October|November|December)"
+    r"\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b",
+    re.IGNORECASE,
+)
+
+
+def sanitize_ungrounded_dates(text: str, transcript_text: str, replace_with: str = "") -> str:
+    """
+    Strip or replace calendar dates ('DD Month [YYYY]') that do not appear in the
+    source transcript (matching both 'DD Month' and 'Month DD' in BM/EN).
+    """
+    if not text:
+        return ""
+    tr = transcript_text or ""
+    grounded_dm: Set[Tuple[int, int]] = set()
+    for m in _GROUNDED_DATE_DM_PAT.finditer(tr):
+        m_num = _MONTH_TO_NUM.get(m.group(2).lower())
+        if m_num:
+            grounded_dm.add((int(m.group(1)), m_num))
+    for m in _GROUNDED_DATE_MD_PAT.finditer(tr):
+        m_num = _MONTH_TO_NUM.get(m.group(1).lower())
+        if m_num:
+            grounded_dm.add((int(m.group(2)), m_num))
+
+    def _repl(m: re.Match) -> str:
+        day_i = int(m.group(1))
+        m_num = _MONTH_TO_NUM.get(m.group(2).lower())
+        if m_num and (day_i, m_num) in grounded_dm:
+            return m.group(0)
+        return replace_with
+
+    cleaned = _GROUNDED_DATE_DM_PAT.sub(_repl, str(text))
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,;:-")
+    if replace_with and not cleaned:
+        return replace_with
+    return cleaned
+
+
+_PIC_REASSIGN_PATTERNS = [
+    # "serahkan tugas PIC kepada Puan Nadia" / "hand over to ..." / "reassign to ..."
+    re.compile(
+        r"(?:serahkan\s+(?:tugas\s+)?(?:pic|tanggungjawab)?\s*kepada|"
+        r"tukar\s+pic\s+kepada|gantikan\s+dengan|dilantik\s+sebagai\s+pic\s+baharu|"
+        r"ambil\s+alih\s+(?:tugas\s+)?daripada|reassign(?:ed)?\s+(?:pic\s+)?to|"
+        r"hand(?:ed)?\s+over\s+(?:to|pic\s+to)|take\s+over\s+from)",
+        re.IGNORECASE,
+    ),
+]
+
+_HONORIFIC_NAME_RE = re.compile(
+    r"\b((?:Dato'?|Datin|Tan Sri|Dr\.?|Prof\.?|Tuan|Puan|Encik|Cik|Mr\.?|Mrs\.?|Ms\.?)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b"
+)
+
+
+def filter_superseded_pic_actions(actions: List[Any], transcript_text: str) -> List[Any]:
+    """
+    Deterministically drop action rows assigned to a PIC who was explicitly
+    superseded/reassigned later in the transcript (BM & EN), provided the new
+    PIC already has an action row in `actions`.
+    """
+    if not actions or not transcript_text or len(actions) < 2:
+        return actions
+
+    lines = [ln.strip() for ln in transcript_text.splitlines() if ln.strip()]
+    superseded_names: Set[str] = set()
+    new_pic_names: Set[str] = set()
+
+    for ln in lines:
+        if not any(p.search(ln) for p in _PIC_REASSIGN_PATTERNS):
+            continue
+        low = ln.lower()
+        # Speaker at start of line ("Encik Faizal: ... serahkan tugas PIC kepada Puan Nadia")
+        spk_m = re.match(r"^([^:]{2,50}):\s*(.*)$", ln)
+        speaker_raw = spk_m.group(1).strip() if spk_m else ""
+        body = spk_m.group(2) if spk_m else ln
+
+        # Extract named individuals in body
+        names_in_body = [m.group(1).strip() for m in _HONORIFIC_NAME_RE.finditer(body)]
+
+        # Case 1: Speaker hands over to someone else ("saya setuju ... serahkan tugas PIC kepada Puan Nadia")
+        if speaker_raw and any(k in low for k in ("serahkan", "hand over", "handed over", "reassign")):
+            superseded_names.add(re.sub(r"\([^)]*\)", "", speaker_raw).strip().lower())
+            for nm in names_in_body:
+                if nm.lower() not in speaker_raw.lower():
+                    new_pic_names.add(nm.lower())
+
+        # Case 2: "ambil alih daripada X" / "take over from X"
+        from_m = re.search(r"(?:daripada|from)\s+((?:Dato'?|Dr\.?|Tuan|Puan|Encik|Cik|Mr\.?|Ms\.?)\s+[A-Z][a-z]+)", body, re.IGNORECASE)
+        if from_m:
+            superseded_names.add(from_m.group(1).strip().lower())
+
+        # Case 3: "X dilantik sebagai PIC baharu"
+        new_m = re.search(r"((?:Dato'?|Dr\.?|Tuan|Puan|Encik|Cik|Mr\.?|Ms\.?)\s+[A-Z][a-z]+)\s+dilantik\s+sebagai\s+pic\s+baharu", body, re.IGNORECASE)
+        if new_m:
+            new_pic_names.add(new_m.group(1).strip().lower())
+
+    if not superseded_names or not new_pic_names:
+        return actions
+
+    # Check if at least one action row already belongs to a new PIC
+    def _get_pic(a: Any) -> str:
+        return str(a.get("pihak_berkaitan", "") if isinstance(a, dict) else getattr(a, "pihak_berkaitan", "")).strip().lower()
+
+    has_new_pic_row = any(
+        any(np in _get_pic(a) or np.split()[-1] in _get_pic(a) for np in new_pic_names)
+        for a in actions
+    )
+    primary_new_pic = sorted(new_pic_names)[0].title()
+
+    filtered = []
+    for a in actions:
+        pic_l = _get_pic(a)
+        is_superseded = any(
+            sp in pic_l or (len(sp.split()[-1]) >= 3 and sp.split()[-1] in pic_l)
+            for sp in superseded_names
+        )
+        is_new = any(
+            np in pic_l or (len(np.split()[-1]) >= 3 and np.split()[-1] in pic_l)
+            for np in new_pic_names
+        )
+        if is_superseded and not is_new:
+            if has_new_pic_row:
+                continue
+            # Reassign to the new PIC if no separate row exists for them yet
+            if isinstance(a, dict):
+                a["pihak_berkaitan"] = primary_new_pic
+            else:
+                setattr(a, "pihak_berkaitan", primary_new_pic)
+        elif is_superseded and is_new:
+            # Strip superseded PIC from combined assignee string
+            if isinstance(a, dict):
+                a["pihak_berkaitan"] = primary_new_pic
+            else:
+                setattr(a, "pihak_berkaitan", primary_new_pic)
+        filtered.append(a)
+
+    return filtered or actions
+
+
 def neutralize_ungrounded_institutional_entities(text: str, source_transcript_lower: str) -> str:
     """
     Deterministically neutralize high-risk institutional entities ('kerajaan', 'kementerian',

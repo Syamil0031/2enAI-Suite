@@ -1,0 +1,17 @@
+{
+  "elapsed_s": 187.85,
+  "job": {
+    "jobId": "259d857c-2d14-4754-9c83-78d8afb77031",
+    "workflowId": "asr-job-259d857c-2d14-4754-9c83-78d8afb77031",
+    "status": "COMPLETED",
+    "currentStep": "DONE",
+    "progressPercent": 100,
+    "totalChunks": 5,
+    "completedChunks": 5,
+    "inputObjectKey": "uploads/259d857c-2d14-4754-9c83-78d8afb77031/sudirman_faster_whisper.wav",
+    "transcriptObjectKey": "results/259d857c-2d14-4754-9c83-78d8afb77031/transcript.json",
+    "errorMessage": null,
+    "createdAt": "2026-12-07T06:35:20.777078Z",
+    "updatedAt": "2026-12-07T06:38:04.246895Z"
+  }
+}

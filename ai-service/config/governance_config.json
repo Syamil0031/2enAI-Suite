@@ -1,0 +1,50 @@
+{
+  "ai_config": {
+    "default_language": "ms",
+    "pdf_engine": "word_com_hybrid",
+    "default_model": "qwen3:4b-instruct-2507-q4_K_M",
+    "default_template_id": "",
+    "strict_malaysian_malay": true
+  },
+  "permissions": {
+    "admin": {
+      "can_edit_ai_config": true,
+      "can_upload_templates": true,
+      "can_delete_templates": true,
+      "can_set_default_template": true,
+      "can_preview_templates": true,
+      "can_use_drawio_mcp": true,
+      "can_export_thesis": true
+    },
+    "hod": {
+      "can_edit_ai_config": false,
+      "can_upload_templates": true,
+      "can_delete_templates": true,
+      "can_set_default_template": true,
+      "can_preview_templates": true,
+      "can_use_drawio_mcp": true,
+      "can_export_thesis": true
+    },
+    "staff": {
+      "can_edit_ai_config": false,
+      "can_upload_templates": false,
+      "can_delete_templates": false,
+      "can_set_default_template": false,
+      "can_preview_templates": true,
+      "can_use_drawio_mcp": true,
+      "can_export_thesis": true
+    }
+  },
+  "demo_pins": {
+    "admin": "2026",
+    "hod": "1234"
+  },
+  "email_enrolments": [
+    {
+      "email": "admin@2enapps.com",
+      "role": "admin",
+      "label": "Super Admin",
+      "added_at": "2026-01-01T00:00:00+00:00"
+    }
+  ]
+}

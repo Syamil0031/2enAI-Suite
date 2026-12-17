@@ -159,9 +159,9 @@ class NextcloudRAGEngine:
         except Exception as exc:
             return False, False, str(exc)
 
-    def embed_text(self, text: str) -> List[float]:
+    def embed_text(self, text: str, timeout: float = 60.0) -> List[float]:
         """Generate vector embedding using local Ollama (/api/embeddings)."""
-        with httpx.Client(timeout=60.0) as client:
+        with httpx.Client(timeout=timeout) as client:
             resp = client.post(
                 f"{self.ollama_base_url}/api/embeddings",
                 json={"model": self.embed_model, "prompt": text},
@@ -264,6 +264,9 @@ class NextcloudRAGEngine:
                 metadatas: List[Dict[str, Any]] = []
                 documents: List[str] = []
 
+                source_path = str(doc_info.get("source_path") or f"/Minit_Mesyuarat/{filename}")
+                dept_id, is_global = self.classify_folder_department(source_path)
+
                 for idx, chunk in enumerate(chunks):
                     emb = self.embed_text(chunk)
                     ids.append(f"{filename}::chunk_{idx:04d}")
@@ -272,6 +275,10 @@ class NextcloudRAGEngine:
                     metadatas.append(
                         {
                             "source_file": filename,
+                            "filename": filename,
+                            "source_path": source_path,
+                            "department_id": dept_id,
+                            "is_global": bool(is_global),
                             "nextcloud_url": web_url,
                             "chunk_index": idx,
                             "total_chunks": len(chunks),
@@ -317,19 +324,129 @@ class NextcloudRAGEngine:
         stats["total_indexed_chunks"] = self.total_indexed_chunks()
         return stats
 
-    def search_documents(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
-        """Embed user query via Ollama and query ChromaDB for top_k grounded excerpts."""
+    @staticmethod
+    def classify_folder_department(source_path: str) -> tuple[str, bool]:
+        """
+        Map a Nextcloud folder path to (department_id, is_global):
+          - /Global/... -> ("GLOBAL", True)
+          - /Jabatan/<DEPT_CODE>/... -> ("<DEPT_CODE>", False)
+          - /Minit_Mesyuarat/... (default) -> ("GLOBAL", True)
+        """
+        norm = "/" + str(source_path or "").replace("\\", "/").strip("/")
+        parts = [p for p in norm.split("/") if p]
+        if len(parts) >= 1 and parts[0].lower() == "global":
+            return "GLOBAL", True
+        if len(parts) >= 2 and parts[0].lower() == "jabatan":
+            dept_code = re.sub(r"[^A-Za-z0-9_\-]+", "_", parts[1].strip()).upper()
+            if dept_code:
+                return dept_code, False
+        return "GLOBAL", True
+
+    @staticmethod
+    def build_department_where_filter(
+        user_role: Optional[str] = None,
+        user_dept_code: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Build ChromaDB `where` filter for RBAC isolation:
+          - admin (or None in legacy unauthenticated mode): None (all documents)
+          - hod / staff with dept: {"$or": [{"department_id": {"$eq": dept}}, {"is_global": {"$eq": True}}]}
+          - hod / staff without dept: {"is_global": {"$eq": True}}
+        """
+        if user_role is None:
+            return None
+        role = str(user_role).strip().lower()
+        if role == "admin":
+            return None
+        dept = str(user_dept_code or "").strip().upper()
+        if dept:
+            return {
+                "$or": [
+                    {"department_id": {"$eq": dept}},
+                    {"is_global": {"$eq": True}},
+                ]
+            }
+        return {"is_global": {"$eq": True}}
+
+    def index_text_document(
+        self,
+        filename: str,
+        text: str,
+        department_id: Optional[str] = None,
+        is_global: Optional[bool] = None,
+        source_path: str = "",
+        nextcloud_url: str = "",
+    ) -> int:
+        """Index raw text chunks directly with standardized Phase 1 RAG+ metadata."""
+        chunks = chunk_text(text, self.chunk_size, self.chunk_overlap)
+        if not chunks:
+            return 0
+        if not source_path:
+            if is_global is False and department_id:
+                source_path = f"/Jabatan/{department_id.upper()}/{filename}"
+            else:
+                source_path = f"/Global/{filename}"
+        if department_id is None or is_global is None:
+            inferred_dept, inferred_global = self.classify_folder_department(source_path)
+            dept_val = (department_id or inferred_dept).strip().upper()
+            global_val = inferred_global if is_global is None else bool(is_global)
+        else:
+            dept_val = str(department_id).strip().upper() or "GLOBAL"
+            global_val = bool(is_global)
+
+        ids: List[str] = []
+        embeddings: List[List[float]] = []
+        metadatas: List[Dict[str, Any]] = []
+        documents: List[str] = []
+        for idx, chunk in enumerate(chunks):
+            emb = self.embed_text(chunk)
+            ids.append(f"{dept_val}::{filename}::chunk_{idx:04d}")
+            embeddings.append(emb)
+            documents.append(chunk)
+            metadatas.append(
+                {
+                    "source_file": filename,
+                    "filename": filename,
+                    "source_path": source_path,
+                    "department_id": dept_val,
+                    "is_global": global_val,
+                    "nextcloud_url": nextcloud_url,
+                    "chunk_index": idx,
+                    "total_chunks": len(chunks),
+                }
+            )
+        self._collection.delete(where={"source_file": filename})
+        self._collection.upsert(
+            ids=ids,
+            embeddings=embeddings,
+            documents=documents,
+            metadatas=metadatas,
+        )
+        return len(chunks)
+
+    def search_documents(
+        self,
+        query: str,
+        top_k: int = 5,
+        user_role: Optional[str] = None,
+        user_dept_code: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Embed user query via Ollama and query ChromaDB for top_k grounded excerpts with RBAC filtering."""
         total = self.total_indexed_chunks()
         if total == 0 or not query.strip():
             return []
 
+        where_filter = self.build_department_where_filter(user_role=user_role, user_dept_code=user_dept_code)
         n_results = max(1, min(int(top_k), total))
         query_emb = self.embed_text(query.strip())
-        res = self._collection.query(
-            query_embeddings=[query_emb],
-            n_results=n_results,
-            include=["documents", "metadatas", "distances"],
-        )
+        query_kwargs: Dict[str, Any] = {
+            "query_embeddings": [query_emb],
+            "n_results": n_results,
+            "include": ["documents", "metadatas", "distances"],
+        }
+        if where_filter is not None:
+            query_kwargs["where"] = where_filter
+        res = self._collection.query(**query_kwargs)
 
         docs = (res.get("documents") or [[]])[0]
         metas = (res.get("metadatas") or [[]])[0]
@@ -339,15 +456,106 @@ class NextcloudRAGEngine:
         for doc_txt, meta, dist in zip(docs, metas, dists):
             # Chroma cosine distance is in [0, 2]; similarity = 1 - distance
             score = round(max(0.0, 1.0 - float(dist)), 4)
+            m = meta or {}
+            fname = m.get("filename") or m.get("source_file") or "unknown"
+            dept = m.get("department_id") or "GLOBAL"
+            src_path = m.get("source_path") or f"/Minit_Mesyuarat/{fname}"
             results.append(
                 {
-                    "source_file": (meta or {}).get("source_file", "unknown"),
-                    "nextcloud_url": (meta or {}).get("nextcloud_url", ""),
-                    "chunk_index": int((meta or {}).get("chunk_index", 0)),
+                    "source_file": fname,
+                    "filename": fname,
+                    "department_id": dept,
+                    "is_global": bool(m.get("is_global", dept == "GLOBAL")),
+                    "source_path": src_path,
+                    "nextcloud_url": m.get("nextcloud_url", ""),
+                    "chunk_index": int(m.get("chunk_index", 0)),
                     "score": score,
                     "excerpt": doc_txt,
+                    "snippet": doc_txt[:400],
                 }
             )
+        return results
+
+    @staticmethod
+    def _normalize_doc_stem(filename: str) -> str:
+        base = os.path.basename((filename or "").strip()).lower()
+        stem = os.path.splitext(base)[0]
+        for prefix in ("minit_mesyuarat_", "transkrip_", "minutes_", "transcript_"):
+            if stem.startswith(prefix):
+                stem = stem[len(prefix):]
+        return stem.strip(" _-")
+
+    def search_references(
+        self,
+        query: str,
+        exclude_filename: str = "",
+        top_k: int = 3,
+        user_role: Optional[str] = None,
+        user_dept_code: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Lightweight semantic search for past meeting minutes references in `nextcloud_minit_mesyuarat`.
+        Filters out chunks belonging to `exclude_filename` and enforces caller's department/Global scope.
+        """
+        clean_query = (query or "").strip()
+        total = self.total_indexed_chunks()
+        if total == 0 or not clean_query:
+            return []
+
+        where_filter = self.build_department_where_filter(user_role=user_role, user_dept_code=user_dept_code)
+        limit = max(1, min(int(top_k), 10))
+        fetch_n = max(1, min(total, max(limit * 6, limit + 12)))
+        query_emb = self.embed_text(clean_query[:600], timeout=45.0)
+        query_kwargs: Dict[str, Any] = {
+            "query_embeddings": [query_emb],
+            "n_results": fetch_n,
+            "include": ["documents", "metadatas", "distances"],
+        }
+        if where_filter is not None:
+            query_kwargs["where"] = where_filter
+        res = self._collection.query(**query_kwargs)
+
+        docs = (res.get("documents") or [[]])[0]
+        metas = (res.get("metadatas") or [[]])[0]
+        dists = (res.get("distances") or [[]])[0]
+
+        excl_base = os.path.basename((exclude_filename or "").strip()).lower()
+        excl_stem = self._normalize_doc_stem(exclude_filename)
+
+        results: List[Dict[str, Any]] = []
+        seen_files = set()
+
+        for doc_txt, meta, dist in zip(docs, metas, dists):
+            source_file = str((meta or {}).get("source_file") or "unknown").strip()
+            src_base = os.path.basename(source_file).lower()
+            src_stem = self._normalize_doc_stem(source_file)
+
+            if excl_base:
+                if src_base == excl_base:
+                    continue
+                if excl_stem and len(excl_stem) >= 4 and src_stem == excl_stem:
+                    continue
+
+            if src_base in seen_files:
+                continue
+            seen_files.add(src_base)
+
+            score = round(max(0.0, min(1.0, 1.0 - float(dist))), 4)
+            snippet_clean = " ".join((doc_txt or "").split()).strip()
+            if len(snippet_clean) > 340:
+                snippet_clean = snippet_clean[:337].rstrip() + "..."
+
+            results.append(
+                {
+                    "filename": source_file,
+                    "score": score,
+                    "snippet": snippet_clean,
+                    "pdf_url": str((meta or {}).get("nextcloud_url") or "").strip(),
+                }
+            )
+            if len(results) >= limit:
+                break
+
         return results
 
     # ------------------------------------------------------------------

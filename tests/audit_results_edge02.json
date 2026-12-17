@@ -1,0 +1,43 @@
+{
+  "results": [
+    {
+      "filename": "edge_02_contradiction_correction_budget_pic.vtt",
+      "rel_path": "generated_edge_cases\\edge_02_contradiction_correction_budget_pic.vtt",
+      "status": "PASS",
+      "expected_reject": false,
+      "parse_ok": true,
+      "quality_gate_code": 0,
+      "quality_gate_msg": "OK",
+      "llm_ok": true,
+      "pdf_ok": true,
+      "docx_ok": true,
+      "hallucination_flags": [],
+      "format_issues": [],
+      "latency_issues": [],
+      "latencies": {
+        "parse": 0.003,
+        "llm": 31.735,
+        "export": 0.126
+      },
+      "total_latency": 31.864,
+      "error": "",
+      "pdf_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_m3j_azi6\\edge_02_contradiction_correction_budget_pic.pdf",
+      "docx_path": "C:\\Users\\user\\AppData\\Local\\Temp\\meeting_audit_exports_m3j_azi6\\edge_02_contradiction_correction_budget_pic.docx",
+      "minutes_title": "BENGKEL KESELAMATAN SIBER",
+      "action_items_count": 0,
+      "decisions_count": 4
+    }
+  ],
+  "rag_audit": {
+    "skipped": true,
+    "ok": true
+  },
+  "webhook_audit": {
+    "configured_in_codebase": false,
+    "mock_mode": true,
+    "char_limit_ok": true,
+    "handles_500": true,
+    "handles_timeout": true,
+    "ok": true
+  }
+}

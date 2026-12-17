@@ -660,3 +660,34 @@ curl -s -X POST http://localhost:8002/api/v1/rsi/normalize \
   -d '{"format":"ocr_blocks","profiles":["ocr_visual_fixes"],"text":[{"id":"b1","text":"Dokurnen rnesyuarat kerajaaan","bbox":[10,20,300,50]}]}'
 ```
 
+---
+
+## 🏛️ KRISA MCP Microservice (`krisa-mcp-service`, port `8003`) & Dual-Engine Agent 3
+
+A standalone, CPU-only **FastMCP (`streamable-http` at `/mcp/`)** microservice that powers **Agent 3 (`Template Builder`)** as a **Dual-Engine** document builder alongside corporate Jinja2 templates (`:8000`):
+
+### Key Capabilities
+- **18 Official Malaysian Government JDN KRISA Templates (`D01`–`D18`):** Auto-discovered from `krisa-mcp-service/templates/official/` (`D01` PPS, `D02` BRS, `D03` SRS, `D04` SDS, …, `D18` Laporan Serahan Sistem) with legacy code aliases (`BRS` → `D02`, `SRS` → `D03`, `SDS` → `D04`, `UAT_FAT` → `D13`).
+- **Compact 8-Tool MCP Surface (Optimized for `qwen3:4b`):** `list_krisa_templates`, `init_krisa_doc`, `add_heading`, `add_paragraph`, `clone_and_fill_table`, `clone_and_insert_figure`, `validate_krisa_doc`, and `export_krisa_doc` — with thread-safe parallel batch handling (`_session_lock` + wait-for-init) and automatic `latest_doc_id` fallback for hallucinated/omitted `doc_id`.
+- **True In-Place JDN Cover & Section Filling:**
+  - `init_krisa_doc` replaces `NAMA SISTEM` in-place (preserving run formatting), fills the cover metadata table (`NAMA AGENSI`, `NAMA AGENSI INDUK`, `TARIKH DOKUMEN`, `VERSI DOKUMEN`), populates `KAWALAN DOKUMEN`, normalizes dates to Malaysian `DD/MM/YYYY` (defaulting to today's server date), injects `<w:pageBreakBefore/>` to isolate Page 1 cover, and returns `available_sections`.
+  - `add_paragraph`, `clone_and_fill_table`, and `clone_and_insert_figure` insert directly under the matched JDN section heading (stripping `"Seksyen ini adalah ruangan untuk..."` boilerplate while protecting `<w:sectPr>`/`<w:drawing>`/`<w:br w:type="page"/>`), with smart caption-to-section routing fallback and in-place table deduplication.
+- **Anti-Corruption OOXML Guardrails & Self-Healing:**
+  - Dynamically calculates full printable width (`usable_width_dxa`), enforces `<w:tblLayout w:type="fixed"/>`, proportional column widths (`>= 24%` floor for 2-column tables, longest-word floor for 3+ columns), high-contrast `#1F4E79` navy header fill with bold white `KRISA_TableHeader`, and valid OOXML child ordering (`tblPr`, `tcPr`, `pPr`).
+  - Deterministic case-preserving DBP auto-normalization (`auto_normalize_dbp`) on write and pre-export self-healing (`auto_heal_document` + `verify_docx_xml_integrity`) verified across **all 18 official templates (`D01`–`D18`)**.
+- **Template Vault Polish & Unified Agent 3 UX:**
+  - Built-in `krisa_d01`–`krisa_d18` cards in `Admin & HOD Hub -> Template Vault` display real cached page-1 PNG thumbnails, inline PDF previews, official `.docx` downloads, a **`KRISA MCP`** badge, read-only guards (`DELETE` → HTTP 403, `set-default` → HTTP 400), and bilingual filter pills (`Semua / All` | `Templat Jinja2` | `Dokumen KRISA (18)`).
+  - Agent 3 (`krisa_mcp`) defaults to clean **`.docx`-only** export (`export_pdf=False`) and renders in LibreChat (`a2ui-canvas.js`) with the exact same **`Prepared KRISA document`** header, collapsible **`Processing steps`** timeline, and bordered **`DOCX`** file card as Agent 2 (`2en Apps Meeting Assistant`).
+
+### Running `krisa-mcp-service` (`:8003`) & Automated Verification
+```powershell
+# Start KRISA MCP Microservice (:8003)
+cd krisa-mcp-service
+.\.venv\Scripts\python.exe -m uvicorn server:app --host 0.0.0.0 --port 8003
+
+# Verify health & run full KRISA MCP verification suite (20 passed, all D01-D18 verified)
+curl.exe -s http://localhost:8003/health
+.\.venv\Scripts\pytest.exe tests\test_krisa_mcp_phase2.py -v
+```
+See [krisa-mcp-service/LIBRECHAT_AGENT3_KRISA_SETUP.md](krisa-mcp-service/LIBRECHAT_AGENT3_KRISA_SETUP.md) and [ai-service/LIBRECHAT_2_AGENT_SPECS.md](ai-service/LIBRECHAT_2_AGENT_SPECS.md) for LibreChat `librechat.yaml` (`url: http://host.docker.internal:8003/mcp/`) and Agent 3 System Instructions.
+

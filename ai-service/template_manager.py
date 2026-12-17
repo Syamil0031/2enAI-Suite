@@ -36,10 +36,19 @@ VALID_CATEGORIES = (
     "Lain-lain",
 )
 
+VALID_ENGINE_TYPES = ("jinja2", "krisa_mcp")
+
+DEFAULT_DEPARTMENTS: Tuple[Tuple[str, str], ...] = (
+    ("BA_SA", "Business & System Analyst"),
+    ("QA", "Quality Assurance"),
+    ("PM", "Project Management"),
+    ("DEV", "Software Development"),
+)
+
 DEFAULT_TEMPLATE_ENTRY: Dict[str, Any] = {
     "id": "default",
     "name": "Default SV / DBP Official Format",
-    "use_case_code": "SV_DBP_DEFAULT",
+    "use_case_code": "MEETING_MINUTES",
     "category": "Minit Mesyuarat",
     "uploaded_by_role": "system",
     "file_size_bytes": 0,
@@ -60,7 +69,106 @@ DEFAULT_TEMPLATE_ENTRY: Dict[str, Any] = {
     "has_preview_pdf": False,
     "has_preview_png": False,
     "created_at": "built-in",
+    "department_id": None,
+    "department_code": None,
+    "shared_with_departments": [],
+    "system_prompt": "",
+    "created_by": "system",
+    "engine_type": "jinja2",
+    "is_builtin": True,
 }
+
+KRISA_OFFICIAL_TEMPLATES_DIR: Path = (
+    Path(__file__).resolve().parent.parent / "krisa-mcp-service" / "templates" / "official"
+).resolve()
+
+_KRISA_OFFICIAL_FILENAMES: Dict[str, str] = {
+    "D01": "D01_DOKUMEN_PELAN_PEMBANGUNAN_SISTEM_PPS.docx",
+    "D02": "D02_DOKUMEN_SPESIFIKASI_KEPERLUAN_BISNES_BRS.docx",
+    "D03": "D03_DOKUMEN_SPESIFIKASI_KEPERLUAN_SISTEM_SRS.docx",
+    "D04": "D04_DOKUMEN_SPESIFIKASI_REKABENTUK_SISTEM_SDS.docx",
+    "D05": "D05_DOKUMEN_PELAN_MIGRASI_DATA.docx",
+    "D06": "D06_DOKUMEN_SPESIFIKASI_MIGRASI_DATA.docx",
+    "D07": "D07_DOKUMEN_PELAN_INTEGRASI_SISTEM.docx",
+    "D08": "D08_DOKUMEN_SPESIFIKASI_INTEGRASI_DATA.docx",
+    "D09": "D09_DOKUMENTASI_PANGKALAN_DATA.docx",
+    "D10": "D10_DOKUMENTASI_KOD_SUMBER.docx",
+    "D11": "D11_DOKUMEN_LAPORAN_UJIAN_SISTEM.docx",
+    "D12": "D12_DOKUMEN_PELAN_INDUK_PENGUJIAN.docx",
+    "D13": "D13_DOKUMEN_PELAN_UJIAN_PENERIMAAN_UAT-PAT.docx",
+    "D14": "D14_DOKUMEN_LAPORAN_UJIAN_PENERIMAAN_UAT_PAT.docx",
+    "D15": "D15_DOKUMEN_LAPORAN_MIGRASI_DATA.docx",
+    "D16": "D16_DOKUMEN_LAPORAN_PENAMATAN_UJIAN.docx",
+    "D17": "D17_DOKUMEN_MANUAL_PENGGUNA_SISTEM.docx",
+    "D18": "D18_DOKUMEN_LAPORAN_SERAHAN_SISTEM.docx",
+}
+
+
+def _resolve_krisa_official_docx(code: str) -> Tuple[Optional[str], int]:
+    """Return (resolved_path_str, file_size_bytes) for an official KRISA D01-D18 .docx."""
+    fname = _KRISA_OFFICIAL_FILENAMES.get(code.upper())
+    if fname:
+        candidate = (KRISA_OFFICIAL_TEMPLATES_DIR / fname).resolve()
+        if candidate.is_file():
+            try:
+                return str(candidate), int(candidate.stat().st_size)
+            except OSError:
+                return str(candidate), 0
+    return None, 0
+
+
+KRISA_BUILTIN_TEMPLATES: Tuple[Dict[str, Any], ...] = tuple(
+    {
+        "id": f"krisa_{code.lower()}",
+        "name": label,
+        "use_case_code": "KRISA_MCP",
+        "category": "Dokumen KRISA",
+        "uploaded_by_role": "system",
+        "file_size_bytes": _resolve_krisa_official_docx(code)[1],
+        "docx_file_path": _resolve_krisa_official_docx(code)[0],
+        "fields_schema": [],
+        "is_default": False,
+        "has_preview_pdf": False,
+        "has_preview_png": False,
+        "created_at": "built-in",
+        "department_id": None,
+        "department_code": None,
+        "shared_with_departments": ["BA_SA", "QA", "PM", "DEV"],
+        "system_prompt": "",
+        "created_by": "system",
+        "engine_type": "krisa_mcp",
+        "is_builtin": True,
+    }
+    for code, label in (
+        ("D01", "D01 - Pelan Pembangunan Sistem (PPS)"),
+        ("D02", "D02 - Spesifikasi Keperluan Bisnes (BRS)"),
+        ("D03", "D03 - Spesifikasi Keperluan Sistem (SRS)"),
+        ("D04", "D04 - Spesifikasi Rekabentuk Sistem (SDS)"),
+        ("D05", "D05 - Pelan Migrasi Data"),
+        ("D06", "D06 - Spesifikasi Migrasi Data"),
+        ("D07", "D07 - Pelan Integrasi Sistem"),
+        ("D08", "D08 - Spesifikasi Integrasi Data"),
+        ("D09", "D09 - Dokumentasi Pangkalan Data"),
+        ("D10", "D10 - Dokumentasi Kod Sumber"),
+        ("D11", "D11 - Laporan Ujian Sistem"),
+        ("D12", "D12 - Pelan Induk Pengujian"),
+        ("D13", "D13 - Pelan Ujian Penerimaan (UAT/PAT)"),
+        ("D14", "D14 - Laporan Ujian Penerimaan (UAT/PAT)"),
+        ("D15", "D15 - Laporan Migrasi Data"),
+        ("D16", "D16 - Laporan Penamatan Ujian"),
+        ("D17", "D17 - Manual Pengguna Sistem"),
+        ("D18", "D18 - Laporan Serahan Sistem"),
+    )
+)
+_KRISA_BUILTIN_MAP: Dict[str, Dict[str, Any]] = {item["id"]: item for item in KRISA_BUILTIN_TEMPLATES}
+
+
+def normalize_engine_type(engine_type: Optional[str]) -> str:
+    """Normalize engine_type to 'jinja2' or 'krisa_mcp' (default 'jinja2')."""
+    raw = str(engine_type or "").strip().lower()
+    if raw in VALID_ENGINE_TYPES:
+        return raw
+    return "jinja2"
 
 
 class TemplateValidationError(Exception):
@@ -226,6 +334,7 @@ class TemplateManager:
         self.upload_dir = Path(upload_dir) if upload_dir else (base_dir / "templates" / "uploaded")
         self.preview_dir = Path(preview_dir) if preview_dir else (base_dir / "templates" / "previews")
         self.db_path = Path(db_path) if db_path else (base_dir / "data" / "templates.db")
+        self.krisa_official_dir = KRISA_OFFICIAL_TEMPLATES_DIR
         self.upload_dir.mkdir(parents=True, exist_ok=True)
         self.preview_dir.mkdir(parents=True, exist_ok=True)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -248,17 +357,59 @@ class TemplateManager:
         with self._connect() as conn:
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS departments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT UNIQUE NOT NULL,
+                    name TEXT NOT NULL
+                )
+                """
+            )
+            for dept_code, dept_name in DEFAULT_DEPARTMENTS:
+                conn.execute(
+                    "INSERT OR IGNORE INTO departments (code, name) VALUES (?, ?)",
+                    (dept_code, dept_name),
+                )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT UNIQUE NOT NULL,
+                    department_id INTEGER REFERENCES departments(id),
+                    role TEXT NOT NULL CHECK(role IN ('admin', 'hod', 'staff')) DEFAULT 'staff'
+                )
+                """
+            )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS department_use_cases (
+                    department_id INTEGER NOT NULL REFERENCES departments(id),
+                    use_case_code TEXT NOT NULL,
+                    is_enabled INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (department_id, use_case_code)
+                )
+                """
+            )
+
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS document_templates (
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
-                    use_case_code TEXT NOT NULL DEFAULT 'CUSTOM',
+                    use_case_code TEXT NOT NULL DEFAULT 'MEETING_MINUTES',
                     docx_file_path TEXT NOT NULL,
                     fields_schema TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL,
                     category TEXT NOT NULL DEFAULT 'Minit Mesyuarat',
                     uploaded_by_role TEXT NOT NULL DEFAULT 'system',
                     file_size_bytes INTEGER NOT NULL DEFAULT 0,
-                    is_default INTEGER NOT NULL DEFAULT 0
+                    is_default INTEGER NOT NULL DEFAULT 0,
+                    department_id INTEGER DEFAULT NULL,
+                    shared_with_departments TEXT DEFAULT '[]',
+                    system_prompt TEXT DEFAULT '',
+                    created_by TEXT DEFAULT '',
+                    engine_type TEXT NOT NULL DEFAULT 'jinja2'
                 )
                 """
             )
@@ -272,10 +423,24 @@ class TemplateManager:
                 ("uploaded_by_role", "TEXT NOT NULL DEFAULT 'system'"),
                 ("file_size_bytes", "INTEGER NOT NULL DEFAULT 0"),
                 ("is_default", "INTEGER NOT NULL DEFAULT 0"),
+                ("department_id", "INTEGER DEFAULT NULL"),
+                ("shared_with_departments", "TEXT DEFAULT '[]'"),
+                ("system_prompt", "TEXT DEFAULT ''"),
+                ("created_by", "TEXT DEFAULT ''"),
+                ("engine_type", "TEXT NOT NULL DEFAULT 'jinja2'"),
             ]
             for col_name, col_def in migrations:
                 if col_name not in existing_cols:
                     conn.execute(f"ALTER TABLE document_templates ADD COLUMN {col_name} {col_def}")
+
+            conn.execute(
+                "UPDATE document_templates SET use_case_code = 'MEETING_MINUTES' "
+                "WHERE use_case_code IS NULL OR TRIM(use_case_code) = ''"
+            )
+            conn.execute(
+                "UPDATE document_templates SET shared_with_departments = '[]' "
+                "WHERE shared_with_departments IS NULL OR TRIM(shared_with_departments) = ''"
+            )
 
             conn.execute(
                 """
@@ -297,12 +462,50 @@ class TemplateManager:
     def preview_png_path(self, template_id: str) -> Path:
         return (self.preview_dir / f"{template_id}.png").resolve()
 
+    @staticmethod
+    def normalize_shared_departments(raw: Any) -> List[str]:
+        """Normalize shared_with_departments into a deduplicated uppercase list of dept codes."""
+        if raw is None:
+            return []
+        if isinstance(raw, str):
+            text = raw.strip()
+            if not text:
+                return []
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, list):
+                    raw = parsed
+                else:
+                    raw = [part.strip() for part in text.split(",") if part.strip()]
+            except Exception:
+                raw = [part.strip() for part in text.split(",") if part.strip()]
+        if not isinstance(raw, (list, tuple, set)):
+            return []
+        seen = set()
+        out: List[str] = []
+        for item in raw:
+            code = str(item or "").strip().upper()
+            if code and code not in seen:
+                seen.add(code)
+                out.append(code)
+        return out
+
     def _row_to_dict(self, row: sqlite3.Row) -> Dict[str, Any]:
         keys = set(row.keys())
         try:
             fields_schema = json.loads(row["fields_schema"] or "[]")
         except Exception:
             fields_schema = []
+        shared_depts = self.normalize_shared_departments(
+            row["shared_with_departments"] if "shared_with_departments" in keys else "[]"
+        )
+        dept_id = row["department_id"] if "department_id" in keys else None
+        if dept_id is not None:
+            try:
+                dept_id = int(dept_id)
+            except (TypeError, ValueError):
+                dept_id = None
+        dept_code = row["department_code"] if "department_code" in keys else None
         tpl_id = row["id"]
         docx_path = row["docx_file_path"]
         file_size = int(row["file_size_bytes"]) if "file_size_bytes" in keys and row["file_size_bytes"] else 0
@@ -318,7 +521,7 @@ class TemplateManager:
         return {
             "id": tpl_id,
             "name": row["name"],
-            "use_case_code": row["use_case_code"],
+            "use_case_code": row["use_case_code"] or "MEETING_MINUTES",
             "category": normalize_category(row["category"] if "category" in keys else None),
             "uploaded_by_role": (row["uploaded_by_role"] if "uploaded_by_role" in keys and row["uploaded_by_role"] else "system"),
             "file_size_bytes": file_size,
@@ -328,7 +531,249 @@ class TemplateManager:
             "has_preview_pdf": pdf_p.is_file() and pdf_p.stat().st_size > 0,
             "has_preview_png": png_p.is_file() and png_p.stat().st_size > 0,
             "created_at": row["created_at"],
+            "department_id": dept_id,
+            "department_code": dept_code,
+            "shared_with_departments": shared_depts,
+            "system_prompt": (row["system_prompt"] if "system_prompt" in keys and row["system_prompt"] else ""),
+            "created_by": (row["created_by"] if "created_by" in keys and row["created_by"] else ""),
+            "engine_type": normalize_engine_type(row["engine_type"] if "engine_type" in keys else None),
         }
+
+    # -----------------------------------------------------------------------
+    # Phase 1: Departments, Users & Department Use Cases CRUD
+    # -----------------------------------------------------------------------
+
+    def list_departments(self) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, code, name FROM departments ORDER BY id ASC"
+            ).fetchall()
+        return [{"id": int(r["id"]), "code": r["code"], "name": r["name"]} for r in rows]
+
+    def get_department_by_id(self, department_id: int) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, code, name FROM departments WHERE id = ?",
+                (int(department_id),),
+            ).fetchone()
+        return {"id": int(row["id"]), "code": row["code"], "name": row["name"]} if row else None
+
+    def get_department_by_code(self, code: str) -> Optional[Dict[str, Any]]:
+        clean = str(code or "").strip().upper()
+        if not clean:
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, code, name FROM departments WHERE UPPER(code) = ?",
+                (clean,),
+            ).fetchone()
+        return {"id": int(row["id"]), "code": row["code"], "name": row["name"]} if row else None
+
+    def resolve_department_id(
+        self,
+        department_id: Optional[int] = None,
+        department_code: Optional[str] = None,
+    ) -> Optional[int]:
+        if department_id is not None and str(department_id).strip() != "":
+            try:
+                dept = self.get_department_by_id(int(department_id))
+            except (TypeError, ValueError) as exc:
+                raise TemplateValidationError("department_id tidak sah.", status_code=400) from exc
+            if not dept:
+                raise TemplateValidationError(f"Jabatan dengan id={department_id} tidak dijumpai.", status_code=400)
+            return int(dept["id"])
+        if department_code is not None and str(department_code).strip() != "":
+            clean = str(department_code).strip().upper()
+            if clean in ("GLOBAL", "ALL", "NULL", "NONE"):
+                return None
+            dept = self.get_department_by_code(clean)
+            if not dept:
+                raise TemplateValidationError(f"Kod jabatan '{department_code}' tidak dijumpai.", status_code=400)
+            return int(dept["id"])
+        return None
+
+    def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        em = str(email or "").strip().lower()
+        if not em:
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT u.id, u.email, u.department_id, u.role,
+                       d.code AS department_code, d.name AS department_name
+                FROM users u
+                LEFT JOIN departments d ON d.id = u.department_id
+                WHERE LOWER(u.email) = ?
+                """,
+                (em,),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "id": int(row["id"]),
+            "email": row["email"],
+            "role": row["role"],
+            "department_id": int(row["department_id"]) if row["department_id"] is not None else None,
+            "department_code": row["department_code"],
+            "department_name": row["department_name"],
+        }
+
+    def upsert_user(
+        self,
+        email: str,
+        role: str = "staff",
+        department_id: Optional[int] = None,
+        department_code: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        em = str(email or "").strip().lower()
+        if not em or "@" not in em:
+            raise ValueError("Alamat e-mel tidak sah.")
+        rl = str(role or "staff").strip().lower()
+        if rl not in ("admin", "hod", "staff"):
+            raise ValueError("Peranan mestilah 'admin', 'hod', atau 'staff'.")
+        resolved_dept_id = self.resolve_department_id(department_id=department_id, department_code=department_code)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO users (email, department_id, role)
+                VALUES (?, ?, ?)
+                ON CONFLICT(email) DO UPDATE SET
+                    department_id = excluded.department_id,
+                    role = excluded.role
+                """,
+                (em, resolved_dept_id, rl),
+            )
+            conn.commit()
+        return self.get_user_by_email(em)  # type: ignore[return-value]
+
+    def list_users(self) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT u.id, u.email, u.department_id, u.role,
+                       d.code AS department_code, d.name AS department_name
+                FROM users u
+                LEFT JOIN departments d ON d.id = u.department_id
+                ORDER BY u.id ASC
+                """
+            ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "email": r["email"],
+                "role": r["role"],
+                "department_id": int(r["department_id"]) if r["department_id"] is not None else None,
+                "department_code": r["department_code"],
+                "department_name": r["department_name"],
+            }
+            for r in rows
+        ]
+
+    def set_department_use_case(
+        self,
+        department_id: int,
+        use_case_code: str,
+        is_enabled: bool = True,
+    ) -> Dict[str, Any]:
+        dept = self.get_department_by_id(department_id)
+        if not dept:
+            raise ValueError(f"Jabatan id={department_id} tidak dijumpai.")
+        clean_uc = re.sub(r"[^A-Za-z0-9_\-]+", "_", str(use_case_code or "").strip()).upper()
+        if not clean_uc:
+            raise ValueError("use_case_code tidak boleh kosong.")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO department_use_cases (department_id, use_case_code, is_enabled)
+                VALUES (?, ?, ?)
+                ON CONFLICT(department_id, use_case_code) DO UPDATE SET
+                    is_enabled = excluded.is_enabled
+                """,
+                (int(department_id), clean_uc, 1 if is_enabled else 0),
+            )
+            conn.commit()
+        return {
+            "department_id": int(department_id),
+            "department_code": dept["code"],
+            "use_case_code": clean_uc,
+            "is_enabled": bool(is_enabled),
+        }
+
+    def list_department_use_cases(self, department_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            if department_id is not None:
+                rows = conn.execute(
+                    """
+                    SELECT duc.department_id, d.code AS department_code, duc.use_case_code, duc.is_enabled
+                    FROM department_use_cases duc
+                    JOIN departments d ON d.id = duc.department_id
+                    WHERE duc.department_id = ?
+                    ORDER BY duc.use_case_code ASC
+                    """,
+                    (int(department_id),),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT duc.department_id, d.code AS department_code, duc.use_case_code, duc.is_enabled
+                    FROM department_use_cases duc
+                    JOIN departments d ON d.id = duc.department_id
+                    ORDER BY duc.department_id ASC, duc.use_case_code ASC
+                    """
+                ).fetchall()
+        return [
+            {
+                "department_id": int(r["department_id"]),
+                "department_code": r["department_code"],
+                "use_case_code": r["use_case_code"],
+                "is_enabled": bool(r["is_enabled"]),
+            }
+            for r in rows
+        ]
+
+    # -----------------------------------------------------------------------
+    # Phase 1: RBAC Visibility & Management Helpers
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def can_user_view_template(user: Optional[Dict[str, Any]], template: Dict[str, Any]) -> bool:
+        if user is None:
+            return True
+        role = str(user.get("role") or "staff").strip().lower()
+        if role == "admin":
+            return True
+        tpl_dept_id = template.get("department_id")
+        if tpl_dept_id is None:
+            return True
+        user_dept_id = user.get("department_id")
+        if user_dept_id is not None and int(tpl_dept_id) == int(user_dept_id):
+            return True
+        user_dept_code = str(user.get("department_code") or "").strip().upper()
+        if user_dept_code:
+            shared = [str(c).strip().upper() for c in (template.get("shared_with_departments") or [])]
+            if user_dept_code in shared:
+                return True
+        return False
+
+    @staticmethod
+    def can_user_manage_template(user: Optional[Dict[str, Any]], target_department_id: Optional[int]) -> bool:
+        if user is None:
+            return True
+        role = str(user.get("role") or "staff").strip().lower()
+        if role == "admin":
+            return True
+        if role == "hod":
+            user_dept_id = user.get("department_id")
+            return (
+                user_dept_id is not None
+                and target_department_id is not None
+                and int(target_department_id) == int(user_dept_id)
+            )
+        return False
+
+    def list_templates_for_user(self, user: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        all_templates = self.list_templates()
+        return [t for t in all_templates if self.can_user_view_template(user, t)]
 
     def _render_docx_reportlab_preview(self, docx_path: str, pdf_path: Path) -> bool:
         """
@@ -403,6 +848,29 @@ class TemplateManager:
         has_pdf, _ = self.generate_cached_preview(template_id, record["docx_file_path"])
         return pdf_p if has_pdf and pdf_p.is_file() else None
 
+    def generate_all_krisa_previews(self, force: bool = False) -> Dict[str, Tuple[bool, bool]]:
+        """Pre-generate cached PDF & page-1 PNG previews for all built-in KRISA D01-D18 templates."""
+        results: Dict[str, Tuple[bool, bool]] = {}
+        for item in KRISA_BUILTIN_TEMPLATES:
+            tid = item["id"]
+            docx_path = item.get("docx_file_path")
+            pdf_p = self.preview_pdf_path(tid)
+            png_p = self.preview_png_path(tid)
+            if (
+                not force
+                and pdf_p.is_file()
+                and pdf_p.stat().st_size > 0
+                and png_p.is_file()
+                and png_p.stat().st_size > 0
+            ):
+                results[tid] = (True, True)
+                continue
+            if not docx_path or not Path(docx_path).is_file():
+                results[tid] = (False, False)
+                continue
+            results[tid] = self.generate_cached_preview(tid, docx_path)
+        return results
+
     def save_uploaded_template(
         self,
         filename: str,
@@ -411,10 +879,25 @@ class TemplateManager:
         use_case_code: Optional[str] = None,
         category: Optional[str] = None,
         uploaded_by_role: Optional[str] = None,
+        department_id: Optional[int] = None,
+        department_code: Optional[str] = None,
+        shared_with_departments: Any = None,
+        system_prompt: Optional[str] = None,
+        created_by: Optional[str] = None,
+        engine_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Validate, save to disk, inspect Jinja2 placeholders, generate cached preview, and persist metadata."""
         safe_filename = validate_template_filename(filename)
         validate_template_bytes(content)
+
+        resolved_dept_id = self.resolve_department_id(
+            department_id=department_id,
+            department_code=department_code,
+        )
+        dept_info = self.get_department_by_id(resolved_dept_id) if resolved_dept_id is not None else None
+        shared_list = self.normalize_shared_departments(shared_with_departments)
+        clean_prompt = str(system_prompt or "").strip()
+        clean_created_by = str(created_by or "").strip().lower()
 
         template_id = f"tpl_{uuid.uuid4().hex[:12]}"
         stored_name = f"{template_id}_{safe_filename}"
@@ -441,9 +924,10 @@ class TemplateManager:
             ) from exc
 
         display_name = (name or "").strip() or Path(safe_filename).stem
-        clean_code = re.sub(r"[^A-Za-z0-9_\-]+", "_", (use_case_code or "CUSTOM").strip()).upper() or "CUSTOM"
+        clean_code = re.sub(r"[^A-Za-z0-9_\-]+", "_", (use_case_code or "MEETING_MINUTES").strip()).upper() or "MEETING_MINUTES"
         clean_category = normalize_category(category)
         clean_role = (uploaded_by_role or "system").strip().lower() or "system"
+        clean_engine = normalize_engine_type(engine_type)
         file_size_bytes = len(content)
         created_at = datetime.now(timezone.utc).isoformat()
 
@@ -452,9 +936,10 @@ class TemplateManager:
                 """
                 INSERT INTO document_templates (
                     id, name, use_case_code, docx_file_path, fields_schema, created_at,
-                    category, uploaded_by_role, file_size_bytes, is_default
+                    category, uploaded_by_role, file_size_bytes, is_default,
+                    department_id, shared_with_departments, system_prompt, created_by, engine_type
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
                 """,
                 (
                     template_id,
@@ -466,6 +951,11 @@ class TemplateManager:
                     clean_category,
                     clean_role,
                     file_size_bytes,
+                    resolved_dept_id,
+                    json.dumps(shared_list, ensure_ascii=False),
+                    clean_prompt,
+                    clean_created_by,
+                    clean_engine,
                 ),
             )
             conn.commit()
@@ -474,9 +964,10 @@ class TemplateManager:
         has_pdf, has_png = self.generate_cached_preview(template_id, str(dest_path))
 
         logger.info(
-            "Saved custom template id=%s name=%r category=%r vars=%d pdf=%s png=%s path=%s",
+            "Saved custom template id=%s name=%r dept=%r category=%r vars=%d pdf=%s png=%s path=%s",
             template_id,
             display_name,
+            dept_info["code"] if dept_info else "GLOBAL",
             clean_category,
             len(fields_schema),
             has_pdf,
@@ -496,21 +987,113 @@ class TemplateManager:
             "has_preview_pdf": has_pdf,
             "has_preview_png": has_png,
             "created_at": created_at,
+            "department_id": resolved_dept_id,
+            "department_code": dept_info["code"] if dept_info else None,
+            "shared_with_departments": shared_list,
+            "system_prompt": clean_prompt,
+            "created_by": clean_created_by,
+            "engine_type": clean_engine,
         }
+
+    def update_template(
+        self,
+        template_id: str,
+        name: Optional[str] = None,
+        category: Optional[str] = None,
+        use_case_code: Optional[str] = None,
+        department_id: Any = ...,
+        department_code: Optional[str] = None,
+        shared_with_departments: Any = None,
+        system_prompt: Optional[str] = None,
+        engine_type: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Update mutable metadata fields of a custom template."""
+        if not template_id or template_id == "default":
+            raise TemplateValidationError("Templat lalai (default) tidak boleh disunting.", status_code=400)
+        if template_id in _KRISA_BUILTIN_MAP:
+            raise TemplateValidationError("Templat rasmi KRISA terbina dalam tidak boleh disunting.", status_code=403)
+        if ".." in template_id or "/" in template_id or "\\" in template_id:
+            raise TemplateValidationError("ID templat tidak sah.", status_code=403)
+        existing = self.get_template(template_id)
+        if not existing:
+            return None
+        if template_id in _KRISA_BUILTIN_MAP or normalize_engine_type(existing.get("engine_type")) == "krisa_mcp":
+            raise TemplateValidationError(
+                "Templat KRISA MCP tidak boleh ditetapkan sebagai templat lalai Minit Mesyuarat.",
+                status_code=400,
+            )
+
+        updates: List[str] = []
+        params: List[Any] = []
+        if name is not None and str(name).strip():
+            updates.append("name = ?")
+            params.append(str(name).strip())
+        if category is not None:
+            updates.append("category = ?")
+            params.append(normalize_category(category))
+        if use_case_code is not None and str(use_case_code).strip():
+            clean_code = re.sub(r"[^A-Za-z0-9_\-]+", "_", str(use_case_code).strip()).upper()
+            if clean_code:
+                updates.append("use_case_code = ?")
+                params.append(clean_code)
+        if department_id is not ... or department_code is not None:
+            resolved_dept = self.resolve_department_id(
+                department_id=None if department_id is ... else department_id,
+                department_code=department_code,
+            )
+            updates.append("department_id = ?")
+            params.append(resolved_dept)
+        if shared_with_departments is not None:
+            shared_list = self.normalize_shared_departments(shared_with_departments)
+            updates.append("shared_with_departments = ?")
+            params.append(json.dumps(shared_list, ensure_ascii=False))
+        if system_prompt is not None:
+            updates.append("system_prompt = ?")
+            params.append(str(system_prompt).strip())
+        if engine_type is not None:
+            updates.append("engine_type = ?")
+            params.append(normalize_engine_type(engine_type))
+
+        if updates:
+            params.append(template_id)
+            with self._connect() as conn:
+                conn.execute(
+                    f"UPDATE document_templates SET {', '.join(updates)} WHERE id = ?",
+                    tuple(params),
+                )
+                conn.commit()
+        return self.get_template(template_id)
+
+    def _hydrate_krisa_builtin(self, item: Dict[str, Any]) -> Dict[str, Any]:
+        """Return a fresh copy of a built-in KRISA template with live cached preview flags."""
+        entry = dict(item)
+        tid = entry["id"]
+        pdf_p = self.preview_pdf_path(tid)
+        png_p = self.preview_png_path(tid)
+        entry["has_preview_pdf"] = pdf_p.is_file() and pdf_p.stat().st_size > 0
+        entry["has_preview_png"] = png_p.is_file() and png_p.stat().st_size > 0
+        return entry
 
     def list_templates(self) -> List[Dict[str, Any]]:
         """List built-in default template plus all registered custom templates."""
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT id, name, use_case_code, docx_file_path, fields_schema, created_at, "
-                "category, uploaded_by_role, file_size_bytes, is_default "
-                "FROM document_templates ORDER BY created_at DESC"
+                """
+                SELECT t.id, t.name, t.use_case_code, t.docx_file_path, t.fields_schema, t.created_at,
+                       t.category, t.uploaded_by_role, t.file_size_bytes, t.is_default,
+                       t.department_id, d.code AS department_code,
+                       t.shared_with_departments, t.system_prompt, t.created_by, t.engine_type
+                FROM document_templates t
+                LEFT JOIN departments d ON d.id = t.department_id
+                ORDER BY t.created_at DESC
+                """
             ).fetchall()
         custom_list = [self._row_to_dict(row) for row in rows]
         has_custom_default = any(item.get("is_default") for item in custom_list)
         default_entry = dict(DEFAULT_TEMPLATE_ENTRY)
         default_entry["is_default"] = not has_custom_default
-        return [default_entry] + custom_list
+        krisa_entries = [self._hydrate_krisa_builtin(item) for item in KRISA_BUILTIN_TEMPLATES]
+        return [default_entry] + custom_list + krisa_entries
 
     def get_template(self, template_id: str) -> Optional[Dict[str, Any]]:
         """Retrieve a single template record by ID."""
@@ -522,11 +1105,19 @@ class TemplateManager:
             default_entry = dict(DEFAULT_TEMPLATE_ENTRY)
             default_entry["is_default"] = not (row and int(row["cnt"]) > 0)
             return default_entry
+        if template_id in _KRISA_BUILTIN_MAP:
+            return self._hydrate_krisa_builtin(_KRISA_BUILTIN_MAP[template_id])
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT id, name, use_case_code, docx_file_path, fields_schema, created_at, "
-                "category, uploaded_by_role, file_size_bytes, is_default "
-                "FROM document_templates WHERE id = ?",
+                """
+                SELECT t.id, t.name, t.use_case_code, t.docx_file_path, t.fields_schema, t.created_at,
+                       t.category, t.uploaded_by_role, t.file_size_bytes, t.is_default,
+                       t.department_id, d.code AS department_code,
+                       t.shared_with_departments, t.system_prompt, t.created_by, t.engine_type
+                FROM document_templates t
+                LEFT JOIN departments d ON d.id = t.department_id
+                WHERE t.id = ?
+                """,
                 (template_id,),
             ).fetchone()
         return self._row_to_dict(row) if row else None
@@ -544,6 +1135,11 @@ class TemplateManager:
         existing = self.get_template(template_id)
         if not existing:
             return None
+        if template_id in _KRISA_BUILTIN_MAP or normalize_engine_type(existing.get("engine_type")) == "krisa_mcp":
+            raise TemplateValidationError(
+                "Templat KRISA MCP tidak boleh ditetapkan sebagai templat lalai Minit Mesyuarat.",
+                status_code=400,
+            )
         with self._connect() as conn:
             conn.execute("UPDATE document_templates SET is_default = 0")
             conn.execute("UPDATE document_templates SET is_default = 1 WHERE id = ?", (template_id,))
@@ -556,6 +1152,11 @@ class TemplateManager:
             raise TemplateValidationError(
                 "Templat lalai (default) tidak boleh dipadam.",
                 status_code=400,
+            )
+        if template_id in _KRISA_BUILTIN_MAP:
+            raise TemplateValidationError(
+                "Templat rasmi KRISA terbina dalam tidak boleh dipadam.",
+                status_code=403,
             )
         if ".." in template_id or "/" in template_id or "\\" in template_id:
             raise TemplateValidationError("ID templat tidak sah.", status_code=403)

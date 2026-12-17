@@ -1,0 +1,53 @@
+WEBVTT
+
+1
+00:00:00.166 --> 00:00:06.946
+Eh guys, kita kena deploy api ni before Jumaat, nanti client Bon pula sebab demo dia minggu depan.
+
+2
+00:00:08.422 --> 00:00:09.026
+Alamak
+
+3
+00:00:09.382 --> 00:00:11.202
+Bahkan punya indipion dah ready.
+
+4
+00:00:11.750 --> 00:00:15.362
+Pidatab bah Migrat staging sedia masih ada error sikit.
+
+5
+00:00:17.478 --> 00:00:20.098
+Nanti lepas lunch kita perprogramming sekejap.
+
+6
+00:00:21.030 --> 00:00:24.546
+Jangan lupa check Dokar container dengan rededis caci sekali
+
+7
+00:00:26.182 --> 00:00:26.882
+Kun
+
+8
+00:00:27.910 --> 00:00:28.738
+Lagi satu.
+
+9
+00:00:29.382 --> 00:00:34.146
+Te cakap login page punya latonci agak slow bila, ramai userhit serentah.
+
+10
+00:00:35.622 --> 00:00:39.906
+HMM, maybe kita kena tambah indekex kat table usus tu.
+
+11
+00:00:40.838 --> 00:00:45.730
+Kau push JHortfx ke branch stugging dulu, nanti aku review pull request.
+
+12
+00:00:47.206 --> 00:00:48.002
+I'll rebost
+
+13
+00:00:48.326 --> 00:00:53.186
+Nanti dah settle semua taste cases aku update dalam group WhatsApp dengan jirabul sekali.

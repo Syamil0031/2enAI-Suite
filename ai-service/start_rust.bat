@@ -51,11 +51,21 @@ if errorlevel 1 (
     echo   [OK] Pakej dependencies sedia ada.
 )
 
-if not defined AI_SERVICE_HOST set "AI_SERVICE_HOST=127.0.0.1"
+if not defined AI_SERVICE_HOST set "AI_SERVICE_HOST=0.0.0.0"
+
+curl.exe -fsS -m 5 http://127.0.0.1:8000/health 2>nul | find /I "rust-anything" >nul
+if "%ERRORLEVEL%"=="0" (
+    echo [OK] Already running: AI Microservice [VERSI RUST] sudah aktif pada port 8000.
+    exit /b 0
+)
+
+echo [INFO] Membersihkan sebarang proses basi / soket zombie pada port 8000...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$pids = @(Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique); $procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue; $targets = New-Object System.Collections.Generic.HashSet[int]; foreach ($p in $pids) { if ($p -gt 0) { [void]$targets.Add([int]$p); foreach ($c in $procs) { if ($c.ParentProcessId -eq $p) { [void]$targets.Add([int]$c.ProcessId) } } } }; foreach ($c in $procs) { if ($c.Name -match '^pythonw?\.exe$' -and [string]$c.CommandLine -match 'uvicorn' -and [string]$c.CommandLine -match 'ai-service|main:app|--port\s+8000') { [void]$targets.Add([int]$c.ProcessId); foreach ($ch in $procs) { if ($ch.ParentProcessId -eq $c.ProcessId) { [void]$targets.Add([int]$ch.ProcessId) } } } }; foreach ($t in $targets) { Stop-Process -Id $t -Force -ErrorAction SilentlyContinue }; if ($targets.Count -gt 0) { Start-Sleep -Seconds 2 }"
+
 echo.
 echo [3/3] Memulakan pelayan Uvicorn [VERSI RUST] pada http://%AI_SERVICE_HOST%:8000...
 echo       Mod: RUST_ANYTHING_MODE=new (Rust Aktif)
 echo.
-".\venv\Scripts\python.exe" -m uvicorn main:app --host %AI_SERVICE_HOST% --port 8000 --reload
+".\venv\Scripts\python.exe" -m uvicorn main:app --host %AI_SERVICE_HOST% --port 8000
 
 pause

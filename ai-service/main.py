@@ -41,7 +41,7 @@ def _patched_av_open(*args, **kwargs):
 av.open = _patched_av_open
 
 import httpx
-from fastapi import FastAPI, File, Form, UploadFile, HTTPException, Query, Request, Response, status
+from fastapi import Depends, FastAPI, File, Form, UploadFile, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -64,6 +64,7 @@ from governance_config import (
     get_request_role,
     load_governance_config,
     remove_email_enrolment,
+    resolve_current_user,
     resolve_user_role,
     save_governance_config,
     set_default_template_in_config,
@@ -8122,43 +8123,94 @@ async def transcribe_to_vtt_tool(
 # Routes: A2UI Canvas Surface, Audio Streaming (HTTP Range), and Live Actions
 # ---------------------------------------------------------------------------
 @app.post("/api/v1/canvas/rag-references")
-async def canvas_rag_references_proxy(payload: Dict[str, Any]):
+async def canvas_rag_references_proxy(
+    request: Request,
+    payload: Dict[str, Any],
+):
     """
-    Fail-open proxy to nextcloud-rag-service (:8001/api/v1/rag/search-references).
-    Uses a 45.0s timeout (allowing Ollama cold-start VRAM swaps) and always returns HTTP 200 so the Canvas is never blocked.
+    Fail-open proxy to nextcloud-rag-service Phase 1 RAG+ (:8001/api/v1/rag/search).
+    Forwards caller's JWT or resolved SQLite RBAC identity (role + department_code)
+    and returns both `sources` and backward-compatible `results` with `scope`.
     """
+    current_user = resolve_current_user(request, template_manager=template_manager)
     query = str((payload or {}).get("query") or "").strip()[:1000]
     exclude_filename = str((payload or {}).get("exclude_filename") or "").strip()[:512]
     try:
-        top_k = max(1, min(10, int((payload or {}).get("top_k", 3))))
+        top_k = max(1, min(20, int((payload or {}).get("top_k", 5))))
     except Exception:
-        top_k = 3
+        top_k = 5
 
     if not query:
-        return {"available": True, "results": []}
+        return {"available": True, "scope": "ALL", "sources": [], "results": []}
+
+    forward_headers: Dict[str, str] = {}
+    auth_hdr = (request.headers.get("Authorization") or request.headers.get("authorization") or "").strip()
+    if auth_hdr:
+        forward_headers["Authorization"] = auth_hdr
+    if current_user is not None:
+        if current_user.get("email"):
+            forward_headers["X-2enAI-Email"] = str(current_user["email"])
+        if current_user.get("role"):
+            forward_headers["X-2enAI-Role"] = str(current_user["role"])
+        if current_user.get("department_code"):
+            forward_headers["X-2enAI-Department"] = str(current_user["department_code"])
+    else:
+        for h_name in ("X-2enAI-Email", "X-2enAI-LibreChat-Role", "X-2enAI-Role", "X-2enAI-Department"):
+            val = (request.headers.get(h_name) or request.headers.get(h_name.lower()) or "").strip()
+            if val:
+                forward_headers[h_name] = val
+
+    excl_base = os.path.basename(exclude_filename).lower() if exclude_filename else ""
 
     def _sync_query() -> Dict[str, Any]:
         resp = httpx.post(
-            f"{NEXTCLOUD_RAG_URL}/api/v1/rag/search-references",
+            f"{NEXTCLOUD_RAG_URL}/api/v1/rag/search",
+            headers=forward_headers,
             json={
                 "query": query,
-                "exclude_filename": exclude_filename,
-                "top_k": top_k,
+                "top_k": top_k + (2 if excl_base else 0),
             },
             timeout=45.0,
         )
         if resp.status_code == 200:
             data = resp.json()
-            results = data.get("results")
-            if isinstance(results, list):
-                return {"available": True, "results": results}
-        return {"available": False, "results": []}
+            raw_sources = data.get("sources")
+            scope = str(data.get("scope") or "ALL")
+            if isinstance(raw_sources, list):
+                items: List[Dict[str, Any]] = []
+                for src in raw_sources:
+                    if not isinstance(src, dict):
+                        continue
+                    fname = str(src.get("filename") or "").strip()
+                    if excl_base and os.path.basename(fname).lower() == excl_base:
+                        continue
+                    nc_url = str(src.get("nextcloud_url") or "").strip()
+                    items.append(
+                        {
+                            "filename": fname,
+                            "department_id": str(src.get("department_id") or "GLOBAL"),
+                            "source_path": str(src.get("source_path") or ""),
+                            "nextcloud_url": nc_url,
+                            "pdf_url": nc_url,
+                            "snippet": str(src.get("snippet") or ""),
+                            "score": float(src.get("score") or 0.0),
+                        }
+                    )
+                    if len(items) >= top_k:
+                        break
+                return {
+                    "available": True,
+                    "scope": scope,
+                    "sources": items,
+                    "results": items,
+                }
+        return {"available": False, "scope": "ALL", "sources": [], "results": []}
 
     try:
         return await asyncio.to_thread(_sync_query)
     except Exception as exc:
-        logger.debug("Canvas RAG references proxy fail-open: %s", exc)
-        return {"available": False, "results": []}
+        logger.debug("Canvas RAG+ proxy fail-open: %s", exc)
+        return {"available": False, "scope": "ALL", "sources": [], "results": []}
 
 
 @app.get("/api/v1/canvas/rag-pdf/{filename}")
@@ -9057,26 +9109,114 @@ class GovernanceEnrolmentRequest(BaseModel):
     label: Optional[str] = ""
 
 
+def get_current_user(request: Request) -> Optional[Dict[str, Any]]:
+    """FastAPI dependency: verify Bearer JWT (or legacy headers when enabled) and resolve SQLite user/department."""
+    return resolve_current_user(request, template_manager=template_manager)
+
+
+def _require_admin_user(current_user: Optional[Dict[str, Any]], request: Request) -> str:
+    """Enforce Admin-only access for governance & department management endpoints."""
+    if current_user is not None:
+        if current_user.get("role") != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Akses ditolak: Hanya peranan 'ADMIN' dibenarkan mengurus jabatan, pengguna, dan konfigurasi.",
+            )
+        return str(current_user.get("email") or "admin")
+    actor = check_permission(request, "can_edit_ai_config")
+    return actor or "admin"
+
+
+def _enforce_template_manage_rbac(
+    current_user: Optional[Dict[str, Any]],
+    target_department_id: Optional[int],
+    action_label: str = "mengurus templat ini",
+) -> None:
+    """Enforce Phase 1 RBAC matrix: admin=all+Global, hod=own dept only, staff=HTTP 403."""
+    if current_user is None:
+        return
+    if not template_manager.can_user_manage_template(current_user, target_department_id):
+        role = str(current_user.get("role") or "staff").upper()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Akses ditolak: Peranan '{role}' tidak dibenarkan untuk {action_label}.",
+        )
+
+
+def _enforce_template_view_rbac(
+    current_user: Optional[Dict[str, Any]],
+    template_record: Dict[str, Any],
+) -> None:
+    """Enforce Phase 1 RBAC visibility: admin=all, hod/staff=own dept + shared + Global."""
+    if current_user is None:
+        return
+    if not template_manager.can_user_view_template(current_user, template_record):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: Anda tidak mempunyai kebenaran untuk mengakses atau menggunakan templat ini.",
+        )
+
+
+class GovernanceUserUpsertRequest(BaseModel):
+    email: str
+    role: str = "staff"
+    department_id: Optional[int] = None
+    department_code: Optional[str] = None
+
+
+class DepartmentUseCaseToggleRequest(BaseModel):
+    department_id: Optional[int] = None
+    department_code: Optional[str] = None
+    use_case_code: str
+    is_enabled: bool = True
+
+
+class TemplateUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    category: Optional[str] = None
+    use_case_code: Optional[str] = None
+    department_id: Optional[int] = None
+    department_code: Optional[str] = None
+    shared_with_departments: Optional[List[str]] = None
+    system_prompt: Optional[str] = None
+    engine_type: Optional[str] = None
+
+
 @app.get("/api/v1/governance/me")
 async def get_governance_me(
     request: Request,
     email: Optional[str] = None,
     librechat_role: Optional[str] = None,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
 ):
-    """Resolve the current LibreChat user's effective 2enAI role, hub visibility, and permissions."""
-    eff_email = (
-        request.headers.get("X-2enAI-Email")
-        or request.headers.get("x-2enai-email")
-        or email
-        or ""
-    ).strip().lower()
-    eff_lc_role = (
-        request.headers.get("X-2enAI-LibreChat-Role")
-        or request.headers.get("x-2enai-librechat-role")
-        or librechat_role
-        or ""
-    ).strip()
-    role = await asyncio.to_thread(resolve_user_role, eff_email, eff_lc_role)
+    """Resolve the current LibreChat user's effective 2enAI role, department, hub visibility, and permissions."""
+    if current_user is not None:
+        eff_email = current_user.get("email") or ""
+        role = current_user.get("role") or "staff"
+        dept_id = current_user.get("department_id")
+        dept_code = current_user.get("department_code")
+        eff_lc_role = (
+            request.headers.get("X-2enAI-LibreChat-Role")
+            or request.headers.get("x-2enai-librechat-role")
+            or librechat_role
+            or ""
+        ).strip()
+    else:
+        eff_email = (
+            request.headers.get("X-2enAI-Email")
+            or request.headers.get("x-2enai-email")
+            or email
+            or ""
+        ).strip().lower()
+        eff_lc_role = (
+            request.headers.get("X-2enAI-LibreChat-Role")
+            or request.headers.get("x-2enai-librechat-role")
+            or librechat_role
+            or ""
+        ).strip()
+        role = await asyncio.to_thread(resolve_user_role, eff_email, eff_lc_role)
+        dept_id = None
+        dept_code = None
     cfg = await asyncio.to_thread(load_governance_config)
     perms = cfg.get("permissions", {}).get(role, {})
     return {
@@ -9084,9 +9224,124 @@ async def get_governance_me(
         "email": eff_email,
         "librechat_role": eff_lc_role,
         "role": role,
+        "department_id": dept_id,
+        "department_code": dept_code,
         "can_access_hub": role in ("admin", "hod"),
         "permissions": perms,
     }
+
+
+@app.get("/api/v1/governance/departments")
+async def list_governance_departments(
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+):
+    """List all registered departments."""
+    departments = await asyncio.to_thread(template_manager.list_departments)
+    return {
+        "success": True,
+        "departments": departments,
+    }
+
+
+@app.get("/api/v1/governance/users")
+async def list_governance_users(
+    request: Request,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+):
+    """Admin-only: list all users with assigned department and role."""
+    _require_admin_user(current_user, request)
+    users = await asyncio.to_thread(template_manager.list_users)
+    return {
+        "success": True,
+        "users": users,
+    }
+
+
+@app.post("/api/v1/governance/users")
+async def upsert_governance_user(
+    request: Request,
+    req: GovernanceUserUpsertRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+):
+    """Admin-only: assign or update a user's department_id and role."""
+    actor = _require_admin_user(current_user, request)
+    try:
+        user_record = await asyncio.to_thread(
+            template_manager.upsert_user,
+            req.email,
+            req.role,
+            req.department_id,
+            req.department_code,
+        )
+        await asyncio.to_thread(
+            append_audit_log,
+            actor,
+            "upsert_user_department_role",
+            user_record["email"],
+            {
+                "role": user_record["role"],
+                "department_id": user_record["department_id"],
+                "department_code": user_record["department_code"],
+            },
+        )
+        return {
+            "success": True,
+            "user": user_record,
+        }
+    except (ValueError, TemplateValidationError) as exc:
+        detail = exc.message if isinstance(exc, TemplateValidationError) else str(exc)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+
+
+@app.get("/api/v1/governance/department-use-cases")
+async def get_governance_department_use_cases(
+    department_id: Optional[int] = None,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+):
+    """List department use case toggles."""
+    items = await asyncio.to_thread(template_manager.list_department_use_cases, department_id)
+    return {
+        "success": True,
+        "department_use_cases": items,
+    }
+
+
+@app.put("/api/v1/governance/department-use-cases")
+async def toggle_governance_department_use_case(
+    request: Request,
+    req: DepartmentUseCaseToggleRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+):
+    """Admin-only: enable or disable a use case for a department."""
+    actor = _require_admin_user(current_user, request)
+    try:
+        resolved_dept_id = await asyncio.to_thread(
+            template_manager.resolve_department_id,
+            req.department_id,
+            req.department_code,
+        )
+        if resolved_dept_id is None:
+            raise ValueError("department_id atau department_code diperlukan.")
+        record = await asyncio.to_thread(
+            template_manager.set_department_use_case,
+            resolved_dept_id,
+            req.use_case_code,
+            req.is_enabled,
+        )
+        await asyncio.to_thread(
+            append_audit_log,
+            actor,
+            "toggle_department_use_case",
+            f"{record['department_code']}:{record['use_case_code']}",
+            {"is_enabled": record["is_enabled"]},
+        )
+        return {
+            "success": True,
+            "department_use_case": record,
+        }
+    except (ValueError, TemplateValidationError) as exc:
+        detail = exc.message if isinstance(exc, TemplateValidationError) else str(exc)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
 
 @app.post("/api/v1/governance/enrolments")
@@ -9201,10 +9456,48 @@ async def upload_document_template(
     use_case_code: Optional[str] = Form(default=None),
     category: Optional[str] = Form(default=None),
     uploaded_by_role: Optional[str] = Form(default=None),
+    department_id: Optional[int] = Form(default=None),
+    department_code: Optional[str] = Form(default=None),
+    shared_with_departments: Optional[str] = Form(default=None),
+    system_prompt: Optional[str] = Form(default=None),
+    engine_type: Optional[str] = Form(default=None),
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
 ):
     """Upload a custom .docx Jinja2 template, validate security constraints, and auto-detect placeholders."""
-    role = check_permission(request, "can_upload_templates")
-    effective_role = (uploaded_by_role or role or "system").strip().lower() or "system"
+    if current_user is not None:
+        role = current_user.get("role")
+        # Resolve target department; if HOD omits both, default to HOD's own department
+        try:
+            if (
+                role == "hod"
+                and department_id is None
+                and (department_code is None or not str(department_code).strip())
+            ):
+                target_dept_id = current_user.get("department_id")
+            else:
+                target_dept_id = await asyncio.to_thread(
+                    template_manager.resolve_department_id,
+                    department_id,
+                    department_code,
+                )
+        except TemplateValidationError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        _enforce_template_manage_rbac(current_user, target_dept_id, "memuat naik templat ini")
+        effective_role = (role or uploaded_by_role or "system").strip().lower() or "system"
+        created_by = current_user.get("email") or ""
+    else:
+        role = check_permission(request, "can_upload_templates")
+        try:
+            target_dept_id = await asyncio.to_thread(
+                template_manager.resolve_department_id,
+                department_id,
+                department_code,
+            )
+        except TemplateValidationError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        effective_role = (uploaded_by_role or role or "system").strip().lower() or "system"
+        created_by = ""
+
     try:
         content = await file.read()
         record = await asyncio.to_thread(
@@ -9215,13 +9508,25 @@ async def upload_document_template(
             use_case_code,
             category,
             effective_role,
+            target_dept_id,
+            None,
+            shared_with_departments,
+            system_prompt,
+            created_by,
+            engine_type,
         )
         await asyncio.to_thread(
             append_audit_log,
             effective_role,
             "upload_template",
             record["name"],
-            {"template_id": record["id"], "category": record.get("category")},
+            {
+                "template_id": record["id"],
+                "category": record.get("category"),
+                "department_id": record.get("department_id"),
+                "department_code": record.get("department_code"),
+                "shared_with_departments": record.get("shared_with_departments"),
+            },
         )
         return {
             "success": True,
@@ -9237,23 +9542,91 @@ async def upload_document_template(
         )
 
 
+@app.put("/api/v1/templates/{template_id}")
+@app.patch("/api/v1/templates/{template_id}")
+async def update_document_template(
+    request: Request,
+    template_id: str,
+    req: TemplateUpdateRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+):
+    """Update template metadata (Admin: all & Global, HOD: own department only, Staff: HTTP 403)."""
+    existing = await asyncio.to_thread(template_manager.get_template, template_id)
+    if not existing or template_id == "default":
+        if current_user is not None:
+            _enforce_template_manage_rbac(current_user, None, "menyunting templat ini")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Templat '{template_id}' tidak dijumpai.",
+        )
+
+    if current_user is not None:
+        _enforce_template_manage_rbac(current_user, existing.get("department_id"), "menyunting templat ini")
+        # If changing department_id/department_code, also verify target department
+        if req.department_id is not None or req.department_code is not None:
+            try:
+                new_dept_id = await asyncio.to_thread(
+                    template_manager.resolve_department_id,
+                    req.department_id,
+                    req.department_code,
+                )
+            except TemplateValidationError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            _enforce_template_manage_rbac(current_user, new_dept_id, "memindahkan templat ke jabatan tersebut")
+        actor = current_user.get("role") or "system"
+    else:
+        actor = check_permission(request, "can_upload_templates") or "system"
+
+    try:
+        updated = await asyncio.to_thread(
+            template_manager.update_template,
+            template_id,
+            req.name,
+            req.category,
+            req.use_case_code,
+            req.department_id if req.department_id is not None else ...,
+            req.department_code,
+            req.shared_with_departments,
+            req.system_prompt,
+            req.engine_type,
+        )
+    except TemplateValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+    await asyncio.to_thread(
+        append_audit_log,
+        actor,
+        "update_template",
+        (updated or {}).get("name") or template_id,
+        {"template_id": template_id},
+    )
+    return {
+        "success": True,
+        "template": updated,
+    }
+
+
 class ActiveTemplateSelectionRequest(BaseModel):
     template_id: str
     conversation_id: Optional[str] = ""
 
 
 @app.get("/api/v1/templates/public")
-async def list_public_templates(request: Request):
+async def list_public_templates(
+    request: Request,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+):
     """
-    Read-only template list accessible to all roles (staff, hod, admin),
+    Read-only template list filtered by caller's RBAC scope (Admin: all, HOD/Staff: own dept + shared + Global),
     plus the caller's resolved active_template_id for Agent 3.
     """
     user_email = (
-        request.headers.get("X-2enAI-Email")
+        (current_user or {}).get("email")
+        or request.headers.get("X-2enAI-Email")
         or request.headers.get("x-2enai-email")
         or ""
     ).strip().lower()
-    raw_templates = await asyncio.to_thread(template_manager.list_templates)
+    raw_templates = await asyncio.to_thread(template_manager.list_templates_for_user, current_user)
     active_tpl_id = await asyncio.to_thread(
         template_manager.resolve_effective_template_id,
         user_email or None,
@@ -9263,13 +9636,18 @@ async def list_public_templates(request: Request):
     public_list = []
     for t in raw_templates:
         tid = t["id"]
-        is_builtin = tid == "default"
+        is_builtin = tid == "default" or tid.startswith("krisa_")
         public_list.append(
             {
                 "id": tid,
                 "name": t["name"],
                 "description": t.get("category") or "Minit Mesyuarat",
                 "category": t.get("category") or "Minit Mesyuarat",
+                "use_case_code": t.get("use_case_code") or "MEETING_MINUTES",
+                "engine_type": t.get("engine_type") or "jinja2",
+                "department_id": t.get("department_id"),
+                "department_code": t.get("department_code"),
+                "shared_with_departments": t.get("shared_with_departments") or [],
                 "is_default": bool(t.get("is_default")),
                 "has_preview_png": bool(t.get("has_preview_png")),
                 "preview_png_url": (
@@ -9297,13 +9675,20 @@ async def list_public_templates(request: Request):
 async def set_active_template_selection_endpoint(
     request: Request,
     req: ActiveTemplateSelectionRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
 ):
     """
     Save the caller's active template selection for Agent 3.
-    Accessible to all roles (staff, hod, admin).
+    Enforces RBAC visibility (HTTP 403 if template belongs to an unauthorized department).
     """
+    if req.template_id and req.template_id != "default":
+        tpl_record = await asyncio.to_thread(template_manager.get_template, req.template_id)
+        if tpl_record is not None:
+            _enforce_template_view_rbac(current_user, tpl_record)
+
     user_email = (
-        request.headers.get("X-2enAI-Email")
+        (current_user or {}).get("email")
+        or request.headers.get("X-2enAI-Email")
         or request.headers.get("x-2enai-email")
         or "anonymous"
     ).strip().lower() or "anonymous"
@@ -9324,9 +9709,11 @@ async def set_active_template_selection_endpoint(
 
 
 @app.get("/api/v1/templates")
-async def list_document_templates():
-    """List all registered templates (including built-in 'default' SV/DBP format) with their fields_schema."""
-    templates = await asyncio.to_thread(template_manager.list_templates)
+async def list_document_templates(
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+):
+    """List templates visible to the caller (including built-in 'default' SV/DBP format) with their fields_schema."""
+    templates = await asyncio.to_thread(template_manager.list_templates_for_user, current_user)
     return {
         "success": True,
         "templates": templates,
@@ -9334,9 +9721,28 @@ async def list_document_templates():
 
 
 @app.post("/api/v1/templates/{template_id}/set-default")
-async def set_default_document_template(request: Request, template_id: str):
+async def set_default_document_template(
+    request: Request,
+    template_id: str,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+):
     """Set a template (or 'default') as the active default template and sync ai_config."""
-    role = check_permission(request, "can_set_default_template")
+    existing = await asyncio.to_thread(template_manager.get_template, template_id)
+    if existing and (
+        str(existing.get("engine_type") or "").strip().lower() == "krisa_mcp"
+        or str(template_id).startswith("krisa_")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Templat KRISA MCP tidak boleh ditetapkan sebagai templat lalai Minit Mesyuarat.",
+        )
+    if current_user is not None:
+        target_dept = None if (template_id == "default" or not existing) else existing.get("department_id")
+        _enforce_template_manage_rbac(current_user, target_dept, "menetapkan templat lalai ini")
+        role = current_user.get("role")
+    else:
+        role = check_permission(request, "can_set_default_template")
+
     try:
         record = await asyncio.to_thread(template_manager.set_default_template, template_id)
     except TemplateValidationError as exc:
@@ -9366,10 +9772,26 @@ async def set_default_document_template(request: Request, template_id: str):
 
 
 @app.delete("/api/v1/templates/{template_id}")
-async def delete_document_template(request: Request, template_id: str):
+async def delete_document_template(
+    request: Request,
+    template_id: str,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
+):
     """Safely remove a custom template record, its stored .docx file, and cached previews."""
-    role = check_permission(request, "can_delete_templates")
     existing = await asyncio.to_thread(template_manager.get_template, template_id)
+    if str(template_id).startswith("krisa_") or (
+        template_id != "default" and existing and existing.get("is_builtin")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Templat rasmi KRISA terbina dalam tidak boleh dipadam.",
+        )
+    if current_user is not None:
+        target_dept = None if not existing else existing.get("department_id")
+        _enforce_template_manage_rbac(current_user, target_dept, "memadam templat ini")
+        role = current_user.get("role")
+    else:
+        role = check_permission(request, "can_delete_templates")
     was_default = bool(existing and existing.get("is_default"))
     tpl_name = (existing or {}).get("name") or template_id
     try:
@@ -9533,8 +9955,11 @@ async def download_document_template(template_id: str):
 
     from pathlib import Path
     resolved_path = Path(record["docx_file_path"]).resolve()
-    allowed_root = template_manager.upload_dir.resolve()
-    if allowed_root not in resolved_path.parents or not resolved_path.is_file():
+    allowed_roots = (
+        template_manager.upload_dir.resolve(),
+        template_manager.krisa_official_dir.resolve(),
+    )
+    if not any(root in resolved_path.parents for root in allowed_roots) or not resolved_path.is_file():
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Akses fail templat ditolak.")
 
     return FileResponse(
@@ -9642,15 +10067,17 @@ class GenerateWithTemplateRequest(BaseModel):
 async def generate_minutes_with_selected_template(
     request: Request,
     req: Optional[GenerateWithTemplateRequest] = None,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user),
 ):
     """
     Agent 3 (Template Builder) endpoint: resolves the latest uploaded file (defaulting to 'recent')
     and deterministically applies the user's selected template from the Template Picker Bar
-    (even when Docker OpenAPI strips X-2enAI-Email or omits optional fields).
+    while enforcing Phase 1 RBAC visibility.
     """
     payload = req or GenerateWithTemplateRequest()
     user_email = (
-        request.headers.get("X-2enAI-Email")
+        (current_user or {}).get("email")
+        or request.headers.get("X-2enAI-Email")
         or request.headers.get("x-2enai-email")
         or ""
     ).strip().lower() or None
@@ -9662,6 +10089,11 @@ async def generate_minutes_with_selected_template(
         "agent_3",
         convo_id,
     )
+    if effective_tpl_id and effective_tpl_id != "default":
+        tpl_record = await asyncio.to_thread(template_manager.get_template, effective_tpl_id)
+        if tpl_record is not None:
+            _enforce_template_view_rbac(current_user, tpl_record)
+
     pm_req = ProcessMeetingToolRequest(
         file_name=(payload.file_name or "").strip() or "recent",
         file_path=(payload.file_path or "").strip(),
