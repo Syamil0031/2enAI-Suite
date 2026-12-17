@@ -176,8 +176,10 @@ AI Minute Meeting pdf/
 │   ├── canvas_a2ui.py                 # A2UI Canvas job store & surface builder (VTT <-> JSON cues)
 │   ├── governance_config.py           # Admin & HOD RBAC, email enrolment registry & JSONL audit trail
 │   ├── template_manager.py            # Custom .docx template vault, SQLite registry & cached PDF/PNG previews
+│   ├── template_renderer.py           # Bilingual (BM/EN) Jinja2 .docx renderer, unmapped-var guardrail & OOXML pagination polish
 │   ├── static/a2ui-canvas.js          # Bilingual (EN/BM) A2UI Canvas & AI Queue UI for LibreChat
 │   ├── static/governance-hub.js       # Native LibreChat Admin & HOD Hub (rail icon, RBAC & Template Vault)
+│   ├── static/template-picker.js      # Agent 3-only floating Template Picker Bar above LibreChat chatbox
 │   ├── pdf_generator.py               # Official SV-standard PDF generator (ReportLab, thread-safe)
 │   ├── docx_generator.py              # Editable Word (.docx) generator (python-docx)
 │   ├── requirements.txt               # Python dependencies
@@ -195,6 +197,7 @@ AI Minute Meeting pdf/
 ├── test_remediation_verification.py   # 9 remediation & security verification tests (safe DOM, URL sanitization, RAG resilience)
 ├── test_speaker_mapping.py            # 8 Speaker Mapping & Bulk Rename tests (VTT sanitization, role tags, RSI isolation, chair_label)
 ├── test_quick_fill_5w1h.py            # 4 Quick-Fill 5W1H tests (Agent 1 isolation, by-pdf lookup, XSS sanitization, PDF/DOCX regen, EN/BM parity)
+├── test_agent3_template_picker.py     # Agent 3 Template Picker tests (public/selection RBAC, precedence, scope isolation, deleted fallback)
 ├── tests/
 │   ├── run_meeting_audit.py           # Automated E2E Meeting Audit Suite (hallucination, format, RAG isolation, latency, webhook mock)
 │   └── audit_report.md                # Generated Markdown audit report & evidence summary
@@ -251,6 +254,9 @@ AI Minute Meeting pdf/
 | `GET` / `PUT` | `/api/v1/governance/config` | Reads or atomically updates `ai_config`, RBAC `permissions`, and `email_enrolments` (Admin-only on `PUT`, append-only audit log). |
 | `POST` / `DELETE` | `/api/v1/governance/enrolments` | Admin-only management of enrolled `admin` / `hod` LibreChat emails (native LibreChat `ADMIN` accounts always retain access). |
 | `GET` | `/api/v1/governance/audit` | Returns the latest 30 governance & template vault audit trail entries (`governance_audit.jsonl`). |
+| `GET` | `/api/v1/templates/public` | Read-only template list (`staff`, `hod`, `admin`) plus the caller's resolved `active_template_id` for Agent 3 (`Template Builder`). |
+| `POST` | `/api/v1/templates/active-selection` | Saves the caller's active `.docx` template selection (`X-2enAI-Email`, `agent_scope="agent_3"`) for deterministic backend binding. |
+| `POST` | `/api/v1/tools/generate-with-template` | **Agent 3 (`Template Builder`) Tool:** Generates PDF & Word (`.docx`) minutes from a transcript using the user's bound or explicitly specified Jinja2 `.docx` template. |
 | `POST` | `/api/v1/templates/upload` | Uploads a `.docx` Jinja2 template (≤ 15MB, ZIP validation), extracts `{{ variables }}`, and caches PDF + page-1 PNG thumbnail. |
 | `POST` | `/api/v1/templates/{id}/set-default` | Sets a custom (or built-in) template as the active default and syncs `ai_config.default_template_id`. |
 | `GET` | `/api/v1/templates/{id}/preview.pdf` | Serves cached inline PDF preview (`Content-Disposition: inline`, Word COM lock + ReportLab fallback). |
@@ -276,8 +282,8 @@ AI Minute Meeting pdf/
 
 ## ✅ 9. Automated Testing & Quality Verification
 
-This repository includes an automated verification suite covering **112 unit, integration, adversarial, remediation, speaker-mapping, Quick-Fill 5W1H, corporate-readiness, and RSL ↔ RSI tests (112/112 passing, 100%)** plus **9/9 live End-to-End verification tests passing** across `:8000`, `:8001`, `:8002`, and `:3080`:
-* **101 Core Regression & Corporate-Readiness Tests (`RUST_ANYTHING_MODE=old` & `new`):** `test_production_verification.py` (76) + `test_adversarial_domains.py` (4) + `test_remediation_verification.py` (9) + `test_speaker_mapping.py` (8) + `test_quick_fill_5w1h.py` (4) — **101/101 passing**.
+This repository includes an automated verification suite covering **115 unit, integration, adversarial, remediation, speaker-mapping, Quick-Fill 5W1H, Agent 3 Template Picker, corporate-readiness, and RSL ↔ RSI tests (115/115 passing, 100%)** plus **9/9 live End-to-End verification tests passing** across `:8000`, `:8001`, `:8002`, and `:3080`:
+* **104 Core Regression & Corporate-Readiness Tests (`RUST_ANYTHING_MODE=old` & `new`):** `test_production_verification.py` (76) + `test_adversarial_domains.py` (4) + `test_remediation_verification.py` (9) + `test_speaker_mapping.py` (8) + `test_quick_fill_5w1h.py` (4) + `test_agent3_template_picker.py` (3) — **104/104 passing**.
 * **11 RSL ↔ RSI Phase 4 Tests:** `rsi-service/tests/test_rsl_rsi_phase4.py` (5) + `ai-service/tests/test_rsl_integration.py` (5) + `nextcloud-rag-service/tests/test_style_memory.py` (1) — **11/11 passing**.
 * **9 Live End-to-End Verification Checks:** Verified live across `ai-service` (`:8000`), `nextcloud-rag-service` (`:8001`), `rsi-service` (`:8002`), and LibreChat A2UI Canvas (`:3080`) with 0 console errors, 0 failed network requests, and 0 data pollution.
 
@@ -285,8 +291,8 @@ This repository includes an automated verification suite covering **112 unit, in
 # Python syntax verification
 .\ai-service\venv\Scripts\python.exe -m py_compile ai-service/main.py ai-service/grounding.py ai-service/minutes_core.py ai-service/pdf_generator.py ai-service/docx_generator.py rsi-service/main.py rsi-service/database.py rsi-service/engine.py nextcloud-rag-service/app.py nextcloud-rag-service/rag_engine.py services/asr-tools/python/persistent_worker.py
 
-# Run all 101 core regression tests (both Python & Rust PyO3 modes)
-.\ai-service\venv\Scripts\python.exe -m unittest test_quick_fill_5w1h.py test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
+# Run all 104 core regression tests (both Python & Rust PyO3 modes)
+.\ai-service\venv\Scripts\python.exe -m unittest test_agent3_template_picker.py test_quick_fill_5w1h.py test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
 
 # Run Phase 4 RSL <-> RSI tests
 .\rsi-service\.venv\Scripts\python.exe -m pytest rsi-service\tests\test_rsl_rsi_phase4.py -v
@@ -308,7 +314,19 @@ This repository includes an automated verification suite covering **112 unit, in
 
 ---
 
-## 📝 10. Recent Changelog (v2.5)
+## 📝 10. Recent Changelog (v2.6)
+
+### v2.6 — Agent 3 (`Template Builder`) Template Picker Bar, Active Selection Binding & Jinja2 OOXML Renderer
+* **Agent 3-Only Floating Template Picker Bar (`ai-service/static/template-picker.js`):**
+  * Automatically mounts above the LibreChat chatbox exclusively when Agent 3 (`Template Builder`) is active (hidden on Agent 1 and Agent 2).
+  * Displays the available Template Vault `.docx` templates via `GET /api/v1/templates/public` and persists user selection via `POST /api/v1/templates/active-selection`.
+* **Deterministic Backend Active Selection Binding (`template_manager.py`, `main.py`):**
+  * Persists per-user template bindings in SQLite (`user_template_selections`) with a 5-step fallback chain (explicit `template_id` → user's `agent_3` active selection → `ai_config.default_template_id` → latest active custom template → built-in SV/DBP default) and automatic fallback when a previously selected template is deleted.
+* **Bilingual (BM/EN) Jinja2 Renderer & Word OOXML Pagination Polish (`template_renderer.py`):**
+  * Maps structured minutes to bilingual BM/EN Jinja2 template variables with an unmapped-variable guardrail and strict chairperson extraction.
+  * Applies Word OOXML pagination polish (`w:cantSplit` on table rows, `w:tblHeader` on repeating headers, and `keep_with_next` on section headings) for clean PDF/DOCX page breaks.
+* **Synced PDF Preview Drawer Dropdown (`ai-service/static/a2ui-canvas.js`):**
+  * Synchronizes the active template selection dropdown inside the A2UI Canvas PDF Preview drawer with the Agent 3 Template Picker Bar.
 
 ### v2.5 — Corporate-Readiness Grounding, Malaysian BM (DBP) & PDF Rendering Polish
 * **Context-Aware Pronoun & Casual/Manglish Cleanup (`dialogue_pronouns.py` + `dialogue-pronouns-rs`):**

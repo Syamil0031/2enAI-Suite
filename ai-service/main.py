@@ -7027,14 +7027,21 @@ def _generate_pdf_and_docx_exports_sync(
         if converted_pdf and os.path.isfile(pdf_output_path):
             logger.info("Custom template PDF converted via %s at %s", pdf_backend, pdf_output_path)
             log_generated_export("pdf", pdf_output_path)
-        else:
-            logger.warning(
-                "Hybrid PDF conversion unavailable for custom template '%s' (%s); falling back to default PDF generator while preserving custom .docx.",
-                normalized_tpl_id,
-                pdf_backend,
-            )
+        elif gov_converter_mode == "reportlab":
+            logger.info("Custom template configured for reportlab_only; rendering ReportLab PDF for '%s'.", normalized_tpl_id)
             build_meeting_pdf(output_path=pdf_output_path, title=title, data=full_data)
             log_generated_export("pdf", pdf_output_path)
+        else:
+            logger.error(
+                "Custom template DOCX->PDF conversion FAILED for template_id='%s' (backend=%s, docx=%s). Refusing silent fallback to default ReportLab.",
+                normalized_tpl_id,
+                pdf_backend,
+                docx_output_path,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Gagal menukar dokumen Word templat tersuai '{normalized_tpl_id}' kepada PDF ({pdf_backend}).",
+            )
     else:
         build_meeting_pdf(output_path=pdf_output_path, title=title, data=full_data)
         logger.info(f"PDF generated successfully at {pdf_output_path}")
@@ -7266,6 +7273,21 @@ async def _execute_process_meeting_pipeline(
     md_lines.append("**PERKARA UNTUK PENGESAHAN SEBELUM EDARAN RASMI**")
     md_lines.append(f"{minutes.pengesahan_sebelum_edaran}\n")
     
+    # Resolve persisted template_id & template_name for Canvas job metadata
+    persisted_tpl_id = (req.template_id or "").strip()
+    if not persisted_tpl_id:
+        persisted_tpl_id = str(get_ai_config().get("default_template_id") or "").strip() or "default"
+    persisted_tpl_record = (
+        await asyncio.to_thread(template_manager.get_template, persisted_tpl_id)
+        if persisted_tpl_id != "default"
+        else None
+    )
+    persisted_tpl_name = (
+        str(persisted_tpl_record.get("name") or persisted_tpl_id)
+        if persisted_tpl_record
+        else "Default SV / DBP Official Format"
+    )
+
     # Create A2UI Canvas job for interactive Meeting Minutes preview (offloaded to thread pool)
     canvas_job = await asyncio.to_thread(
         create_minutes_canvas_job,
@@ -7277,6 +7299,8 @@ async def _execute_process_meeting_pipeline(
         source_filename=queue_filename,
         pdf_filename=pdf_filename,
         docx_filename=docx_filename,
+        template_id=persisted_tpl_id,
+        template_name=persisted_tpl_name,
     )
     canvas_job_id = canvas_job["job_id"]
     canvas_url = f"{PUBLIC_BASE_URL}/api/v1/canvas/{canvas_job_id}/surface"
@@ -7426,7 +7450,7 @@ async def process_meeting_file_tool(req: ProcessMeetingToolRequest):
             file_path=meeting_file_path,
             media_type=meeting_media_type,
             retry_kind="process_meeting" if meeting_file_path else None,
-            task_kwargs={"meeting_title": req.meeting_title or ""},
+            task_kwargs={"meeting_title": req.meeting_title or "", "template_id": req.template_id or ""},
         )
         logger.info(
             "process_meeting_file_tool enqueue: job_id=%s requested_filename=%r resolved_path=%r match_strategy=%s resolution_method=%s mode=%s",
@@ -8341,7 +8365,12 @@ async def handle_canvas_action(job_id: str, payload: Dict[str, Any]):
                 "Memformat dokumen rasmi PDF dan Word (.docx)",
                 progress=95,
             )
-            selected_template_id = str(payload.get("template_id") or job.get("template_id") or "").strip() or None
+            raw_tpl = payload.get("template_id")
+            selected_template_id = (
+                str(raw_tpl).strip()
+                if raw_tpl is not None and str(raw_tpl).strip()
+                else (str(job.get("template_id") or "").strip() or None)
+            )
             pdf_filename, docx_filename, _, _ = await asyncio.to_thread(
                 _generate_pdf_and_docx_exports_sync,
                 canvas_export_src,
@@ -8351,6 +8380,16 @@ async def handle_canvas_action(job_id: str, payload: Dict[str, Any]):
             )
             if selected_template_id:
                 job["template_id"] = selected_template_id
+                tpl_rec = (
+                    await asyncio.to_thread(template_manager.get_template, selected_template_id)
+                    if selected_template_id != "default"
+                    else None
+                )
+                job["template_name"] = (
+                    str(tpl_rec.get("name") or selected_template_id)
+                    if tpl_rec
+                    else "Default SV / DBP Official Format"
+                )
             ai_queue_tracker.set_outputs(
                 canvas_q_id,
                 {
@@ -8407,7 +8446,12 @@ async def handle_canvas_action(job_id: str, payload: Dict[str, Any]):
             action_item_updates=action_item_updates,
         )
         export_src = job.get("source_filename") or updated_minutes.get("title") or f"minutes_{job_id}"
-        selected_template_id = str(payload.get("template_id") or job.get("template_id") or "").strip() or None
+        raw_tpl = payload.get("template_id")
+        selected_template_id = (
+            str(raw_tpl).strip()
+            if raw_tpl is not None and str(raw_tpl).strip()
+            else (str(job.get("template_id") or "").strip() or None)
+        )
         pdf_filename, docx_filename, _, _ = await asyncio.to_thread(
             _generate_pdf_and_docx_exports_sync,
             export_src,
@@ -8417,6 +8461,16 @@ async def handle_canvas_action(job_id: str, payload: Dict[str, Any]):
         )
         if selected_template_id:
             job["template_id"] = selected_template_id
+            tpl_rec = (
+                await asyncio.to_thread(template_manager.get_template, selected_template_id)
+                if selected_template_id != "default"
+                else None
+            )
+            job["template_name"] = (
+                str(tpl_rec.get("name") or selected_template_id)
+                if tpl_rec
+                else "Default SV / DBP Official Format"
+            )
         pdf_download_url = f"{PUBLIC_BASE_URL}/api/v1/pdf/{pdf_filename}"
         docx_download_url = f"{PUBLIC_BASE_URL}/api/v1/docx/{docx_filename}"
 
@@ -8630,6 +8684,7 @@ async def _execute_retried_queue_job(old_job_id: str, rec: Dict[str, Any]) -> No
                     file_name=file_path,
                     meeting_title=str(kwargs.get("meeting_title") or ""),
                     raw_content="",
+                    template_id=str(kwargs.get("template_id") or "").strip() or None,
                 )
             )
     except Exception as exc:
@@ -9182,6 +9237,92 @@ async def upload_document_template(
         )
 
 
+class ActiveTemplateSelectionRequest(BaseModel):
+    template_id: str
+    conversation_id: Optional[str] = ""
+
+
+@app.get("/api/v1/templates/public")
+async def list_public_templates(request: Request):
+    """
+    Read-only template list accessible to all roles (staff, hod, admin),
+    plus the caller's resolved active_template_id for Agent 3.
+    """
+    user_email = (
+        request.headers.get("X-2enAI-Email")
+        or request.headers.get("x-2enai-email")
+        or ""
+    ).strip().lower()
+    raw_templates = await asyncio.to_thread(template_manager.list_templates)
+    active_tpl_id = await asyncio.to_thread(
+        template_manager.resolve_effective_template_id,
+        user_email or None,
+        None,
+        "agent_3",
+    )
+    public_list = []
+    for t in raw_templates:
+        tid = t["id"]
+        is_builtin = tid == "default"
+        public_list.append(
+            {
+                "id": tid,
+                "name": t["name"],
+                "description": t.get("category") or "Minit Mesyuarat",
+                "category": t.get("category") or "Minit Mesyuarat",
+                "is_default": bool(t.get("is_default")),
+                "has_preview_png": bool(t.get("has_preview_png")),
+                "preview_png_url": (
+                    f"{PUBLIC_BASE_URL}/api/v1/templates/{tid}/preview.png"
+                    if (not is_builtin and t.get("has_preview_png"))
+                    else None
+                ),
+                "preview_pdf_url": (
+                    None
+                    if is_builtin
+                    else f"{PUBLIC_BASE_URL}/api/v1/templates/{tid}/preview.pdf"
+                ),
+                "fields_schema": t.get("fields_schema") or [],
+            }
+        )
+    return {
+        "success": True,
+        "templates": public_list,
+        "active_template_id": active_tpl_id,
+        "agent_scope": "agent_3",
+    }
+
+
+@app.post("/api/v1/templates/active-selection")
+async def set_active_template_selection_endpoint(
+    request: Request,
+    req: ActiveTemplateSelectionRequest,
+):
+    """
+    Save the caller's active template selection for Agent 3.
+    Accessible to all roles (staff, hod, admin).
+    """
+    user_email = (
+        request.headers.get("X-2enAI-Email")
+        or request.headers.get("x-2enai-email")
+        or "anonymous"
+    ).strip().lower() or "anonymous"
+    try:
+        selection = await asyncio.to_thread(
+            template_manager.set_active_template_selection,
+            user_email,
+            req.template_id,
+            req.conversation_id or "",
+            "agent_3",
+        )
+        return {
+            "success": True,
+            "selection": selection,
+        }
+    except TemplateValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
 @app.get("/api/v1/templates")
 async def list_document_templates():
     """List all registered templates (including built-in 'default' SV/DBP format) with their fields_schema."""
@@ -9458,10 +9599,76 @@ async def download_generated_diagram(filename: str):
 
 
 @app.post("/api/v1/tools/export-thesis-docx", operation_id="export_thesis_docx")
-async def export_thesis_docx_endpoint(req: ThesisDocumentRequest):
+async def export_thesis_docx_endpoint(request: Request, req: ThesisDocumentRequest):
     """Export an academic thesis-format Word (.docx) document with embedded diagrams and tables."""
+    user_email = (
+        request.headers.get("X-2enAI-Email")
+        or request.headers.get("x-2enai-email")
+        or ""
+    ).strip().lower() or None
+    explicit_tpl_id = getattr(req, "template_id", None)
+    convo_id = getattr(req, "conversation_id", None) or request.headers.get("X-2enAI-Conversation-Id")
+    effective_tpl_id = await asyncio.to_thread(
+        template_manager.resolve_effective_template_id,
+        user_email,
+        explicit_tpl_id,
+        "agent_3",
+        convo_id,
+    )
     res = await asyncio.to_thread(export_thesis_docx, req)
+    res["effective_template_id"] = effective_tpl_id
     res["docx_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/docx/{res['docx_filename']}"
     if res.get("pdf_filename"):
         res["pdf_download_url"] = f"{PUBLIC_BASE_URL}/api/v1/pdf/{res['pdf_filename']}"
     return res
+
+
+class GenerateWithTemplateRequest(BaseModel):
+    model_config = {"extra": "ignore"}
+    file_name: Optional[str] = Field(default="recent")
+    file_path: Optional[str] = Field(default="")
+    file_id: Optional[str] = Field(default="")
+    conversation_id: Optional[str] = Field(default="")
+    meeting_title: Optional[str] = Field(default="")
+    raw_content: Optional[str] = Field(default="")
+    template_id: Optional[str] = Field(default=None)
+
+
+@app.post(
+    "/api/v1/tools/generate-with-template",
+    operation_id="generate_minutes_with_selected_template",
+    summary="Agent 3: Generate Meeting Minutes from Uploaded File Using Active Template Picker Selection",
+)
+async def generate_minutes_with_selected_template(
+    request: Request,
+    req: Optional[GenerateWithTemplateRequest] = None,
+):
+    """
+    Agent 3 (Template Builder) endpoint: resolves the latest uploaded file (defaulting to 'recent')
+    and deterministically applies the user's selected template from the Template Picker Bar
+    (even when Docker OpenAPI strips X-2enAI-Email or omits optional fields).
+    """
+    payload = req or GenerateWithTemplateRequest()
+    user_email = (
+        request.headers.get("X-2enAI-Email")
+        or request.headers.get("x-2enai-email")
+        or ""
+    ).strip().lower() or None
+    convo_id = (payload.conversation_id or "").strip() or request.headers.get("X-2enAI-Conversation-Id") or None
+    effective_tpl_id = await asyncio.to_thread(
+        template_manager.resolve_effective_template_id,
+        user_email,
+        payload.template_id,
+        "agent_3",
+        convo_id,
+    )
+    pm_req = ProcessMeetingToolRequest(
+        file_name=(payload.file_name or "").strip() or "recent",
+        file_path=(payload.file_path or "").strip(),
+        file_id=(payload.file_id or "").strip(),
+        conversation_id=(payload.conversation_id or "").strip(),
+        meeting_title=(payload.meeting_title or "").strip(),
+        raw_content=(payload.raw_content or "").strip(),
+        template_id=effective_tpl_id,
+    )
+    return await process_meeting_file_tool(pm_req)

@@ -386,8 +386,17 @@
             detail: { source: "governance-hub", ts: Date.now() },
           })
         );
+        window.dispatchEvent(
+          new CustomEvent("2enai:templates-updated", {
+            detail: { source: "governance-hub", ts: Date.now() },
+          })
+        );
       } catch (_e) {}
     }
+
+    window.__2enaiGetUserEmail = function () {
+      return state.userEmail || "";
+    };
 
     async function loadAllData() {
       state.loading = true;

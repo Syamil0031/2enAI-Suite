@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import sqlite3
+import time
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -275,6 +276,19 @@ class TemplateManager:
             for col_name, col_def in migrations:
                 if col_name not in existing_cols:
                     conn.execute(f"ALTER TABLE document_templates ADD COLUMN {col_name} {col_def}")
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_template_selections (
+                    user_key TEXT NOT NULL,
+                    agent_scope TEXT NOT NULL DEFAULT 'agent_3',
+                    conversation_id TEXT NOT NULL DEFAULT '',
+                    template_id TEXT NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (user_key, agent_scope)
+                )
+                """
+            )
             conn.commit()
 
     def preview_pdf_path(self, template_id: str) -> Path:
@@ -571,3 +585,156 @@ class TemplateManager:
                 logger.warning("Failed to delete preview file %s: %s", preview_file, exc)
 
         return True
+
+    # -----------------------------------------------------------------------
+    # Per-User Active Template Selection (Agent 3 Scoped)
+    # -----------------------------------------------------------------------
+
+    def set_active_template_selection(
+        self,
+        user_key: str,
+        template_id: str,
+        conversation_id: str = "",
+        agent_scope: str = "agent_3",
+    ) -> Dict[str, Any]:
+        """Validate template_id exists in vault and upsert per-user selection for agent_scope."""
+        clean_user = str(user_key or "").strip().lower() or "anonymous"
+        clean_scope = str(agent_scope or "agent_3").strip().lower() or "agent_3"
+        clean_tpl = str(template_id or "").strip() or "default"
+        clean_convo = str(conversation_id or "").strip()
+
+        if ".." in clean_tpl or "/" in clean_tpl or "\\" in clean_tpl:
+            raise TemplateValidationError("ID templat tidak sah.", status_code=403)
+
+        if clean_tpl != "default":
+            record = self.get_template(clean_tpl)
+            if not record:
+                raise TemplateValidationError(
+                    f"Templat '{clean_tpl}' tidak dijumpai dalam Template Vault.",
+                    status_code=404,
+                )
+
+        now_ts = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_template_selections (user_key, agent_scope, conversation_id, template_id, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_key, agent_scope) DO UPDATE SET
+                    conversation_id = excluded.conversation_id,
+                    template_id = excluded.template_id,
+                    updated_at = excluded.updated_at
+                """,
+                (clean_user, clean_scope, clean_convo, clean_tpl, now_ts),
+            )
+            conn.commit()
+
+        return {
+            "user_key": clean_user,
+            "agent_scope": clean_scope,
+            "conversation_id": clean_convo,
+            "template_id": clean_tpl,
+            "updated_at": now_ts,
+        }
+
+    def get_user_template_selection(
+        self,
+        user_key: Optional[str],
+        agent_scope: str = "agent_3",
+    ) -> Optional[str]:
+        """Return saved template_id for (user_key, agent_scope) or None."""
+        clean_user = str(user_key or "").strip().lower()
+        if not clean_user:
+            return None
+        clean_scope = str(agent_scope or "agent_3").strip().lower() or "agent_3"
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT template_id FROM user_template_selections WHERE user_key = ? AND agent_scope = ?",
+                (clean_user, clean_scope),
+            ).fetchone()
+        return str(row["template_id"]) if row and row["template_id"] else None
+
+    def resolve_effective_template_id(
+        self,
+        user_key: Optional[str] = None,
+        explicit_template_id: Optional[str] = None,
+        agent_scope: str = "agent_3",
+        conversation_id: Optional[str] = None,
+        recent_ttl_seconds: int = 1800,
+    ) -> str:
+        """
+        Deterministic 5-step template resolution precedence:
+          1. explicit_template_id (if provided and exists in vault)
+          2. saved selection matching user_key + agent_scope
+          3. saved selection matching conversation_id + agent_scope
+          4. most recently updated selection for agent_scope within recent_ttl_seconds (default 30m)
+             (handles Docker OpenAPI calls where browser X-2enAI-Email is stripped)
+          5. governance ai_config.default_template_id -> 'default'
+        """
+        clean_scope = str(agent_scope or "agent_3").strip().lower() or "agent_3"
+
+        def _is_valid(tid: Optional[str]) -> bool:
+            t = str(tid or "").strip()
+            if not t:
+                return False
+            return t == "default" or bool(self.get_template(t))
+
+        # 1. Explicit template_id
+        exp = str(explicit_template_id or "").strip()
+        if exp and _is_valid(exp):
+            logger.info("[Agent 3 Template] resolved template_id=%s (source=explicit)", exp)
+            return exp
+
+        # 2. Saved per-user active selection for agent_scope
+        saved_user = self.get_user_template_selection(user_key, agent_scope=clean_scope)
+        if saved_user and _is_valid(saved_user):
+            logger.info("[Agent 3 Template] resolved template_id=%s (source=user_key:%s)", saved_user, user_key)
+            return saved_user
+
+        # 3. Saved selection matching conversation_id + agent_scope
+        clean_convo = str(conversation_id or "").strip()
+        if clean_convo:
+            with self._connect() as conn:
+                row = conn.execute(
+                    "SELECT template_id FROM user_template_selections "
+                    "WHERE conversation_id = ? AND agent_scope = ? "
+                    "ORDER BY updated_at DESC LIMIT 1",
+                    (clean_convo, clean_scope),
+                ).fetchone()
+            if row and _is_valid(row["template_id"]):
+                resolved = str(row["template_id"])
+                logger.info("[Agent 3 Template] resolved template_id=%s (source=conversation_id:%s)", resolved, clean_convo)
+                return resolved
+
+        # 4. Most recently updated selection for agent_scope within last 30 minutes
+        if recent_ttl_seconds and recent_ttl_seconds > 0:
+            cutoff = time.time() - float(recent_ttl_seconds)
+            with self._connect() as conn:
+                row = conn.execute(
+                    "SELECT template_id, user_key FROM user_template_selections "
+                    "WHERE agent_scope = ? AND updated_at >= ? "
+                    "ORDER BY updated_at DESC LIMIT 1",
+                    (clean_scope, cutoff),
+                ).fetchone()
+            if row and _is_valid(row["template_id"]):
+                resolved = str(row["template_id"])
+                logger.info(
+                    "[Agent 3 Template] resolved template_id=%s (source=recent_selection:%s)",
+                    resolved,
+                    row["user_key"],
+                )
+                return resolved
+
+        # 5. Governance default_template_id fallback
+        try:
+            from governance_config import get_ai_config
+
+            gov_default = str(get_ai_config().get("default_template_id") or "").strip()
+            if gov_default and gov_default != "default" and self.get_template(gov_default):
+                logger.info("[Agent 3 Template] resolved template_id=%s (source=governance_default)", gov_default)
+                return gov_default
+        except Exception:
+            pass
+
+        logger.info("[Agent 3 Template] resolved template_id=default (source=builtin_default)")
+        return "default"

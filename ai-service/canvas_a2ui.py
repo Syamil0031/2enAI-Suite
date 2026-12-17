@@ -438,6 +438,8 @@ def create_minutes_canvas_job(
     source_filename: Optional[str] = None,
     pdf_filename: Optional[str] = None,
     docx_filename: Optional[str] = None,
+    template_id: Optional[str] = None,
+    template_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     job_id = uuid4().hex[:12]
     audio_copy = persist_job_audio(job_id, source_audio_path)
@@ -447,6 +449,10 @@ def create_minutes_canvas_job(
         else (os.path.basename(source_audio_path) if source_audio_path else None)
     )
     enriched_minutes = enrich_minutes_data(minutes_dict)
+    norm_tpl_id = str(template_id or "").strip() or "default"
+    norm_tpl_name = str(template_name or "").strip() or (
+        "Default SV / DBP Official Format" if norm_tpl_id == "default" else norm_tpl_id
+    )
     job = {
         "job_id": job_id,
         "mode": "minutes",
@@ -465,6 +471,8 @@ def create_minutes_canvas_job(
         "docx_filename": docx_filename,
         "pdf_download_url": pdf_download_url,
         "docx_download_url": docx_download_url,
+        "template_id": norm_tpl_id,
+        "template_name": norm_tpl_name,
     }
     return save_canvas_job(job)
 
@@ -568,6 +576,11 @@ def build_a2ui_surface(job: Dict[str, Any], public_base_url: str) -> Dict[str, A
         "children": root_children,
     })
 
+    resolved_tpl_id = str(job.get("template_id") or "").strip() or "default"
+    resolved_tpl_name = str(job.get("template_name") or "").strip() or (
+        "Default SV / DBP Official Format" if resolved_tpl_id == "default" else resolved_tpl_id
+    )
+
     data_model: Dict[str, Any] = {
         "job_id": job_id,
         "mode": mode,
@@ -579,6 +592,8 @@ def build_a2ui_surface(job: Dict[str, Any], public_base_url: str) -> Dict[str, A
         "nextcloud_path": job.get("nextcloud_path"),
         "pdf_download_url": job.get("pdf_download_url"),
         "docx_download_url": job.get("docx_download_url"),
+        "template_id": resolved_tpl_id,
+        "template_name": resolved_tpl_name,
         "speakers": speakers,
         "cues": cues,
         "minutes": job.get("minutes"),
@@ -590,6 +605,8 @@ def build_a2ui_surface(job: Dict[str, Any], public_base_url: str) -> Dict[str, A
         "catalogId": "plaud-a2ui-v1",
         "job_id": job_id,
         "mode": mode,
+        "template_id": resolved_tpl_id,
+        "template_name": resolved_tpl_name,
         "root": "root",
         "components": components,
         "dataModel": data_model,

@@ -206,3 +206,204 @@ paths:
                   queue_position:
                     type: integer
 ```
+
+
+---
+
+## Dynamic Meeting Minutes Template Engine (Phase 2 & Phase 3)
+
+### Agent Instructions (Append to Agent 2 / Minutes Agent)
+- When the user asks to **create or design a reusable meeting minutes template**, call `generate_meeting_template` (`POST /api/v1/templates/generate`) with their requested name, organization, language (`ms` or `en`), sections, and any custom metadata fields. Return the `template_id` and `docx_download_url` to the user.
+- When the user asks to **list available templates**, call `list_meeting_templates` (`GET /api/v1/templates`).
+- When the user asks to **generate meeting minutes using a specific template**, pass its `template_id` to `process_meeting_file` (`POST /api/v1/tools/process-meeting`). Omit `template_id` (or pass `"default"`) to use the built-in SV/DBP format.
+
+### OpenAPI 3.1 Tool Spec Snippet (Ready to Paste)
+```yaml
+openapi: 3.1.0
+info:
+  title: 2enAI Dynamic Meeting Minutes Template Tools
+  version: 1.0.0
+servers:
+  - url: http://host.docker.internal:8000
+paths:
+  /api/v1/templates/generate:
+    post:
+      operationId: generate_meeting_template
+      summary: Generate and auto-register a reusable Jinja2 .docx meeting minutes template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  description: Template display name (e.g., "Minit Mesyuarat JKP")
+                organization_name:
+                  type: string
+                  description: Optional agency or company letterhead name
+                language:
+                  type: string
+                  enum: ["ms", "en"]
+                  default: "ms"
+                use_case_code:
+                  type: string
+                  default: "meeting_minutes"
+                include_sections:
+                  type: array
+                  items:
+                    type: string
+                  description: "Optional sections: metadata, ucapan_pengerusi, perkara_dibincangkan, keputusan_mesyuarat, tindakan_susulan, penutup, pengesahan"
+                custom_metadata_fields:
+                  type: array
+                  items:
+                    type: string
+                  description: "Extra metadata labels (e.g., ['Bil. Mesyuarat', 'No. Rujukan'])"
+                action_table_columns:
+                  type: array
+                  items:
+                    type: string
+                accent_color_hex:
+                  type: string
+                  default: "1F3864"
+                font_name:
+                  type: string
+                  default: "Arial"
+      responses:
+        "200":
+          description: Generated and registered template metadata with download URL
+  /api/v1/templates:
+    get:
+      operationId: list_meeting_templates
+      summary: List all registered meeting minutes templates (including built-in default)
+      responses:
+        "200":
+          description: List of templates with fields_schema
+  /api/v1/tools/process-meeting:
+    post:
+      operationId: process_meeting_file
+      summary: Process meeting file into structured minutes PDF and Word (.docx)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                file_name:
+                  type: string
+                meeting_title:
+                  type: string
+                template_id:
+                  type: string
+                  description: Optional custom template_id from list_meeting_templates or generate_meeting_template (omit or 'default' for built-in SV/DBP format)
+      responses:
+        "200":
+          description: Meeting minutes response with PDF and DOCX download URLs
+```
+
+---
+
+## Agent 3: `Template Builder` (Custom `.docx` Template Generation & Minutes Rendering)
+
+### System Instructions
+```text
+You are the 2enAI Template Builder & Custom Minutes Generator.
+Your job is to:
+1. Generate meeting minutes from attached/uploaded `.vtt`, `.txt`, or `.json` transcripts using the user's selected `.docx` template from the Template Picker Bar (`POST /api/v1/tools/generate-with-template`).
+2. Create and register new reusable Jinja2 `.docx` templates on request (`POST /api/v1/templates/generate`).
+
+CRITICAL RULES:
+1. NEVER ask the user to re-upload a file. Attached files are saved automatically on the server.
+2. When the user attaches a transcript and asks to generate minutes, IMMEDIATELY call `generate_with_template` (`POST /api/v1/tools/generate-with-template`) with `{"file_name": "recent"}` (or the exact filename if specified). Omit `template_id` so the backend automatically uses the user's active selection from the Agent 3 Template Picker Bar (5-step deterministic fallback).
+3. If `generate_with_template` returns `status` of `"queued"` or `"processing"`, output ONLY the exact `filename` and `job_id` returned by the tool.
+4. For completed jobs, present the returned `markdown_minutes` verbatim including `pdf_download_url` and `docx_download_url`.
+5. ZERO EMOJIS, ZERO FILLER.
+```
+
+### OpenAPI 3.1 Action Schema (YAML)
+```yaml
+openapi: 3.1.0
+info:
+  title: 2enAI Agent 3 Template Builder Tool
+  version: 1.0.0
+  description: Generate meeting minutes using the user's selected custom Jinja2 .docx template or create new reusable templates.
+servers:
+  - url: http://host.docker.internal:8000
+paths:
+  /api/v1/tools/generate-with-template:
+    post:
+      operationId: generate_with_template
+      summary: Generate Meeting Minutes PDF & DOCX Using Active or Specified Custom Template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                file_name:
+                  type: string
+                  default: recent
+                  description: Filename of the attached .vtt/.txt/.json file. Pass 'recent' to automatically process the latest attached file.
+                template_id:
+                  type: string
+                  description: Optional explicit template ID. Omit to use the user's active selection from the Agent 3 Template Picker Bar.
+                meeting_title:
+                  type: string
+                  description: Optional custom meeting title.
+      responses:
+        "200":
+          description: Generated meeting minutes or async queued/processing job metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  status:
+                    type: string
+                    enum: [completed, queued, processing]
+                  template_id:
+                    type: string
+                  template_name:
+                    type: string
+                  pdf_download_url:
+                    type: string
+                  docx_download_url:
+                    type: string
+                  markdown_minutes:
+                    type: string
+                  job_id:
+                    type: string
+  /api/v1/templates/public:
+    get:
+      operationId: list_public_templates
+      summary: List available templates and the caller's active Agent 3 selection
+      responses:
+        "200":
+          description: Templates list and active_template_id
+  /api/v1/templates/active-selection:
+    post:
+      operationId: set_active_template_selection
+      summary: Bind the caller's active template for Agent 3
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [template_id]
+              properties:
+                template_id:
+                  type: string
+                agent_scope:
+                  type: string
+                  default: agent_3
+      responses:
+        "200":
+          description: Updated active selection
+```

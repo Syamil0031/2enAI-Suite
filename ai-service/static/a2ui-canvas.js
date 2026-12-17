@@ -756,6 +756,14 @@
   let templatesLoaded = false;
   let templateUploading = false;
 
+  function syncSelectedTemplateFromSurface(surface) {
+    if (!surface || typeof surface !== "object") return;
+    const surfTplId = String(surface.template_id || surface.dataModel?.template_id || "").trim();
+    if (surfTplId) {
+      selectedTemplateId = surfTplId;
+    }
+  }
+
   async function loadDocumentTemplates(force = false) {
     if (templatesLoaded && !force) return;
     try {
@@ -793,8 +801,11 @@
       : [{ id: "default", name: t("templateDefaultOption"), is_default: true }];
     list.forEach((tpl) => {
       const opt = document.createElement("option");
-      opt.value = String(tpl.id || "default");
-      opt.textContent = tpl.is_default ? t("templateDefaultOption") : String(tpl.name || tpl.id);
+      const tplId = String(tpl.id || "default");
+      opt.value = tplId;
+      opt.textContent = tplId === "default"
+        ? t("templateDefaultOption")
+        : (tpl.is_default ? `${String(tpl.name || tplId)} ★` : String(tpl.name || tplId));
       if (opt.value === selectedTemplateId) opt.selected = true;
       sel.appendChild(opt);
     });
@@ -3273,7 +3284,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               action: "apply_quick_fill_5w1h",
-              template_id: selectedTemplateId !== "default" ? selectedTemplateId : undefined,
+              template_id: selectedTemplateId || "default",
               fields: {
                 title: String(pdfQfDraft.title || "").trim(),
                 tarikh: String(pdfQfDraft.tarikh || "").trim(),
@@ -3355,6 +3366,8 @@
     ) {
       pdfQfSurface = currentSurface;
       pdfQfJobId = currentSurface.job_id || currentJobId;
+      syncSelectedTemplateFromSurface(currentSurface);
+      renderPdfTemplateBar();
       const safeDocx = sanitizeHttpUrl(currentSurface.docx_download_url || curDm.docx_download_url);
       if (safeDocx && pdfDocxDownloadLinkEl) {
         pdfDocxDownloadLinkEl.href = safeDocx;
@@ -3373,6 +3386,8 @@
       if (surface?.mode === "minutes" && (surface.minutes_data || surface.dataModel?.minutes_data)) {
         pdfQfSurface = surface;
         pdfQfJobId = surface.job_id;
+        syncSelectedTemplateFromSurface(surface);
+        renderPdfTemplateBar();
         const safeDocx = sanitizeHttpUrl(surface.docx_download_url || surface.dataModel?.docx_download_url);
         if (safeDocx && pdfDocxDownloadLinkEl) {
           pdfDocxDownloadLinkEl.href = safeDocx;
@@ -3625,6 +3640,7 @@
       const resp = await fetch(`${API_BASE}/api/v1/canvas/${encodeURIComponent(jobId)}/surface`);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       currentSurface = await resp.json();
+      syncSelectedTemplateFromSurface(currentSurface);
       cuesState = JSON.parse(JSON.stringify(currentSurface.dataModel?.cues || []));
       initialVttText = cuesToVtt(cuesState);
       preRsiCuesSnapshot = null;
@@ -3838,7 +3854,7 @@
     }
     try {
       const payloadBody = { action: actionName, cues: cuesState, ...extra };
-      if (actionName === "generate_minutes" && selectedTemplateId && selectedTemplateId !== "default") {
+      if (actionName === "generate_minutes" && selectedTemplateId) {
         payloadBody.template_id = selectedTemplateId;
       }
       const resp = await fetch(`${API_BASE}/api/v1/canvas/${encodeURIComponent(currentJobId)}/action`, {
@@ -5545,7 +5561,7 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 action: "apply_quick_fill_5w1h",
-                template_id: selectedTemplateId !== "default" ? selectedTemplateId : undefined,
+                template_id: selectedTemplateId || "default",
                 fields: {
                   title: String(qfDraft.title || "").trim(),
                   tarikh: String(qfDraft.tarikh || "").trim(),
@@ -11490,15 +11506,23 @@
     });
   });
 
-  // Load Admin & HOD Governance Hub (standalone isolated IIFE) with cache-busting param
-  (function loadGovernanceHubScript() {
+  // Load Admin & HOD Governance Hub + Agent 3 Template Picker with cache-busting params
+  (function loadGovernanceAndPickerScripts() {
     try {
-      if (window.__plaudGovHubLoaded || document.getElementById("plaud-gov-hub-script")) return;
-      const script = document.createElement("script");
-      script.id = "plaud-gov-hub-script";
-      script.src = `${API_BASE}/static/governance-hub.js?v=20261216e`;
-      script.async = true;
-      (document.head || document.documentElement).appendChild(script);
+      if (!window.__plaudGovHubLoaded && !document.getElementById("plaud-gov-hub-script")) {
+        const script = document.createElement("script");
+        script.id = "plaud-gov-hub-script";
+        script.src = `${API_BASE}/static/governance-hub.js?v=20261216f`;
+        script.async = true;
+        (document.head || document.documentElement).appendChild(script);
+      }
+      if (!window.__plaudTemplatePickerLoaded && !document.getElementById("plaud-template-picker-script")) {
+        const tpScript = document.createElement("script");
+        tpScript.id = "plaud-template-picker-script";
+        tpScript.src = `${API_BASE}/static/template-picker.js?v=20261217b`;
+        tpScript.async = true;
+        (document.head || document.documentElement).appendChild(tpScript);
+      }
     } catch (_err) {}
   })();
 
