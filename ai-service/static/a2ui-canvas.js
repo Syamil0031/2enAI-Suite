@@ -800,8 +800,13 @@
 
     const sel = document.createElement("select");
     sel.style.cssText = "flex:1;min-width:160px;font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid var(--plaud-border);background:var(--plaud-surface);color:var(--plaud-text);";
-    const list = availableTemplates.length > 0
-      ? availableTemplates
+    const jinjaTemplates = availableTemplates.filter((tpl) => {
+      const eng = String(tpl?.engine_type || "").toLowerCase();
+      const tid = String(tpl?.id || "");
+      return eng !== "krisa_mcp" && !tid.startsWith("krisa_") && !tpl?.is_builtin_krisa;
+    });
+    const list = jinjaTemplates.length > 0
+      ? jinjaTemplates
       : [{ id: "default", name: t("templateDefaultOption"), is_default: true }];
     list.forEach((tpl) => {
       const opt = document.createElement("option");
@@ -1040,8 +1045,8 @@
     }
 
     body.plaud-a2ui-open #root {
-      width: calc(100vw - 540px) !important;
-      max-width: calc(100vw - 540px) !important;
+      width: calc(100vw - min(540px, 46vw)) !important;
+      max-width: calc(100vw - min(540px, 46vw)) !important;
       transition: width 0.2s ease;
     }
 
@@ -1049,7 +1054,7 @@
       position: fixed;
       top: 0;
       right: 0;
-      width: 540px;
+      width: min(540px, 46vw);
       max-width: 100vw;
       height: 100vh;
       background: var(--plaud-bg);
@@ -1293,8 +1298,8 @@
       flex-shrink: 0;
     }
     .a2ui-speaker-label {
-      min-width: 76px;
-      max-width: 110px;
+      min-width: 84px;
+      max-width: 168px;
       font-size: 12px;
       color: var(--plaud-text-muted);
       overflow: hidden;
@@ -1949,14 +1954,16 @@
       align-items: center;
       flex-wrap: wrap;
       gap: 6px;
-      flex-shrink: 0;
+      flex-shrink: 1;
+      max-width: 100%;
     }
     .plaud-vtt-file-left {
-      min-width: 180px;
-      flex: 1 1 180px;
+      min-width: 0;
+      flex: 1 1 140px;
       display: flex;
       align-items: center;
       gap: 10px;
+      overflow: hidden;
     }
     .plaud-vtt-file-icon {
       flex-shrink: 0;
@@ -1982,6 +1989,35 @@
     }
     .plaud-doc-cards-wrap .plaud-vtt-file-card {
       margin: 0;
+    }
+    body.plaud-a2ui-open #root main,
+    body.plaud-a2ui-open #root main .message-render,
+    body.plaud-a2ui-open #root main .markdown,
+    body.plaud-a2ui-open #root main [class*="message-content"],
+    body.plaud-a2ui-open #root main .plaud-doc-cards-wrap,
+    body.plaud-a2ui-open #root main .plaud-vtt-file-card {
+      min-width: 0 !important;
+      max-width: 100% !important;
+      box-sizing: border-box !important;
+    }
+    body.plaud-a2ui-open #root main .plaud-vtt-file-card {
+      flex-wrap: wrap !important;
+      overflow: hidden !important;
+    }
+    body.plaud-a2ui-open #root main .plaud-vtt-file-left {
+      min-width: 0 !important;
+      max-width: 100% !important;
+      flex: 1 1 100% !important;
+      overflow: hidden !important;
+    }
+    body.plaud-a2ui-open #root main .plaud-vtt-file-name {
+      min-width: 0 !important;
+      max-width: 100% !important;
+    }
+    body.plaud-a2ui-open #root main .plaud-vtt-file-actions {
+      width: 100%;
+      flex-wrap: wrap !important;
+      justify-content: flex-start;
     }
     .plaud-doc-type-badge {
       font-size: 10.5px;
@@ -2970,16 +3006,78 @@
     }
   }
 
+  let drawerOpenedLocationKey = "";
+  let drawerRouteWatchTimer = null;
+
+  function getCurrentLocationKey() {
+    try {
+      return `${window.location.pathname || ""}${window.location.search || ""}`;
+    } catch {
+      return "";
+    }
+  }
+
+  function stopDrawerRouteWatch() {
+    if (drawerRouteWatchTimer) {
+      clearInterval(drawerRouteWatchTimer);
+      drawerRouteWatchTimer = null;
+    }
+  }
+
+  function checkDrawerRouteScope() {
+    if (!isOpen || !drawerOpenedLocationKey) return;
+    const nowKey = getCurrentLocationKey();
+    if (nowKey && nowKey !== drawerOpenedLocationKey) {
+      closePanel();
+    }
+  }
+
+  function startDrawerRouteWatch() {
+    drawerOpenedLocationKey = getCurrentLocationKey();
+    stopDrawerRouteWatch();
+    drawerRouteWatchTimer = setInterval(checkDrawerRouteScope, 250);
+  }
+
   function closePanel() {
     isOpen = false;
+    drawerOpenedLocationKey = "";
+    stopDrawerRouteWatch();
     previewStopAt = null;
     if (audioEl && !audioEl.paused) {
       audioEl.pause();
+    }
+    if (typeof isRsiKamusOpen !== "undefined" && isRsiKamusOpen && typeof closeRsiKamusDrawer === "function") {
+      closeRsiKamusDrawer();
+    }
+    if (typeof isRagRefOpen !== "undefined" && isRagRefOpen && typeof closeRagRefPanel === "function") {
+      closeRagRefPanel();
     }
     clearLiveCueHighlight();
     unmountPdfPreview();
     document.body.classList.remove("plaud-a2ui-open");
   }
+
+  window.__plaudCloseCanvasDrawer = closePanel;
+  window.addEventListener("plaud:close-a2ui-drawer", () => {
+    if (isOpen) closePanel();
+  });
+  window.addEventListener("popstate", checkDrawerRouteScope);
+  window.addEventListener("hashchange", checkDrawerRouteScope);
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!isOpen) return;
+      const target = e.target;
+      if (!target || typeof target.closest !== "function") return;
+      if (
+        target.closest('[data-testid="convo-item"], [data-testid="new-chat-button"], nav a, aside a')
+      ) {
+        setTimeout(checkDrawerRouteScope, 0);
+        setTimeout(checkDrawerRouteScope, 120);
+      }
+    },
+    true
+  );
 
   function renderPdfTemplateBar() {
     if (!pdfTemplateBarHostEl) return;
@@ -3588,6 +3686,7 @@
     pdfView.style.display = "flex";
     isOpen = true;
     document.body.classList.add("plaud-a2ui-open");
+    startDrawerRouteWatch();
 
     if (currentPdfInlineUrl !== inlineUrl || !pdfIframeEl) {
       currentPdfInlineUrl = inlineUrl;
@@ -3619,6 +3718,7 @@
       vttView.style.display = "flex";
       isOpen = true;
       document.body.classList.add("plaud-a2ui-open");
+      startDrawerRouteWatch();
       if (typeof activeWaveRedrawFn === "function") {
         requestAnimationFrame(activeWaveRedrawFn);
       }
@@ -3653,6 +3753,7 @@
     statusMsg = t("loadingTranscript");
     statusType = "info";
     document.body.classList.add("plaud-a2ui-open");
+    startDrawerRouteWatch();
     renderPanel();
     try {
       const resp = await fetch(`${API_BASE}/api/v1/canvas/${encodeURIComponent(jobId)}/surface`);
@@ -4696,7 +4797,10 @@
 
               const roleSel = document.createElement("select");
               roleSel.className = "a2ui-input";
-              roleSel.style.width = "124px";
+              roleSel.style.width = "auto";
+              roleSel.style.minWidth = "146px";
+              roleSel.style.whiteSpace = "nowrap";
+              roleSel.style.flexShrink = "0";
               roleOptions.forEach((opt) => {
                 const o = document.createElement("option");
                 o.value = opt.val;
@@ -5255,6 +5359,16 @@
           pickerCloseBtn.onclick = closeInlineBar;
 
           inlineBar.append(editStartBtn, editEndBtn, pickerCloseBtn);
+          inlineBar.onkeydown = (ev) => {
+            if (ev.key === "Escape") {
+              ev.preventDefault();
+              ev.stopPropagation();
+              closeInlineBar();
+            }
+          };
+          try {
+            editStartBtn.focus({ preventScroll: true });
+          } catch {}
         };
 
         tsMenuBtn.onclick = () => {
@@ -7911,9 +8025,40 @@
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      if (isQueueOpen) closeQueuePanel();
-      if (isRagSearchOpen) closeRagSearchPanel();
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    // 1. Let RSI Kamus 2-step delete cancel take precedence over closing the drawer
+    if (isRsiKamusOpen) {
+      if (rsiPendingDeleteKey && !rsiDeletingKey) return;
+      e.preventDefault();
+      closeRsiKamusDrawer();
+      return;
+    }
+    // 2. Close any open inline timestamp editor bar inside A2UI Transcript Editor first
+    const openTsBar = panel ? panel.querySelector(".a2ui-ts-inline-bar.open") : null;
+    if (openTsBar) {
+      openTsBar.classList.remove("open");
+      openTsBar.textContent = "";
+      e.preventDefault();
+      return;
+    }
+    if (isRagRefOpen) {
+      e.preventDefault();
+      closeRagRefPanel();
+      return;
+    }
+    if (isQueueOpen) {
+      e.preventDefault();
+      closeQueuePanel();
+      return;
+    }
+    if (isRagSearchOpen) {
+      e.preventDefault();
+      closeRagSearchPanel();
+      return;
+    }
+    if (isOpen) {
+      e.preventDefault();
+      closePanel();
     }
   });
 
@@ -8036,6 +8181,7 @@
   function toggleQueuePanel() {
     isQueueOpen = !isQueueOpen;
     if (isQueueOpen) {
+      if (isOpen) closePanel();
       closeRagSearchPanel();
     }
     renderQueuePanel();
@@ -8086,7 +8232,7 @@
       renderRagSearchPanel();
     }
     if (isOpen && activePanelView === "vtt" && currentSurface) {
-      renderPanel();
+      renderPanelPreserveScroll();
     }
 
     // Update chat-embedded VTT preview headers & download cards in-place
@@ -8654,7 +8800,14 @@
       if (!kind) return;
       const isRunning = INLINE_RUNNING_RE.test(rawVal) || (!INLINE_DONE_RE.test(rawVal) && /_action/i.test(rawVal));
       const cleanLabel = getInlineActionLabel(kind, isRunning);
-      if (cleanLabel) {
+      const ownerBtn = parentEl.closest("button");
+      const alreadyLabeledInBtn = ownerBtn
+        ? Array.from(ownerBtn.querySelectorAll(`[data-plaud-action-kind="${kind}"]`)).find((el) => el !== parentEl)
+        : null;
+      if (alreadyLabeledInBtn) {
+        tNode.nodeValue = "";
+        parentEl.setAttribute("aria-hidden", "true");
+      } else if (cleanLabel) {
         tNode.nodeValue = cleanLabel;
       }
       parentEl.dataset.plaudActionKind = kind;
@@ -11370,6 +11523,7 @@
   function toggleRagSearchPanel() {
     isRagSearchOpen = !isRagSearchOpen;
     if (isRagSearchOpen) {
+      if (isOpen) closePanel();
       closeQueuePanel();
       updateRagSearchPanelOffset();
       ragSearchPanel.classList.add("open");
@@ -11529,14 +11683,13 @@
     subEl.className = "plaud-q-subtitle";
     subEl.textContent = t("ragSearchSubtitle");
     titleGroup.append(titleEl, subEl);
-    if (ragSearchScope) {
-      const scopeBadge = document.createElement("span");
-      scopeBadge.className = "plaud-rag-search-badge";
-      scopeBadge.style.display = "inline-block";
-      scopeBadge.style.marginTop = "6px";
-      scopeBadge.textContent = `Scope: ${formatRagScopeLabel(ragSearchScope)}`;
-      titleGroup.appendChild(scopeBadge);
-    }
+    const activeScope = ragSearchScope || "GLOBAL";
+    const scopeBadge = document.createElement("span");
+    scopeBadge.className = "plaud-rag-search-badge";
+    scopeBadge.style.display = "inline-block";
+    scopeBadge.style.marginTop = "6px";
+    scopeBadge.textContent = `Scope: ${formatRagScopeLabel(activeScope)}`;
+    titleGroup.appendChild(scopeBadge);
 
     const actions = document.createElement("div");
     actions.className = "plaud-q-actions";
@@ -11646,7 +11799,16 @@
 
         const snippetEl = document.createElement("p");
         snippetEl.className = "plaud-rag-search-snippet";
-        snippetEl.textContent = String(item?.snippet || "");
+        const rawSnippet = String(item?.snippet || "").trim().replace(/\s+/g, " ");
+        let displaySnippet = rawSnippet;
+        if (displaySnippet && !/[.!?…"”]$/.test(displaySnippet)) {
+          const lastSpace = displaySnippet.lastIndexOf(" ");
+          if (lastSpace > 24) {
+            displaySnippet = displaySnippet.slice(0, lastSpace).replace(/[,;:\-–—]+$/, "");
+          }
+          displaySnippet += "…";
+        }
+        snippetEl.textContent = displaySnippet;
 
         card.append(head, snippetEl);
 

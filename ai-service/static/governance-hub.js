@@ -1096,6 +1096,13 @@
         if (rBtn) rBtn.click();
         else rPanel.classList.remove("open");
       }
+      // Close A2UI Canvas right-side drawer (PDF Preview / Transcript Editor) so Governance Hub gets full width
+      try {
+        if (typeof window.__plaudCloseCanvasDrawer === "function") {
+          window.__plaudCloseCanvasDrawer();
+        }
+        window.dispatchEvent(new CustomEvent("plaud:close-a2ui-drawer"));
+      } catch (_) {}
     }
 
     function ensureRailButton() {
@@ -2191,7 +2198,7 @@
       const prevBtn = document.createElement("button");
       prevBtn.type = "button";
       prevBtn.className = "plaud-gov-btn plaud-gov-btn-sm";
-      prevBtn.textContent = "Preview";
+      prevBtn.textContent = "Pratonton";
       prevBtn.addEventListener("click", function () {
         openPreviewModal(tpl);
       });
@@ -2201,7 +2208,7 @@
         const defBtn = document.createElement("button");
         defBtn.type = "button";
         defBtn.className = "plaud-gov-btn plaud-gov-btn-sm";
-        defBtn.textContent = "Set Default";
+        defBtn.textContent = "Jadikan Lalai";
         defBtn.addEventListener("click", async function () {
           try {
             await apiFetch("/api/v1/templates/" + encodeURIComponent(tpl.id) + "/set-default", {
@@ -2388,39 +2395,60 @@
         "</div>";
       right.appendChild(metaBox);
 
-      const vars =
-        (state.previewMeta && state.previewMeta.fields_schema) || tpl.fields_schema || [];
-      const varTitle = document.createElement("div");
-      varTitle.style.cssText = "font-size:12.5px;font-weight:600;color:var(--gov-text);";
-      varTitle.textContent = "Pemboleh Ubah Jinja2 (" + vars.length + ") — klik untuk salin:";
-      right.appendChild(varTitle);
+      const isKrisa =
+        String(tpl.engine_type || "").toLowerCase() === "krisa_mcp" ||
+        String(tpl.id || "").indexOf("krisa_") === 0 ||
+        Boolean(tpl.is_builtin_krisa);
 
-      const varWrap = document.createElement("div");
-      varWrap.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
-      vars.forEach(function (v) {
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "plaud-gov-var-chip";
-        const token = "{{ " + v + " }}";
-        chip.textContent = token;
-        chip.title = "Klik untuk salin " + token;
-        chip.addEventListener("click", function () {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(token).catch(function () {});
-          }
-          showToast("Disalin: " + token, "info");
+      if (isKrisa) {
+        const krisaReadOnlyWrap = document.createElement("div");
+        krisaReadOnlyWrap.style.cssText = "display:flex;flex-direction:column;gap:6px;";
+        const krisaPill = document.createElement("span");
+        krisaPill.className = "plaud-gov-badge";
+        krisaPill.style.cssText =
+          "align-self:flex-start;background:rgba(37,99,235,0.14);color:#2563eb;border:1px solid rgba(37,99,235,0.32);font-weight:600;";
+        krisaPill.textContent = "KRISA MCP (Read-Only)";
+        const krisaNote = document.createElement("div");
+        krisaNote.style.cssText = "font-size:12px;color:var(--gov-text-muted);line-height:1.45;";
+        krisaNote.textContent =
+          "Templat rasmi KRISA (JDN) terbina dalam (baca sahaja). Digunakan terus oleh Agent 3 melalui enjin KRISA MCP.";
+        krisaReadOnlyWrap.append(krisaPill, krisaNote);
+        right.appendChild(krisaReadOnlyWrap);
+      } else {
+        const vars =
+          (state.previewMeta && state.previewMeta.fields_schema) || tpl.fields_schema || [];
+        const varTitle = document.createElement("div");
+        varTitle.style.cssText = "font-size:12.5px;font-weight:600;color:var(--gov-text);";
+        varTitle.textContent = "Pemboleh Ubah Jinja2 (" + vars.length + ") — klik untuk salin:";
+        right.appendChild(varTitle);
+
+        const varWrap = document.createElement("div");
+        varWrap.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
+        vars.forEach(function (v) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "plaud-gov-var-chip";
+          const token = "{{ " + v + " }}";
+          chip.textContent = token;
+          chip.title = "Klik untuk salin " + token;
+          chip.addEventListener("click", function () {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(token).catch(function () {});
+            }
+            showToast("Disalin: " + token, "info");
+          });
+          varWrap.appendChild(chip);
         });
-        varWrap.appendChild(chip);
-      });
-      right.appendChild(varWrap);
+        right.appendChild(varWrap);
+      }
 
       const actRow = document.createElement("div");
       actRow.style.cssText = "display:flex;flex-direction:column;gap:8px;margin-top:auto;padding-top:12px;";
-      if (hasPermission("can_set_default_template") && !tpl.is_default) {
+      if (hasPermission("can_set_default_template") && !tpl.is_default && !isKrisa) {
         const setDefBtn = document.createElement("button");
         setDefBtn.type = "button";
         setDefBtn.className = "plaud-gov-btn plaud-gov-btn-primary";
-        setDefBtn.textContent = "Jadikan Default";
+        setDefBtn.textContent = "Jadikan Lalai";
         setDefBtn.addEventListener("click", async function () {
           try {
             await apiFetch("/api/v1/templates/" + encodeURIComponent(tpl.id) + "/set-default", {
@@ -2467,6 +2495,26 @@
           target.closest('[data-plaud-rag-search-btn="true"]') ||
           target.closest('nav a, aside a, [data-testid="convo-item"], [data-testid="new-chat-button"]')
         ) {
+          closePanel();
+        }
+      },
+      true
+    );
+
+    // Escape key dismissal: close Template Vault preview modal first, then Governance Hub
+    document.addEventListener(
+      "keydown",
+      function (e) {
+        if (e.key !== "Escape") return;
+        if (previewModalEl || state.previewTemplate) {
+          e.preventDefault();
+          e.stopPropagation();
+          closePreviewModal();
+          return;
+        }
+        if (state.open) {
+          e.preventDefault();
+          e.stopPropagation();
           closePanel();
         }
       },

@@ -15,6 +15,7 @@ Tests:
 import os
 import sys
 import json
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch, AsyncMock
 
@@ -38,6 +39,35 @@ from pdf_generator import make_numbered_canvas, build_meeting_pdf
 from docx_generator import build_meeting_docx
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+
+_MODULE_TMP_OUT = None
+_MODULE_PATCHERS = []
+
+
+def setUpModule():
+    """Isolate all generated PDF/DOCX test artifacts into a temporary directory."""
+    global _MODULE_TMP_OUT, _MODULE_PATCHERS
+    _MODULE_TMP_OUT = tempfile.TemporaryDirectory(prefix="test_prod_verif_")
+    tmp_pdf_dir = os.path.join(_MODULE_TMP_OUT.name, "generated_pdfs")
+    tmp_docx_dir = os.path.join(_MODULE_TMP_OUT.name, "generated_docs")
+    os.makedirs(tmp_pdf_dir, exist_ok=True)
+    os.makedirs(tmp_docx_dir, exist_ok=True)
+    _MODULE_PATCHERS = [
+        patch.object(main, "PDF_DIR", tmp_pdf_dir),
+        patch.object(main, "DOCX_DIR", tmp_docx_dir),
+    ]
+    for p in _MODULE_PATCHERS:
+        p.start()
+
+
+def tearDownModule():
+    global _MODULE_TMP_OUT, _MODULE_PATCHERS
+    for p in reversed(_MODULE_PATCHERS):
+        p.stop()
+    _MODULE_PATCHERS = []
+    if _MODULE_TMP_OUT is not None:
+        _MODULE_TMP_OUT.cleanup()
+        _MODULE_TMP_OUT = None
 
 
 class TestBenchmarkOverfittingElimination(unittest.TestCase):

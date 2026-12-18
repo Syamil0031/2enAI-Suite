@@ -24,6 +24,8 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from mcp.server.mcpserver import MCPServer
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from drawio_engine import (
     FlowchartDiagramSpec,
@@ -36,8 +38,14 @@ from drawio_engine import (
 from thesis_docx_exporter import ThesisDocumentRequest, export_thesis_docx
 
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
+_ACTIVE_PORT = int(os.getenv("DRAWIO_MCP_PORT", "8004"))
 
 mcp = MCPServer("2enai-drawio-thesis")
+
+
+@mcp.custom_route("/health", methods=["GET"])
+async def health_check(request: Request) -> JSONResponse:
+    return JSONResponse({"status": "ok", "service": "drawio-thesis", "port": _ACTIVE_PORT})
 
 
 @mcp.tool()
@@ -161,6 +169,9 @@ def main() -> None:
     parser.add_argument("--host", type=str, default=os.getenv("DRAWIO_MCP_HOST", "0.0.0.0"), help="HTTP bind host")
     parser.add_argument("--port", type=int, default=int(os.getenv("DRAWIO_MCP_PORT", "8004")), help="HTTP port")
     args = parser.parse_args()
+
+    global _ACTIVE_PORT
+    _ACTIVE_PORT = args.port
 
     if args.stdio:
         mcp.run(transport="stdio")

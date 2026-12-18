@@ -462,9 +462,38 @@
       closeBtn.addEventListener("click", closePreviewModal);
       foot.appendChild(closeBtn);
 
+      box.tabIndex = -1;
       box.append(hdr, body, foot);
       modalEl.appendChild(box);
       document.body.appendChild(modalEl);
+      try {
+        box.focus({ preventScroll: true });
+      } catch (_) {}
+    }
+
+    function applyChatScrollClearance(active) {
+      if (!document.body) return;
+      document.body.classList.toggle("plaud-agent3-picker-mounted", Boolean(active));
+      let styleTag = document.getElementById("plaud-tp-clearance-css");
+      if (active) {
+        if (!styleTag) {
+          styleTag = document.createElement("style");
+          styleTag.id = "plaud-tp-clearance-css";
+          styleTag.textContent = [
+            "body.plaud-agent3-picker-mounted main .overflow-y-auto > div:last-child,",
+            "body.plaud-agent3-picker-mounted main [role='presentation'] .overflow-y-auto {",
+            "  padding-bottom: 52px !important;",
+            "}",
+            "body.plaud-agent3-picker-mounted button[aria-label*='scroll' i],",
+            "body.plaud-agent3-picker-mounted button[aria-label*='bottom' i] {",
+            "  margin-bottom: 48px !important;",
+            "}",
+          ].join("\n");
+          document.head.appendChild(styleTag);
+        }
+      } else if (styleTag) {
+        styleTag.remove();
+      }
     }
 
     function unmountBar() {
@@ -478,6 +507,7 @@
       statusEl = null;
       previewBtnEl = null;
       state.mounted = false;
+      applyChatScrollClearance(false);
       closePreviewModal();
     }
 
@@ -529,6 +559,7 @@
       barEl.append(lbl, selectEl, engineBadgeEl, previewBtnEl, statusEl);
       form.parentElement.insertBefore(barEl, form);
       state.mounted = true;
+      applyChatScrollClearance(true);
       console.debug("[2enAI TemplatePicker] Mounted on Agent 3 (Template Builder)", {
         path: window.location.pathname,
       });
@@ -540,9 +571,17 @@
       }
     }
 
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && modalEl) closePreviewModal();
-    });
+    document.addEventListener(
+      "keydown",
+      function (e) {
+        if (e.key === "Escape" && modalEl) {
+          e.preventDefault();
+          e.stopPropagation();
+          closePreviewModal();
+        }
+      },
+      true
+    );
 
     window.addEventListener("2enai:templates-updated", function () {
       fetchPublicTemplates();

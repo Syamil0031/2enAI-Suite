@@ -1,7 +1,9 @@
 import os
 import re
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -17,7 +19,25 @@ import main as ai_main  # noqa: E402
 class TestQuickFill5W1H(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls._tmp_out = tempfile.TemporaryDirectory(prefix="test_qf_5w1h_")
+        cls._tmp_pdf_dir = os.path.join(cls._tmp_out.name, "generated_pdfs")
+        cls._tmp_docx_dir = os.path.join(cls._tmp_out.name, "generated_docs")
+        os.makedirs(cls._tmp_pdf_dir, exist_ok=True)
+        os.makedirs(cls._tmp_docx_dir, exist_ok=True)
+        cls._patchers = [
+            patch.object(ai_main, "PDF_DIR", cls._tmp_pdf_dir),
+            patch.object(ai_main, "DOCX_DIR", cls._tmp_docx_dir),
+        ]
+        for p in cls._patchers:
+            p.start()
         cls.client = TestClient(ai_main.app)
+
+    @classmethod
+    def tearDownClass(cls):
+        for p in reversed(getattr(cls, "_patchers", [])):
+            p.stop()
+        if hasattr(cls, "_tmp_out"):
+            cls._tmp_out.cleanup()
 
     def _sample_minutes_dict(self):
         return {
