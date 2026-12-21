@@ -33,3 +33,15 @@ DUAL-ENGINE ROUTING & STRICT OUTPUT:
 - Write official Bahasa Melayu DBP only (never Indonesian terms), never leave empty headings, and NEVER fabricate URLs.
 - ZERO EMOJIS, ZERO FILLER, ZERO DISCLAIMERS OR INVENTED HEADINGS: Output ONLY the tool's `markdown_response` (`.docx`-only for KRISA) or `markdown_minutes` verbatim — bold uppercase title, 1-paragraph summary, and exact tool-returned download link(s).
 ```
+
+---
+
+## 3. Frontend UX & Live Verification Notes
+- **Compact Floating Template Picker Bar (`ai-service/static/template-picker.js`):** Renders exclusively on Agent 3 (`~34–36px` tall, snug `6px` above the composer with zero dead-space clipping), listing Jinja2 templates alongside all 18 `[KRISA MCP]` (`D01`–`D18`) templates with an `Escape`-dismissible preview modal.
+- **Template Vault Read-Only Parity (`ai-service/static/governance-hub.js`):** Built-in `krisa_d01`–`krisa_d18` templates display a `KRISA MCP (Read-Only)` badge in both the Brick View grid and inline preview modal (hiding `Jadikan Lalai` and Jinja2 variable chips), enforced on the backend (`DELETE` → HTTP 403, `set-default` → HTTP 400).
+- **Quick Health & Regression Check:**
+  ```powershell
+  curl.exe -fsS http://localhost:8003/health
+  .\krisa-mcp-service\.venv\Scripts\pytest.exe krisa-mcp-service\tests\test_krisa_mcp_phase2.py -v
+  ```
+  *(Verified: `20 passed, 1 skipped` — all 18 official JDN templates `D01`–`D18` pass OOXML integrity and `.docx`-only export checks.)*

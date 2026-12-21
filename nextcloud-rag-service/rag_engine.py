@@ -17,7 +17,7 @@ import re
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import chromadb
 import docx
@@ -27,6 +27,22 @@ from pypdf import PdfReader
 from webdav_sync import NextcloudWebDAVSync
 
 logger = logging.getLogger("nextcloud-rag.engine")
+
+CANONICAL_DEPARTMENTS = ("GLOBAL", "BA_SA", "QA", "PM", "DEV")
+VALID_DEPARTMENT_SET = set(CANONICAL_DEPARTMENTS)
+ALLOWED_INGEST_EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
+
+
+def trim_snippet_word_boundary(text: str, max_chars: int = 360) -> str:
+    """Trim snippet cleanly on a word boundary and append ellipsis when truncated."""
+    cleaned = " ".join((text or "").split()).strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    cut = cleaned[:max_chars]
+    last_sp = cut.rfind(" ")
+    if last_sp > max_chars // 2:
+        cut = cut[:last_sp]
+    return cut.rstrip(" ,;:-–—") + "…"
 
 
 def extract_text_from_bytes(filename: str, data: bytes) -> str:
@@ -55,7 +71,7 @@ def extract_text_from_bytes(filename: str, data: bytes) -> str:
                     parts.append(" | ".join(cells))
         return "\n".join(parts).strip()
 
-    if ext == ".txt":
+    if ext in (".txt", ".md"):
         return data.decode("utf-8", errors="ignore").strip()
 
     return ""
@@ -126,6 +142,46 @@ class NextcloudRAGEngine:
             name="minutes_style_fewshot",
             metadata={"hnsw:space": "cosine"},
         )
+        self.backfill_legacy_department_metadata()
+
+    def backfill_legacy_department_metadata(self) -> int:
+        """
+        Idempotent startup backfill: tag any legacy chunks in the archive collection
+        that lack `department_id` or `is_global` as GLOBAL (`is_global=True`) so
+        legacy synced PDFs remain searchable under strict ChromaDB `where` filters.
+        Never touches `minutes_style_fewshot`.
+        """
+        updated = 0
+        try:
+            if not hasattr(self._collection, "get") or not hasattr(self._collection, "update"):
+                return 0
+            total = int(self._collection.count())
+            if total <= 0:
+                return 0
+            res = self._collection.get(include=["metadatas"])
+            ids = res.get("ids") or []
+            metas = res.get("metadatas") or []
+            upd_ids: List[str] = []
+            upd_metas: List[Dict[str, Any]] = []
+            for cid, meta in zip(ids, metas):
+                m = dict(meta or {})
+                dept = str(m.get("department_id") or "").strip().upper()
+                has_is_global = "is_global" in m and isinstance(m["is_global"], bool)
+                if not dept or not has_is_global:
+                    eff_dept = dept if dept in VALID_DEPARTMENT_SET else "GLOBAL"
+                    m["department_id"] = eff_dept
+                    m["is_global"] = eff_dept == "GLOBAL"
+                    if "doc_type" not in m:
+                        m["doc_type"] = "minutes"
+                    upd_ids.append(cid)
+                    upd_metas.append(m)
+            if upd_ids:
+                self._collection.update(ids=upd_ids, metadatas=upd_metas)
+                updated = len(upd_ids)
+                logger.info("Backfilled legacy department metadata on %d ChromaDB chunks -> GLOBAL", updated)
+        except Exception as exc:
+            logger.debug("Legacy department metadata backfill skipped: %s", exc)
+        return updated
 
     def _init_db(self) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self.state_db_path)), exist_ok=True)
@@ -279,6 +335,8 @@ class NextcloudRAGEngine:
                             "source_path": source_path,
                             "department_id": dept_id,
                             "is_global": bool(is_global),
+                            "doc_type": "minutes",
+                            "uploaded_by": "nextcloud_sync",
                             "nextcloud_url": web_url,
                             "chunk_index": idx,
                             "total_chunks": len(chunks),
@@ -329,36 +387,70 @@ class NextcloudRAGEngine:
         """
         Map a Nextcloud folder path to (department_id, is_global):
           - /Global/... -> ("GLOBAL", True)
-          - /Jabatan/<DEPT_CODE>/... -> ("<DEPT_CODE>", False)
+          - /Jabatan/<DEPT_CODE>/... or /Arkib_Jabatan/<DEPT_CODE>/... -> ("<DEPT_CODE>", False)
+          - Any path segment matching a canonical department code (BA_SA, QA, PM, DEV) -> (CODE, False)
           - /Minit_Mesyuarat/... (default) -> ("GLOBAL", True)
         """
         norm = "/" + str(source_path or "").replace("\\", "/").strip("/")
         parts = [p for p in norm.split("/") if p]
         if len(parts) >= 1 and parts[0].lower() == "global":
             return "GLOBAL", True
-        if len(parts) >= 2 and parts[0].lower() == "jabatan":
+        if len(parts) >= 2 and parts[0].lower() in ("jabatan", "arkib_jabatan", "departments"):
             dept_code = re.sub(r"[^A-Za-z0-9_\-]+", "_", parts[1].strip()).upper()
-            if dept_code:
+            if dept_code and dept_code != "GLOBAL":
                 return dept_code, False
+        # Inspect directory segments (excluding filename) for canonical department codes
+        for seg in parts[:-1]:
+            code = seg.strip().upper()
+            if code in VALID_DEPARTMENT_SET and code != "GLOBAL":
+                return code, False
         return "GLOBAL", True
 
     @staticmethod
     def build_department_where_filter(
         user_role: Optional[str] = None,
         user_dept_code: Optional[str] = None,
+        department_filter: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """
-        Build ChromaDB `where` filter for RBAC isolation:
-          - admin (or None in legacy unauthenticated mode): None (all documents)
-          - hod / staff with dept: {"$or": [{"department_id": {"$eq": dept}}, {"is_global": {"$eq": True}}]}
-          - hod / staff without dept: {"is_global": {"$eq": True}}
+        Build ChromaDB `where` filter for strict RBAC isolation:
+          - admin (or None in legacy unauthenticated mode):
+              * None if no department_filter (searches all departments + GLOBAL)
+              * {"department_id": {"$eq": dept_filter}} if department_filter is provided
+          - hod / staff:
+              * If department_filter == "GLOBAL" -> {"is_global": {"$eq": True}}
+              * If department_filter == user_dept -> {"department_id": {"$eq": user_dept}}
+              * Default (no filter): {"$or": [{"department_id": {"$eq": dept}}, {"is_global": {"$eq": True}}]}
+              * No user dept: {"is_global": {"$eq": True}}
         """
+        filt = str(department_filter or "").strip().upper()
+        if filt in ("ALL", "NONE"):
+            filt = ""
+
         if user_role is None:
+            if filt == "GLOBAL":
+                return {"is_global": {"$eq": True}}
+            if filt:
+                return {"department_id": {"$eq": filt}}
             return None
+
         role = str(user_role).strip().lower()
         if role == "admin":
+            if filt == "GLOBAL":
+                return {"is_global": {"$eq": True}}
+            if filt:
+                return {"department_id": {"$eq": filt}}
             return None
+
         dept = str(user_dept_code or "").strip().upper()
+        if dept == "GLOBAL":
+            dept = ""
+
+        if filt == "GLOBAL":
+            return {"is_global": {"$eq": True}}
+        if filt and dept and filt == dept:
+            return {"department_id": {"$eq": dept}}
+
         if dept:
             return {
                 "$or": [
@@ -376,8 +468,10 @@ class NextcloudRAGEngine:
         is_global: Optional[bool] = None,
         source_path: str = "",
         nextcloud_url: str = "",
+        doc_type: str = "reference",
+        uploaded_by: str = "",
     ) -> int:
-        """Index raw text chunks directly with standardized Phase 1 RAG+ metadata."""
+        """Index raw text chunks directly with standardized department metadata."""
         chunks = chunk_text(text, self.chunk_size, self.chunk_overlap)
         if not chunks:
             return 0
@@ -393,6 +487,9 @@ class NextcloudRAGEngine:
         else:
             dept_val = str(department_id).strip().upper() or "GLOBAL"
             global_val = bool(is_global)
+
+        clean_doc_type = str(doc_type or "reference").strip().lower() or "reference"
+        clean_uploaded_by = str(uploaded_by or "").strip().lower()
 
         ids: List[str] = []
         embeddings: List[List[float]] = []
@@ -410,6 +507,8 @@ class NextcloudRAGEngine:
                     "source_path": source_path,
                     "department_id": dept_val,
                     "is_global": global_val,
+                    "doc_type": clean_doc_type,
+                    "uploaded_by": clean_uploaded_by,
                     "nextcloud_url": nextcloud_url,
                     "chunk_index": idx,
                     "total_chunks": len(chunks),
@@ -424,19 +523,30 @@ class NextcloudRAGEngine:
         )
         return len(chunks)
 
+    def delete_document(self, filename: str) -> None:
+        """Remove all chunks belonging to filename from the archive collection (never touches style memory)."""
+        clean = os.path.basename(str(filename or "").strip())
+        if clean:
+            self._collection.delete(where={"source_file": clean})
+
     def search_documents(
         self,
         query: str,
         top_k: int = 5,
         user_role: Optional[str] = None,
         user_dept_code: Optional[str] = None,
+        department_filter: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Embed user query via Ollama and query ChromaDB for top_k grounded excerpts with RBAC filtering."""
+        """Embed user query via Ollama and query ChromaDB for top_k grounded excerpts with strict RBAC filtering."""
         total = self.total_indexed_chunks()
         if total == 0 or not query.strip():
             return []
 
-        where_filter = self.build_department_where_filter(user_role=user_role, user_dept_code=user_dept_code)
+        where_filter = self.build_department_where_filter(
+            user_role=user_role,
+            user_dept_code=user_dept_code,
+            department_filter=department_filter,
+        )
         n_results = max(1, min(int(top_k), total))
         query_emb = self.embed_text(query.strip())
         query_kwargs: Dict[str, Any] = {
@@ -458,7 +568,7 @@ class NextcloudRAGEngine:
             score = round(max(0.0, 1.0 - float(dist)), 4)
             m = meta or {}
             fname = m.get("filename") or m.get("source_file") or "unknown"
-            dept = m.get("department_id") or "GLOBAL"
+            dept = str(m.get("department_id") or "GLOBAL").strip().upper()
             src_path = m.get("source_path") or f"/Minit_Mesyuarat/{fname}"
             results.append(
                 {
@@ -466,12 +576,14 @@ class NextcloudRAGEngine:
                     "filename": fname,
                     "department_id": dept,
                     "is_global": bool(m.get("is_global", dept == "GLOBAL")),
+                    "doc_type": str(m.get("doc_type") or "minutes"),
+                    "uploaded_by": str(m.get("uploaded_by") or ""),
                     "source_path": src_path,
                     "nextcloud_url": m.get("nextcloud_url", ""),
                     "chunk_index": int(m.get("chunk_index", 0)),
                     "score": score,
                     "excerpt": doc_txt,
-                    "snippet": doc_txt[:400],
+                    "snippet": trim_snippet_word_boundary(doc_txt, max_chars=360),
                 }
             )
         return results
@@ -492,6 +604,7 @@ class NextcloudRAGEngine:
         top_k: int = 3,
         user_role: Optional[str] = None,
         user_dept_code: Optional[str] = None,
+        department_filter: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Lightweight semantic search for past meeting minutes references in `nextcloud_minit_mesyuarat`.
@@ -502,7 +615,11 @@ class NextcloudRAGEngine:
         if total == 0 or not clean_query:
             return []
 
-        where_filter = self.build_department_where_filter(user_role=user_role, user_dept_code=user_dept_code)
+        where_filter = self.build_department_where_filter(
+            user_role=user_role,
+            user_dept_code=user_dept_code,
+            department_filter=department_filter,
+        )
         limit = max(1, min(int(top_k), 10))
         fetch_n = max(1, min(total, max(limit * 6, limit + 12)))
         query_emb = self.embed_text(clean_query[:600], timeout=45.0)

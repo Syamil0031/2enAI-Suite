@@ -28,14 +28,310 @@
       "Lain-lain": "#6b7280",
     };
     const CAPABILITIES = [
-      { key: "can_edit_ai_config", label: "Edit AI Config & Permissions" },
-      { key: "can_upload_templates", label: "Muat Naik Templat (.docx)" },
-      { key: "can_delete_templates", label: "Padam Templat" },
-      { key: "can_set_default_template", label: "Tetapkan Templat Lalai" },
-      { key: "can_preview_templates", label: "Pratonton Templat (PDF)" },
-      { key: "can_use_drawio_mcp", label: "Guna Draw.io MCP" },
-      { key: "can_export_thesis", label: "Eksport Dokumen Tesis" },
+      { key: "can_edit_ai_config", ms: "Edit Konfigurasi AI & Kebenaran", en: "Edit AI Config & Permissions" },
+      { key: "can_upload_templates", ms: "Muat Naik Templat (.docx)", en: "Upload Templates (.docx)" },
+      { key: "can_delete_templates", ms: "Padam Templat", en: "Delete Templates" },
+      { key: "can_set_default_template", ms: "Tetapkan Templat Lalai", en: "Set Default Template" },
+      { key: "can_preview_templates", ms: "Pratonton Templat (PDF)", en: "Preview Templates (PDF)" },
+      { key: "can_use_drawio_mcp", ms: "Guna Draw.io MCP", en: "Use Draw.io MCP" },
+      { key: "can_export_thesis", ms: "Eksport Dokumen Tesis", en: "Export Thesis Document" },
     ];
+
+    const DEFAULT_DEPARTMENTS = [
+      { code: "GLOBAL", name: "Global (All Departments)" },
+      { code: "BA_SA", name: "Business & System Analyst" },
+      { code: "QA", name: "Quality Assurance" },
+      { code: "PM", name: "Project Management" },
+      { code: "DEV", name: "Software Development" },
+    ];
+
+    const USE_CASES = [
+      { key: "rag_plus", ms: "Carian Pengetahuan RAG+", en: "RAG+ Knowledge Search" },
+      { key: "auto_redact_pdf", ms: "Penapisan Automatik PDF", en: "Auto-Redact PDF" },
+      { key: "doc_compliance_diff", ms: "Perbandingan Pematuhan Dokumen", en: "Doc Compliance Diff" },
+      { key: "exec_summary_translate", ms: "Ringkasan Eksekutif & Terjemahan", en: "Exec Summary & Translate" },
+      { key: "rfp_compliance", ms: "Matriks Pematuhan RFP", en: "RFP Compliance Matrix" },
+      { key: "scope_creep_cr", ms: "Perubahan Skop & CR", en: "Scope Creep & CR" },
+      { key: "uat_bug_triage", ms: "Pengujian UAT & Pepijat", en: "UAT & Bug Triage" },
+      { key: "brd_srs_sds_draft", ms: "Draf BRD / SRS / SDS", en: "BRD / SRS / SDS Draft" },
+      { key: "sop_iso_audit", ms: "Audit SOP & ISO", en: "SOP & ISO Audit" },
+      { key: "krisa_mcp", ms: "Penjana KRISA MCP", en: "KRISA MCP Generator" },
+    ];
+
+    const JINJA_STARTER_CHIPS = [
+      "{{ tajuk_projek }}",
+      "{{ tarikh }}",
+      "{{ ringkasan_eksekutif }}",
+      "{% for item in senarai_tindakan %}",
+    ];
+
+    const BUILTIN_REDACT_RULES = [
+      { key: "mykad_ic", ms: "MyKad / No. KP Malaysia", en: "Malaysian MyKad / NRIC" },
+      { key: "bank_account", ms: "No. Akaun Bank (Maybank, CIMB, dll.)", en: "Bank Account Numbers (MY)" },
+      { key: "phone_my", ms: "Nombor Telefon Malaysia (+60 / 01x)", en: "Malaysian Phone Numbers" },
+      { key: "email", ms: "Alamat E-mel", en: "Email Addresses" },
+      { key: "address_my", ms: "Alamat & Poskod Malaysia", en: "Malaysian Street Addresses" },
+    ];
+
+    const I18N = {
+      ms: {
+        hubTitle: "Hab Tadbir Urus Admin & HOD",
+        tabAdmin: "Admin: Konfigurasi AI & Matriks",
+        tabVault: "HOD: Bilik Kebal Templat",
+        tabRedact: "Auto-Redact PDF",
+        redactToolTitle: "Penapisan Automatik PDF (0 VRAM — Scrub Teks Kekal)",
+        redactDropIdle: "Pilih fail PDF (Maks 25 MB) untuk tapisan kekal data sensitif",
+        redactBtn: "Tapis PDF Sekarang",
+        redactRunning: "Menapis PDF...",
+        redactDisabledNote: "Use-case 'auto_redact_pdf' dinyahaktifkan untuk jabatan anda.",
+        redactTotalLabel: "Jumlah Tapisan",
+        redactVerifiedBadge: "Teks Disahkan Dipadam Kekal ✓",
+        redactPreviewBtn: "Pratonton PDF Ditapis",
+        redactDownloadBtn: "Muat Turun PDF Ditapis",
+        redactRulesTitle: "Peraturan Penapisan PII & Kata Kunci Tersuai",
+        redactReadOnly: "Baca sahaja — hanya Admin atau HOD QA boleh mengubah peraturan penapisan.",
+        redactCustomLabel: "Label",
+        redactCustomPattern: "Kata Kunci / Regex",
+        redactIsRegex: "Regex",
+        redactAddRule: "Tambah",
+        redactSaveRules: "Simpan Peraturan",
+        redactSavedOk: "Peraturan penapisan PDF berjaya disimpan.",
+        redactNoCustom: "Tiada peraturan tersuai ditambah.",
+        close: "Tutup",
+        loading: "Memuatkan konfigurasi tadbir urus...",
+        readOnlyBanner: "Mod Baca Sahaja: Peranan ini tidak mempunyai kebenaran untuk mengubah konfigurasi tadbir urus.",
+        aiCfgTitle: "Konfigurasi AI & Enjin Dokumen",
+        defaultLang: "Bahasa Lalai (Default Language)",
+        pdfEngine: "Enjin Penjanaan PDF",
+        defaultModel: "Model LLM Lalai",
+        defaultTemplate: "Templat Dokumen Lalai",
+        builtInFormat: "Format Rasmi Terbina Dalam (SV / DBP)",
+        strictMalay: "Ketatkan Bahasa Melayu Malaysia (Piawaian DBP)",
+        permMatrixTitle: "Matriks Kebenaran Peranan (HOD & Staff)",
+        capability: "Keupayaan",
+        saveSettings: "Simpan Tetapan",
+        saving: "Menyimpan...",
+        savedSettings: "Tetapan tadbir urus berjaya disimpan.",
+        useCaseMatrixTitle: "Matriks Use-Case Mengikut Jabatan",
+        useCaseCol: "Use Case",
+        saveUseCases: "Simpan Matriks Use-Case",
+        unsavedChanges: "Perubahan belum disimpan",
+        savedUseCases: "Matriks Use-Case berjaya dikemas kini.",
+        enrolTitle: "Pendaftaran E-mel Pengguna & Jabatan (LibreChat RBAC)",
+        emailLabel: "E-mel Akaun LibreChat",
+        roleLabel: "Peranan",
+        deptLabel: "Jabatan",
+        labelField: "Label / Jawatan",
+        enrolBtn: "Daftar E-mel",
+        bulkToggle: "Tampal E-mel Secara Pukal (Bulk Paste)",
+        bulkPlaceholder: "Tampal e-mel dipisahkan koma, koma bertitik atau baris baharu...\ncth: a@2enapps.com, b@2enapps.com",
+        bulkPreviewCount: "e-mel dikesan",
+        bulkSubmit: "Proses Pendaftaran Pukal",
+        bulkProcessing: "Memproses...",
+        bulkSummaryAdded: "Ditambah",
+        bulkSummaryUpdated: "Dikemas kini",
+        bulkSummaryInvalid: "Tidak sah",
+        colEmail: "E-mel",
+        colRole: "Peranan",
+        colDept: "Jabatan",
+        colLabel: "Label",
+        colDate: "Tarikh",
+        colAction: "Tindakan",
+        remove: "Padam",
+        auditTitle: "Log Audit Terkini",
+        show: "▼ Papar",
+        hide: "▲ Sembunyi",
+        noAudit: "Tiada rekod audit lagi.",
+        uploadTitle: "Muat Naik Templat Dokumen (.docx)",
+        dropIdle: "Seret & lepas fail .docx di sini, atau klik untuk memilih fail (Maks 15 MB)",
+        dropSelected: "Fail dipilih: ",
+        tplName: "Nama Templat",
+        tplCategory: "Kategori",
+        ownerDept: "Jabatan Pemilik",
+        sharedWith: "Kongsi Dengan Jabatan",
+        useCasePreset: "Pratetap Use-Case",
+        advPromptToggle: "Lanjutan: Arahan Sistem Tersuai (Custom System Prompt)",
+        advPromptPlaceholder: "Pilihan: Arahan khusus untuk AI apabila menjana dokumen menggunakan templat ini...",
+        starterChipsLabel: "Chip Pemula Jinja2 (klik untuk salin):",
+        copied: "Disalin!",
+        uploadBtn: "Muat Naik Templat",
+        uploading: "Memuat naik...",
+        uploadOk: "Templat berjaya dimuat naik!",
+        searchPlaceholder: "Cari templat mengikut nama...",
+        allCategories: "Semua Kategori",
+        listView: "☰ Senarai",
+        brickView: "▦ Kad",
+        filterAll: "Semua",
+        filterJinja: "Templat Jinja2",
+        filterKrisa: "Dokumen KRISA",
+        noMatch: "Tiada templat sepadan dengan carian anda.",
+        colVars: "Pemboleh Ubah",
+        colSize: "Saiz",
+        preview: "Pratonton",
+        edit: "Sunting",
+        setDefault: "Jadikan Lalai",
+        download: "Muat Turun",
+        confirmDelete: "Sahkan Padam?",
+        cancel: "Batal",
+        sharedPrefix: "Kongsi: ",
+        editModalTitle: "Sunting Metadata Templat",
+        saveChanges: "Simpan Perubahan",
+        updateOk: "Metadata templat berjaya dikemas kini.",
+        previewTitle: "Pratonton Templat — ",
+        openNewTab: "Buka Tab Baharu ↗",
+        loadingPdf: "Memuatkan pratonton PDF...",
+        pdfReady: "Pratonton PDF sedia",
+        builtInPdfNote: "Templat rasmi terbina dalam (SV / DBP) dijana secara dinamik oleh ReportLab apabila minit mesyuarat dieksport.",
+        uploadedBy: "Dimuat naik oleh",
+        jinjaVarsTitle: "Pemboleh Ubah Jinja2 — klik untuk salin:",
+        krisaNote: "Templat rasmi KRISA (JDN) terbina dalam (baca sahaja). Digunakan terus oleh Agent 3 melalui enjin KRISA MCP.",
+        downloadDocx: "Muat Turun .docx",
+        builtInLabel: "Terbina dalam",
+      },
+      en: {
+        hubTitle: "Admin & HOD Governance Hub",
+        tabAdmin: "Admin: AI Config & Matrix",
+        tabVault: "HOD: Template Vault",
+        tabRedact: "Auto-Redact PDF",
+        redactToolTitle: "Auto-Redact PDF (0 VRAM — Permanent Text Scrub)",
+        redactDropIdle: "Select a PDF file (Max 25 MB) to permanently scrub sensitive PII",
+        redactBtn: "Auto-Redact PDF",
+        redactRunning: "Redacting PDF...",
+        redactDisabledNote: "Use case 'auto_redact_pdf' is disabled for your department.",
+        redactTotalLabel: "Total Redactions",
+        redactVerifiedBadge: "Text Stream Verified Scrubbed ✓",
+        redactPreviewBtn: "Preview Redacted PDF",
+        redactDownloadBtn: "Download Redacted PDF",
+        redactRulesTitle: "Malaysian PII & Custom Redaction Rules",
+        redactReadOnly: "Read-only — only Admin or HOD QA can modify redaction rules.",
+        redactCustomLabel: "Label",
+        redactCustomPattern: "Keyword / Regex",
+        redactIsRegex: "Regex",
+        redactAddRule: "Add Rule",
+        redactSaveRules: "Save Rules",
+        redactSavedOk: "PDF redaction rules saved successfully.",
+        redactNoCustom: "No custom rules configured yet.",
+        close: "Close",
+        loading: "Loading governance configuration...",
+        readOnlyBanner: "Read-Only Mode: Your role does not have permission to edit governance settings.",
+        aiCfgTitle: "AI Configuration & Document Engine",
+        defaultLang: "Default Language",
+        pdfEngine: "PDF Rendering Engine",
+        defaultModel: "Default LLM Model",
+        defaultTemplate: "Default Document Template",
+        builtInFormat: "Built-in Official Format (SV / DBP)",
+        strictMalay: "Enforce Malaysian Malay Standard (DBP)",
+        permMatrixTitle: "Role Permission Matrix (HOD & Staff)",
+        capability: "Capability",
+        saveSettings: "Save Settings",
+        saving: "Saving...",
+        savedSettings: "Governance settings saved successfully.",
+        useCaseMatrixTitle: "Department Use-Case Matrix",
+        useCaseCol: "Use Case",
+        saveUseCases: "Save Use-Case Matrix",
+        unsavedChanges: "Unsaved changes",
+        savedUseCases: "Use-Case Matrix updated successfully.",
+        enrolTitle: "User Email & Department Enrolment (LibreChat RBAC)",
+        emailLabel: "LibreChat Account Email",
+        roleLabel: "Role",
+        deptLabel: "Department",
+        labelField: "Label / Title",
+        enrolBtn: "Enrol Email",
+        bulkToggle: "Bulk Paste Emails",
+        bulkPlaceholder: "Paste emails separated by commas, semicolons, or new lines...\ne.g. a@2enapps.com, b@2enapps.com",
+        bulkPreviewCount: "emails detected",
+        bulkSubmit: "Run Bulk Enrolment",
+        bulkProcessing: "Processing...",
+        bulkSummaryAdded: "Added",
+        bulkSummaryUpdated: "Updated",
+        bulkSummaryInvalid: "Invalid",
+        colEmail: "Email",
+        colRole: "Role",
+        colDept: "Department",
+        colLabel: "Label",
+        colDate: "Date",
+        colAction: "Action",
+        remove: "Remove",
+        auditTitle: "Recent Audit Log",
+        show: "▼ Show",
+        hide: "▲ Hide",
+        noAudit: "No audit records yet.",
+        uploadTitle: "Upload Document Template (.docx)",
+        dropIdle: "Drag & drop a .docx file here, or click to select (Max 15 MB)",
+        dropSelected: "Selected file: ",
+        tplName: "Template Name",
+        tplCategory: "Category",
+        ownerDept: "Owner Department",
+        sharedWith: "Shared With Departments",
+        useCasePreset: "Use-Case Preset",
+        advPromptToggle: "Advanced: Custom System Prompt",
+        advPromptPlaceholder: "Optional: Custom system instructions for AI when generating with this template...",
+        starterChipsLabel: "Jinja2 Starter Chips (click to copy):",
+        copied: "Copied!",
+        uploadBtn: "Upload Template",
+        uploading: "Uploading...",
+        uploadOk: "Template uploaded successfully!",
+        searchPlaceholder: "Search templates by name...",
+        allCategories: "All Categories",
+        listView: "☰ List",
+        brickView: "▦ Cards",
+        filterAll: "All",
+        filterJinja: "Jinja2 Templates",
+        filterKrisa: "KRISA Docs",
+        noMatch: "No templates match your search.",
+        colVars: "Variables",
+        colSize: "Size",
+        preview: "Preview",
+        edit: "Edit",
+        setDefault: "Set Default",
+        download: "Download",
+        confirmDelete: "Confirm Delete?",
+        cancel: "Cancel",
+        sharedPrefix: "Shared: ",
+        editModalTitle: "Edit Template Metadata",
+        saveChanges: "Save Changes",
+        updateOk: "Template metadata updated.",
+        previewTitle: "Template Preview — ",
+        openNewTab: "Open New Tab ↗",
+        loadingPdf: "Loading PDF preview...",
+        pdfReady: "PDF preview ready",
+        builtInPdfNote: "Built-in official SV / DBP format is rendered dynamically via ReportLab on export.",
+        uploadedBy: "Uploaded by",
+        jinjaVarsTitle: "Jinja2 Variables — click to copy:",
+        krisaNote: "Built-in official KRISA (JDN) template (read-only). Used directly by Agent 3 via KRISA MCP.",
+        downloadDocx: "Download .docx",
+        builtInLabel: "Built-in",
+      },
+    };
+
+    function getUiLang() {
+      try {
+        const v = String(localStorage.getItem("plaud_ui_lang") || "ms").toLowerCase();
+        return v.startsWith("en") ? "en" : "ms";
+      } catch (_e) {
+        return "ms";
+      }
+    }
+
+    function setUiLang(lang) {
+      const norm = lang === "en" ? "en" : "ms";
+      try {
+        localStorage.setItem("plaud_ui_lang", norm);
+        window.dispatchEvent(new CustomEvent("plaud:lang-changed", { detail: { lang: norm } }));
+      } catch (_e) {}
+      const prevScroll = bodyEl ? bodyEl.scrollTop : 0;
+      renderPanelHeader();
+      renderTabs();
+      renderPanelBody();
+      if (previewModalEl && state.previewTemplate) renderPreviewModal();
+      if (editModalEl && state.editTemplate) renderEditModal();
+      if (bodyEl) bodyEl.scrollTop = prevScroll;
+    }
+
+    function tr(key) {
+      const lang = getUiLang();
+      return (I18N[lang] && I18N[lang][key]) || I18N.ms[key] || key;
+    }
 
     // Lucide-style Shield / Governance monochrome SVG (stroke-width 1.75, 18px)
     const SVG_GOV_ICON =
@@ -50,6 +346,9 @@
       role: "staff",
       userEmail: "",
       librechatRole: "",
+      userDepartmentId: "GLOBAL",
+      userDepartmentName: "Global (All Departments)",
+      enabledUseCases: [],
       canAccessHub: false,
       identityResolved: false,
       vaultView: (function () {
@@ -63,11 +362,23 @@
       categoryFilter: "ALL",
       engineFilter: "ALL",
       config: null,
+      departments: DEFAULT_DEPARTMENTS.slice(),
+      departmentUseCases: {},
+      useCaseMatrixDraft: null,
+      useCaseMatrixDirty: false,
+      savingUseCases: false,
       emailEnrolments: [],
       enrolEmail: "",
       enrolRole: "hod",
+      enrolDept: "BA_SA",
       enrolLabel: "",
       enrolBusy: false,
+      bulkOpen: false,
+      bulkEmailsRaw: "",
+      bulkRole: "staff",
+      bulkDept: "BA_SA",
+      bulkBusy: false,
+      bulkResult: null,
       templates: [],
       audit: [],
       auditOpen: false,
@@ -77,12 +388,31 @@
       selectedFile: null,
       uploadName: "",
       uploadCategory: "Minit Mesyuarat",
+      uploadDepartment: "GLOBAL",
+      uploadSharedWith: [],
+      uploadUseCase: "MEETING_MINUTES",
+      uploadSystemPrompt: "",
+      uploadAdvOpen: false,
       confirmDeleteId: null,
+      editTemplate: null,
+      editSaving: false,
       toast: null,
       toastTimer: null,
       previewTemplate: null,
       previewMeta: null,
       previewLoading: false,
+      redactionRules: {
+        builtin: { mykad_ic: true, bank_account: true, phone_my: true, email: true, address_my: true },
+        custom_rules: [],
+      },
+      redactSavingRules: false,
+      redactCustomLabel: "",
+      redactCustomPattern: "",
+      redactCustomRegex: false,
+      redactFile: null,
+      redactBusy: false,
+      redactResult: null,
+      redactPreviewOpen: false,
     };
 
     function setRole(role) {
@@ -189,6 +519,12 @@
       try {
         const me = await apiFetch("/api/v1/governance/me");
         state.role = me.role || "staff";
+        state.userDepartmentId = String(me.department_id || me.department_code || "GLOBAL").toUpperCase();
+        state.userDepartmentName = me.department_name || "Global (All Departments)";
+        state.enabledUseCases = Array.isArray(me.enabled_use_cases) ? me.enabled_use_cases : [];
+        if (state.role === "hod" && state.userDepartmentId && state.userDepartmentId !== "GLOBAL") {
+          state.uploadDepartment = state.userDepartmentId;
+        }
         state.canAccessHub = Boolean(me.can_access_hub);
         state.identityResolved = true;
         lastResolvedIdentityKey = identityKey;
@@ -398,6 +734,9 @@
     window.__2enaiGetUserEmail = function () {
       return state.userEmail || "";
     };
+    window.__2enaiGetLibreChatRole = function () {
+      return state.librechatRole || "";
+    };
 
     async function loadAllData() {
       state.loading = true;
@@ -411,7 +750,16 @@
           ai_config: cfgRes.ai_config || {},
           permissions: cfgRes.permissions || {},
         };
+        if (Array.isArray(cfgRes.departments) && cfgRes.departments.length) {
+          state.departments = cfgRes.departments;
+        }
+        state.departmentUseCases = cfgRes.department_use_cases || {};
+        state.useCaseMatrixDraft = JSON.parse(JSON.stringify(state.departmentUseCases));
+        state.useCaseMatrixDirty = false;
         state.emailEnrolments = Array.isArray(cfgRes.email_enrolments) ? cfgRes.email_enrolments : [];
+        if (cfgRes.redaction_rules && typeof cfgRes.redaction_rules === "object") {
+          state.redactionRules = JSON.parse(JSON.stringify(cfgRes.redaction_rules));
+        }
         state.audit = Array.isArray(cfgRes.recent_audit) ? cfgRes.recent_audit : [];
         state.templates = Array.isArray(tplRes.templates) ? tplRes.templates : [];
       } catch (err) {
@@ -467,6 +815,7 @@
       applyThemeClass(panelEl);
       applyThemeClass(pinModalEl);
       applyThemeClass(previewModalEl);
+      applyThemeClass(editModalEl);
       applyThemeClass(toastEl);
     }
 
@@ -1036,6 +1385,105 @@
         .plaud-gov-var-chip:hover {
           background-color: var(--gov-hover);
         }
+        .plaud-gov-pill-dept {
+          background-color: rgba(14, 165, 233, 0.14);
+          border-color: rgba(14, 165, 233, 0.40);
+          color: #38bdf8;
+          font-weight: 600;
+        }
+        .plaud-gov-light .plaud-gov-pill-dept {
+          background-color: rgba(2, 132, 199, 0.10);
+          border-color: rgba(2, 132, 199, 0.32);
+          color: #0369a1;
+        }
+        .plaud-gov-pill-shared {
+          background-color: rgba(245, 158, 11, 0.14);
+          border-color: rgba(245, 158, 11, 0.42);
+          color: #fbbf24;
+          font-weight: 500;
+        }
+        .plaud-gov-light .plaud-gov-pill-shared {
+          background-color: rgba(217, 119, 6, 0.10);
+          border-color: rgba(217, 119, 6, 0.32);
+          color: #b45309;
+        }
+        .plaud-gov-textarea {
+          width: 100%;
+          min-height: 78px;
+          resize: vertical;
+          background-color: var(--gov-bg-tertiary);
+          border: 1px solid var(--gov-border-strong);
+          color: var(--gov-text);
+          border-radius: 8px;
+          padding: 8px 10px;
+          font-size: 12.5px;
+          font-family: inherit;
+          outline: none;
+        }
+        .plaud-gov-textarea:focus {
+          border-color: var(--gov-text-muted);
+        }
+        .plaud-gov-chk-group {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          align-items: center;
+          padding: 6px 0;
+        }
+        .plaud-gov-chk-item {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 12px;
+          color: var(--gov-text);
+          cursor: pointer;
+          user-select: none;
+        }
+        .plaud-gov-matrix-wrap {
+          overflow-x: auto;
+          margin-top: 6px;
+        }
+        .plaud-gov-edit-box {
+          width: min(560px, 95vw);
+          max-height: 88vh;
+          overflow-y: auto;
+          background-color: var(--gov-bg-secondary);
+          border: 1px solid var(--gov-border-strong);
+          border-radius: 12px;
+          padding: 20px;
+          color: var(--gov-text);
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        .plaud-gov-lang-btn {
+          border: 1px solid var(--gov-border-strong);
+          background-color: var(--gov-bg-secondary);
+          color: var(--gov-text);
+          font-size: 11.5px;
+          font-weight: 600;
+          padding: 5px 9px;
+          border-radius: 8px;
+          cursor: pointer;
+        }
+        .plaud-gov-lang-btn:hover {
+          background-color: var(--gov-hover);
+        }
+        .plaud-gov-accordion-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          border: none;
+          background: transparent;
+          color: var(--gov-text-muted);
+          font-size: 12px;
+          font-weight: 500;
+          padding: 4px 0;
+          cursor: pointer;
+        }
+        .plaud-gov-accordion-btn:hover {
+          color: var(--gov-text);
+        }
       `;
       document.head.appendChild(style);
     }
@@ -1050,6 +1498,7 @@
     let toastEl = null;
     let pinModalEl = null;
     let previewModalEl = null;
+    let editModalEl = null;
 
     function getRailOffsetPx() {
       let leftPx = 60;
@@ -1176,6 +1625,7 @@
       state.open = false;
       if (panelEl) panelEl.classList.remove("open");
       updateRailButtonState();
+      closeEditModal();
       closePinModal();
       closePreviewModal();
     }
@@ -1208,32 +1658,50 @@
 
       const title = document.createElement("div");
       title.className = "plaud-gov-title";
-      title.innerHTML = SVG_GOV_ICON + "<span>Admin &amp; HOD Hub</span>";
+      const iconWrap = document.createElement("span");
+      iconWrap.style.cssText = "display:inline-flex;align-items:center;";
+      iconWrap.innerHTML = SVG_GOV_ICON;
+      const titleText = document.createElement("span");
+      titleText.textContent = tr("hubTitle");
+      title.append(iconWrap, titleText);
 
       const right = document.createElement("div");
-      right.style.cssText = "display:flex;align-items:center;gap:10px;";
+      right.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;";
 
       const identityPill = document.createElement("div");
       identityPill.className = "plaud-gov-role-group";
       identityPill.style.cssText = "padding:4px 10px;gap:8px;font-size:12px;";
       const emailSpan = document.createElement("span");
       emailSpan.style.color = "var(--gov-text-muted)";
-      emailSpan.textContent = state.userEmail || "Akaun LibreChat";
+      emailSpan.textContent = state.userEmail || "LibreChat";
       const roleTag = document.createElement("span");
       roleTag.className = "plaud-gov-pill";
       roleTag.style.cssText =
         "background:var(--gov-primary-bg);color:var(--gov-primary-fg);border-color:transparent;font-weight:600;";
       roleTag.textContent = String(state.role || "staff").toUpperCase();
-      identityPill.append(emailSpan, roleTag);
+      const deptTag = document.createElement("span");
+      deptTag.className = "plaud-gov-pill plaud-gov-pill-dept";
+      deptTag.textContent = state.userDepartmentId || "GLOBAL";
+      identityPill.append(emailSpan, roleTag, deptTag);
+
+      const langBtn = document.createElement("button");
+      langBtn.type = "button";
+      langBtn.className = "plaud-gov-lang-btn";
+      langBtn.dataset.plaudGovLangToggle = "true";
+      langBtn.textContent = getUiLang() === "en" ? "EN | bm" : "en | BM";
+      langBtn.title = "Switch Language / Tukar Bahasa (EN | BM)";
+      langBtn.addEventListener("click", function () {
+        setUiLang(getUiLang() === "en" ? "ms" : "en");
+      });
 
       const closeBtn = document.createElement("button");
       closeBtn.type = "button";
       closeBtn.className = "plaud-gov-close";
       closeBtn.textContent = "✕";
-      closeBtn.title = "Tutup";
+      closeBtn.title = tr("close");
       closeBtn.addEventListener("click", closePanel);
 
-      right.append(identityPill, closeBtn);
+      right.append(identityPill, langBtn, closeBtn);
       headerEl.append(title, right);
     }
 
@@ -1241,8 +1709,9 @@
       if (!tabsEl) return;
       tabsEl.textContent = "";
       const tabs = [
-        { id: "admin", label: "Admin: AI Config & Permissions" },
-        { id: "vault", label: "HOD: Template Vault" },
+        { id: "admin", label: tr("tabAdmin") },
+        { id: "vault", label: tr("tabVault") },
+        { id: "redact", label: tr("tabRedact") },
       ];
       tabs.forEach(function (t) {
         const btn = document.createElement("button");
@@ -1366,6 +1835,59 @@
       }, 30);
     }
 
+    function buildLabelEl(text) {
+      const lbl = document.createElement("label");
+      lbl.textContent = text;
+      return lbl;
+    }
+
+    function buildTableHeader(cols) {
+      const thead = document.createElement("thead");
+      const tr = document.createElement("tr");
+      cols.forEach(function (c) {
+        const th = document.createElement("th");
+        if (typeof c === "string") {
+          th.textContent = c;
+        } else {
+          th.textContent = c.text;
+          if (c.center) th.style.textAlign = "center";
+        }
+        tr.appendChild(th);
+      });
+      thead.appendChild(tr);
+      return thead;
+    }
+
+    function countBulkEmailTokens(raw) {
+      const parts = String(raw || "").split(/[,;\r\n]+/);
+      const seen = {};
+      let cnt = 0;
+      parts.forEach(function (p) {
+        const c = p.trim().toLowerCase();
+        if (c && !seen[c]) {
+          seen[c] = true;
+          cnt++;
+        }
+      });
+      return cnt;
+    }
+
+    function canManageTemplateCard(tpl) {
+      if (!tpl) return false;
+      const isDefaultBuiltIn = tpl.id === "default";
+      const isKrisa =
+        String(tpl.engine_type || "").toLowerCase() === "krisa_mcp" ||
+        String(tpl.id || "").indexOf("krisa_") === 0;
+      if (isDefaultBuiltIn || isKrisa || Boolean(tpl.is_builtin)) return false;
+      if (state.role === "admin") return true;
+      if (state.role === "hod") {
+        const tplDept = String(tpl.department_code || "GLOBAL").toUpperCase();
+        const myDept = String(state.userDepartmentId || "GLOBAL").toUpperCase();
+        return Boolean(myDept && myDept !== "GLOBAL" && tplDept === myDept);
+      }
+      return false;
+    }
+
     // -----------------------------------------------------------------------
     // Panel Body Router
     // -----------------------------------------------------------------------
@@ -1379,22 +1901,354 @@
       if (state.loading && !state.config) {
         const p = document.createElement("div");
         p.style.cssText = "padding:32px;text-align:center;color:var(--gov-text-muted);font-size:13px;";
-        p.textContent = "Memuatkan konfigurasi tadbir urus...";
+        p.textContent = tr("loading");
         wrap.appendChild(p);
         return;
       }
       if (state.activeTab === "admin") {
         renderAdminTab(wrap);
+      } else if (state.activeTab === "redact") {
+        renderRedactTab(wrap);
       } else {
         renderVaultTab(wrap);
       }
     }
 
     // -----------------------------------------------------------------------
-    // Tab 1 — Admin: AI Config & Permissions
+    // Tab 3 — Sprint 3: Auto-Redact PDF (0 VRAM PyMuPDF) & Rules Management
+    // -----------------------------------------------------------------------
+    function renderRedactTab(container) {
+      const lang = getUiLang();
+      const canManageRules =
+        state.role === "admin" ||
+        (state.role === "hod" && String(state.userDepartmentId || "").toUpperCase() === "QA");
+      const canUseTool =
+        state.role === "admin" ||
+        (Array.isArray(state.enabledUseCases) && state.enabledUseCases.indexOf("auto_redact_pdf") !== -1);
+
+      // 1. Quick Auto-Redact PDF Tool Card
+      const toolCard = document.createElement("div");
+      toolCard.className = "plaud-gov-card";
+      const toolTitle = document.createElement("h3");
+      toolTitle.textContent = tr("redactToolTitle");
+      toolCard.appendChild(toolTitle);
+
+      if (!canUseTool) {
+        const disBanner = document.createElement("div");
+        disBanner.className = "plaud-gov-banner";
+        disBanner.textContent = tr("redactDisabledNote");
+        toolCard.appendChild(disBanner);
+      } else {
+        const pickRow = document.createElement("div");
+        pickRow.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;";
+
+        const fileInp = document.createElement("input");
+        fileInp.type = "file";
+        fileInp.accept = ".pdf,application/pdf";
+        fileInp.style.display = "none";
+        fileInp.addEventListener("change", function () {
+          if (fileInp.files && fileInp.files[0]) {
+            state.redactFile = fileInp.files[0];
+            state.redactResult = null;
+            state.redactPreviewOpen = false;
+            renderPanelBody();
+          }
+        });
+
+        const dropBtn = document.createElement("div");
+        dropBtn.className = "plaud-gov-dropzone";
+        dropBtn.style.cssText = "flex:1 1 280px;padding:10px 14px;text-align:left;";
+        dropBtn.textContent = state.redactFile
+          ? tr("dropSelected") + state.redactFile.name + " (" + formatBytes(state.redactFile.size) + ")"
+          : tr("redactDropIdle");
+        dropBtn.addEventListener("click", function () {
+          fileInp.click();
+        });
+
+        const runBtn = document.createElement("button");
+        runBtn.type = "button";
+        runBtn.className = "plaud-gov-btn plaud-gov-btn-primary";
+        runBtn.style.height = "38px";
+        runBtn.dataset.plaudRedactRun = "true";
+        runBtn.textContent = state.redactBusy ? tr("redactRunning") : tr("redactBtn");
+        runBtn.disabled = state.redactBusy || !state.redactFile;
+        runBtn.addEventListener("click", async function () {
+          if (!state.redactFile) return;
+          state.redactBusy = true;
+          renderPanelBody();
+          try {
+            const fd = new FormData();
+            fd.append("file", state.redactFile);
+            const res = await apiFetch("/api/v1/tools/redact-pdf", {
+              method: "POST",
+              body: fd,
+            });
+            state.redactResult = res;
+            state.redactPreviewOpen = true;
+            showToast(tr("redactTotalLabel") + ": " + (res.total_redactions || 0), "success");
+          } catch (err) {
+            showToast(err.message, "error");
+          } finally {
+            state.redactBusy = false;
+            renderPanelBody();
+          }
+        });
+
+        pickRow.append(dropBtn, fileInp, runBtn);
+        toolCard.appendChild(pickRow);
+
+        if (state.redactResult) {
+          const res = state.redactResult;
+          const resBox = document.createElement("div");
+          resBox.style.cssText =
+            "margin-top:14px;padding:12px 14px;border:1px solid var(--gov-border-strong);border-radius:10px;background:var(--gov-bg);display:flex;flex-direction:column;gap:10px;";
+
+          const badgeRow = document.createElement("div");
+          badgeRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
+
+          const totalPill = document.createElement("span");
+          totalPill.className = "plaud-gov-pill plaud-gov-pill-dept";
+          totalPill.textContent = tr("redactTotalLabel") + ": " + String(res.total_redactions || 0);
+          badgeRow.appendChild(totalPill);
+
+          if (res.verified_text_scrubbed) {
+            const verPill = document.createElement("span");
+            verPill.className = "plaud-gov-pill plaud-gov-pill-default";
+            verPill.textContent = tr("redactVerifiedBadge");
+            badgeRow.appendChild(verPill);
+          }
+
+          const counts = res.counts_by_rule || {};
+          Object.keys(counts).forEach(function (k) {
+            const cPill = document.createElement("span");
+            cPill.className = "plaud-gov-pill plaud-gov-pill-shared";
+            cPill.textContent = k + ": " + String(counts[k]);
+            badgeRow.appendChild(cPill);
+          });
+
+          const actRow = document.createElement("div");
+          actRow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;";
+
+          const prevToggle = document.createElement("button");
+          prevToggle.type = "button";
+          prevToggle.className = "plaud-gov-btn plaud-gov-btn-sm";
+          prevToggle.textContent = tr("redactPreviewBtn");
+          prevToggle.addEventListener("click", function () {
+            state.redactPreviewOpen = !state.redactPreviewOpen;
+            renderPanelBody();
+          });
+
+          const dlLink = document.createElement("a");
+          dlLink.className = "plaud-gov-btn plaud-gov-btn-sm plaud-gov-btn-primary";
+          dlLink.style.textDecoration = "none";
+          dlLink.href = res.pdf_download_url || "#";
+          dlLink.target = "_blank";
+          dlLink.rel = "noopener noreferrer";
+          dlLink.textContent = tr("redactDownloadBtn") + " ↗";
+
+          actRow.append(prevToggle, dlLink);
+          resBox.append(badgeRow, actRow);
+
+          if (state.redactPreviewOpen && res.pdf_download_url) {
+            const iframe = document.createElement("iframe");
+            iframe.src = res.pdf_download_url;
+            iframe.style.cssText =
+              "width:100%;height:360px;border:1px solid var(--gov-border);border-radius:8px;background:#ffffff;";
+            resBox.appendChild(iframe);
+          }
+
+          toolCard.appendChild(resBox);
+        }
+      }
+      container.appendChild(toolCard);
+
+      // 2. Redaction Rules Management Card (Admin & HOD QA editable; read-only for others)
+      const rulesCard = document.createElement("div");
+      rulesCard.className = "plaud-gov-card";
+      const rulesTitle = document.createElement("h3");
+      rulesTitle.textContent = tr("redactRulesTitle");
+      rulesCard.appendChild(rulesTitle);
+
+      if (!canManageRules) {
+        const roBanner = document.createElement("div");
+        roBanner.className = "plaud-gov-banner";
+        roBanner.textContent = tr("redactReadOnly");
+        rulesCard.appendChild(roBanner);
+      }
+
+      const rr = state.redactionRules || { builtin: {}, custom_rules: [] };
+      const builtinWrap = document.createElement("div");
+      builtinWrap.className = "plaud-gov-chk-group";
+      builtinWrap.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;margin-bottom:14px;";
+      BUILTIN_REDACT_RULES.forEach(function (item) {
+        const lbl = document.createElement("label");
+        lbl.className = "plaud-gov-chk-item";
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.checked = Boolean(rr.builtin && rr.builtin[item.key]);
+        chk.disabled = !canManageRules;
+        chk.addEventListener("change", function () {
+          if (!rr.builtin) rr.builtin = {};
+          rr.builtin[item.key] = chk.checked;
+        });
+        lbl.append(chk, document.createTextNode(lang === "en" ? item.en : item.ms));
+        builtinWrap.appendChild(lbl);
+      });
+      rulesCard.appendChild(builtinWrap);
+
+      if (canManageRules) {
+        const addGrid = document.createElement("div");
+        addGrid.style.cssText =
+          "display:grid;grid-template-columns:1fr 1.4fr auto auto;gap:8px;align-items:end;margin-bottom:12px;";
+
+        const lblField = document.createElement("div");
+        lblField.className = "plaud-gov-field";
+        lblField.appendChild(buildLabelEl(tr("redactCustomLabel")));
+        const lblInp = document.createElement("input");
+        lblInp.type = "text";
+        lblInp.className = "plaud-gov-input";
+        lblInp.placeholder = "Kod Projek Rahsia";
+        lblInp.value = state.redactCustomLabel;
+        lblInp.addEventListener("input", function () {
+          state.redactCustomLabel = lblInp.value;
+        });
+        lblField.appendChild(lblInp);
+
+        const patField = document.createElement("div");
+        patField.className = "plaud-gov-field";
+        patField.appendChild(buildLabelEl(tr("redactCustomPattern")));
+        const patInp = document.createElement("input");
+        patInp.type = "text";
+        patInp.className = "plaud-gov-input";
+        patInp.placeholder = "PROJEK-RAHSIA-99";
+        patInp.value = state.redactCustomPattern;
+        patInp.addEventListener("input", function () {
+          state.redactCustomPattern = patInp.value;
+        });
+        patField.appendChild(patInp);
+
+        const rxLbl = document.createElement("label");
+        rxLbl.className = "plaud-gov-chk-item";
+        rxLbl.style.height = "36px";
+        const rxChk = document.createElement("input");
+        rxChk.type = "checkbox";
+        rxChk.checked = Boolean(state.redactCustomRegex);
+        rxChk.addEventListener("change", function () {
+          state.redactCustomRegex = rxChk.checked;
+        });
+        rxLbl.append(rxChk, document.createTextNode(tr("redactIsRegex")));
+
+        const addRuleBtn = document.createElement("button");
+        addRuleBtn.type = "button";
+        addRuleBtn.className = "plaud-gov-btn";
+        addRuleBtn.style.height = "36px";
+        addRuleBtn.textContent = tr("redactAddRule");
+        addRuleBtn.addEventListener("click", function () {
+          if (!state.redactCustomLabel.trim() || !state.redactCustomPattern.trim()) return;
+          if (!Array.isArray(rr.custom_rules)) rr.custom_rules = [];
+          rr.custom_rules.push({
+            id: "cr_" + Math.random().toString(16).slice(2, 10),
+            label: state.redactCustomLabel.trim(),
+            pattern: state.redactCustomPattern.trim(),
+            is_regex: Boolean(state.redactCustomRegex),
+            enabled: true,
+            created_by: state.userEmail || state.role,
+          });
+          state.redactCustomLabel = "";
+          state.redactCustomPattern = "";
+          state.redactCustomRegex = false;
+          renderPanelBody();
+        });
+
+        addGrid.append(lblField, patField, rxLbl, addRuleBtn);
+        rulesCard.appendChild(addGrid);
+      }
+
+      const customList = Array.isArray(rr.custom_rules) ? rr.custom_rules : [];
+      if (!customList.length) {
+        const empty = document.createElement("div");
+        empty.style.cssText = "font-size:12px;color:var(--gov-text-muted);margin-bottom:10px;";
+        empty.textContent = tr("redactNoCustom");
+        rulesCard.appendChild(empty);
+      } else {
+        const crTbl = document.createElement("table");
+        crTbl.className = "plaud-gov-table";
+        const crCols = [tr("redactCustomLabel"), tr("redactCustomPattern"), tr("redactIsRegex")];
+        if (canManageRules) crCols.push(tr("colAction"));
+        crTbl.appendChild(buildTableHeader(crCols));
+        const crBody = document.createElement("tbody");
+        customList.forEach(function (cr, idx) {
+          const row = document.createElement("tr");
+          const td1 = document.createElement("td");
+          td1.style.fontWeight = "500";
+          td1.textContent = cr.label || "";
+          const td2 = document.createElement("td");
+          td2.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace";
+          td2.textContent = cr.pattern || "";
+          const td3 = document.createElement("td");
+          td3.textContent = cr.is_regex ? "Regex" : "Text";
+          row.append(td1, td2, td3);
+          if (canManageRules) {
+            const td4 = document.createElement("td");
+            const rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "plaud-gov-btn plaud-gov-btn-sm plaud-gov-btn-danger";
+            rm.textContent = tr("remove");
+            rm.addEventListener("click", function () {
+              rr.custom_rules.splice(idx, 1);
+              renderPanelBody();
+            });
+            td4.appendChild(rm);
+            row.appendChild(td4);
+          }
+          crBody.appendChild(row);
+        });
+        crTbl.appendChild(crBody);
+        rulesCard.appendChild(crTbl);
+      }
+
+      if (canManageRules) {
+        const saveRow = document.createElement("div");
+        saveRow.style.cssText = "display:flex;justify-content:flex-end;margin-top:12px;";
+        const saveRulesBtn = document.createElement("button");
+        saveRulesBtn.type = "button";
+        saveRulesBtn.className = "plaud-gov-btn plaud-gov-btn-primary";
+        saveRulesBtn.textContent = state.redactSavingRules ? tr("saving") : tr("redactSaveRules");
+        saveRulesBtn.disabled = state.redactSavingRules;
+        saveRulesBtn.addEventListener("click", async function () {
+          state.redactSavingRules = true;
+          renderPanelBody();
+          try {
+            const res = await apiFetch("/api/v1/redaction/rules", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                builtin: rr.builtin,
+                custom_rules: rr.custom_rules,
+              }),
+            });
+            if (res.rules) state.redactionRules = res.rules;
+            showToast(tr("redactSavedOk"), "success");
+          } catch (err) {
+            showToast(err.message, "error");
+          } finally {
+            state.redactSavingRules = false;
+            renderPanelBody();
+          }
+        });
+        saveRow.appendChild(saveRulesBtn);
+        rulesCard.appendChild(saveRow);
+      }
+
+      container.appendChild(rulesCard);
+    }
+
+    // -----------------------------------------------------------------------
+    // Tab 1 — Admin: AI Config, Permissions, Use-Case Matrix & Enrolment
     // -----------------------------------------------------------------------
     function renderAdminTab(container) {
-      const canEdit = hasPermission("can_edit_ai_config");
+      const canEdit = hasPermission("can_edit_ai_config") && state.role === "admin";
+      const lang = getUiLang();
       const aiCfg = Object.assign(
         {
           default_language: "ms",
@@ -1412,17 +2266,14 @@
       if (!canEdit) {
         const banner = document.createElement("div");
         banner.className = "plaud-gov-banner";
-        banner.textContent =
-          "Mod Baca Sahaja: Peranan '" +
-          state.role.toUpperCase() +
-          "' tidak mempunyai kebenaran untuk mengubah AI Config & Permissions. Tukar ke peranan Admin untuk menyunting.";
+        banner.textContent = tr("readOnlyBanner");
         container.appendChild(banner);
       }
 
       const cfgCard = document.createElement("div");
       cfgCard.className = "plaud-gov-card";
       const cfgTitle = document.createElement("h3");
-      cfgTitle.textContent = "Konfigurasi AI & Enjin Dokumen";
+      cfgTitle.textContent = tr("aiCfgTitle");
       cfgCard.appendChild(cfgTitle);
 
       const grid = document.createElement("div");
@@ -1430,7 +2281,7 @@
 
       const langField = document.createElement("div");
       langField.className = "plaud-gov-field";
-      langField.innerHTML = "<label>Bahasa Lalai (Default Language)</label>";
+      langField.appendChild(buildLabelEl(tr("defaultLang")));
       const langSel = document.createElement("select");
       langSel.className = "plaud-gov-select";
       langSel.disabled = !canEdit;
@@ -1448,12 +2299,12 @@
 
       const pdfField = document.createElement("div");
       pdfField.className = "plaud-gov-field";
-      pdfField.innerHTML = "<label>Enjin Penjanaan PDF</label>";
+      pdfField.appendChild(buildLabelEl(tr("pdfEngine")));
       const pdfSel = document.createElement("select");
       pdfSel.className = "plaud-gov-select";
       pdfSel.disabled = !canEdit;
       [
-        { v: "word_com_hybrid", t: "MS Word COM Hybrid (Disyorkan)" },
+        { v: "word_com_hybrid", t: "MS Word COM Hybrid" },
         { v: "reportlab_only", t: "ReportLab Only" },
       ].forEach(function (o) {
         const opt = document.createElement("option");
@@ -1466,7 +2317,7 @@
 
       const modelField = document.createElement("div");
       modelField.className = "plaud-gov-field";
-      modelField.innerHTML = "<label>Model LLM Lalai</label>";
+      modelField.appendChild(buildLabelEl(tr("defaultModel")));
       const modelInp = document.createElement("input");
       modelInp.type = "text";
       modelInp.className = "plaud-gov-input";
@@ -1476,17 +2327,17 @@
 
       const tplField = document.createElement("div");
       tplField.className = "plaud-gov-field";
-      tplField.innerHTML = "<label>Templat Dokumen Lalai</label>";
+      tplField.appendChild(buildLabelEl(tr("defaultTemplate")));
       const tplSel = document.createElement("select");
       tplSel.className = "plaud-gov-select";
       tplSel.disabled = !canEdit;
       const builtInOpt = document.createElement("option");
       builtInOpt.value = "";
-      builtInOpt.textContent = "Format Rasmi Terbina Dalam (SV / DBP)";
+      builtInOpt.textContent = tr("builtInFormat");
       if (!aiCfg.default_template_id) builtInOpt.selected = true;
       tplSel.appendChild(builtInOpt);
       state.templates.forEach(function (t) {
-        if (t.id === "default") return;
+        if (t.id === "default" || String(t.engine_type || "").toLowerCase() === "krisa_mcp") return;
         const opt = document.createElement("option");
         opt.value = t.id;
         opt.textContent = t.name + " (" + (t.category || "Minit Mesyuarat") + ")";
@@ -1505,27 +2356,32 @@
       dbpChk.type = "checkbox";
       dbpChk.checked = Boolean(aiCfg.strict_malaysian_malay);
       dbpChk.disabled = !canEdit;
-      dbpWrap.append(dbpChk, document.createTextNode("Ketatkan Bahasa Melayu Malaysia (Piawaian DBP)"));
+      dbpWrap.append(dbpChk, document.createTextNode(tr("strictMalay")));
       cfgCard.appendChild(dbpWrap);
       container.appendChild(cfgCard);
 
       const permCard = document.createElement("div");
       permCard.className = "plaud-gov-card";
       const permTitle = document.createElement("h3");
-      permTitle.textContent = "Matriks Kebenaran Peranan (HOD & Staff)";
+      permTitle.textContent = tr("permMatrixTitle");
       permCard.appendChild(permTitle);
 
       const tbl = document.createElement("table");
       tbl.className = "plaud-gov-table";
-      tbl.innerHTML =
-        "<thead><tr><th>Keupayaan (Capability)</th><th style='text-align:center'>HOD</th><th style='text-align:center'>Staff</th></tr></thead>";
+      tbl.appendChild(
+        buildTableHeader([
+          tr("capability"),
+          { text: "HOD", center: true },
+          { text: "Staff", center: true },
+        ])
+      );
       const tbody = document.createElement("tbody");
 
       const permCheckboxes = { hod: {}, staff: {} };
       CAPABILITIES.forEach(function (cap) {
-        const tr = document.createElement("tr");
+        const trEl = document.createElement("tr");
         const tdLabel = document.createElement("td");
-        tdLabel.textContent = cap.label;
+        tdLabel.textContent = lang === "en" ? cap.en : cap.ms;
 
         const tdHod = document.createElement("td");
         tdHod.style.textAlign = "center";
@@ -1545,8 +2401,8 @@
         permCheckboxes.staff[cap.key] = chkStaff;
         tdStaff.appendChild(chkStaff);
 
-        tr.append(tdLabel, tdHod, tdStaff);
-        tbody.appendChild(tr);
+        trEl.append(tdLabel, tdHod, tdStaff);
+        tbody.appendChild(trEl);
       });
       tbl.appendChild(tbody);
       permCard.appendChild(tbl);
@@ -1556,12 +2412,12 @@
       const saveBtn = document.createElement("button");
       saveBtn.type = "button";
       saveBtn.className = "plaud-gov-btn plaud-gov-btn-primary";
-      saveBtn.textContent = state.savingConfig ? "Menyimpan..." : "Simpan Tetapan";
+      saveBtn.textContent = state.savingConfig ? tr("saving") : tr("saveSettings");
       saveBtn.disabled = !canEdit || state.savingConfig;
       saveBtn.addEventListener("click", async function () {
         state.savingConfig = true;
         saveBtn.disabled = true;
-        saveBtn.textContent = "Menyimpan...";
+        saveBtn.textContent = tr("saving");
         const nextPermissions = { hod: {}, staff: {} };
         CAPABILITIES.forEach(function (c) {
           nextPermissions.hod[c.key] = permCheckboxes.hod[c.key].checked;
@@ -1585,7 +2441,7 @@
           state.config = { ai_config: res.ai_config, permissions: res.permissions };
           state.audit = Array.isArray(res.recent_audit) ? res.recent_audit : state.audit;
           notifyTemplatesUpdated();
-          showToast("Tetapan tadbir urus berjaya disimpan.", "success");
+          showToast(tr("savedSettings"), "success");
         } catch (err) {
           showToast(err.message, "error");
         } finally {
@@ -1597,25 +2453,131 @@
       permCard.appendChild(saveRow);
       container.appendChild(permCard);
 
+      // Department Use-Case Matrix Card (Admin-only)
+      if (canEdit) {
+        const ucCard = document.createElement("div");
+        ucCard.className = "plaud-gov-card";
+        const ucHdr = document.createElement("div");
+        ucHdr.style.cssText =
+          "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;";
+        const ucTitle = document.createElement("h3");
+        ucTitle.style.margin = "0";
+        ucTitle.textContent = tr("useCaseMatrixTitle");
+        const ucDirtySpan = document.createElement("span");
+        ucDirtySpan.style.cssText = "font-size:11.5px;color:#f59e0b;font-weight:500;";
+        ucDirtySpan.textContent = state.useCaseMatrixDirty ? tr("unsavedChanges") : "";
+        ucHdr.append(ucTitle, ucDirtySpan);
+        ucCard.appendChild(ucHdr);
+
+        if (!state.useCaseMatrixDraft) {
+          state.useCaseMatrixDraft = JSON.parse(JSON.stringify(state.departmentUseCases || {}));
+        }
+
+        const deptCols = state.departments.map(function (d) {
+          return d.code;
+        });
+        const matrixWrap = document.createElement("div");
+        matrixWrap.className = "plaud-gov-matrix-wrap";
+        const ucTbl = document.createElement("table");
+        ucTbl.className = "plaud-gov-table";
+        ucTbl.appendChild(
+          buildTableHeader(
+            [tr("useCaseCol")].concat(
+              deptCols.map(function (dc) {
+                return { text: dc, center: true };
+              })
+            )
+          )
+        );
+        const ucBody = document.createElement("tbody");
+
+        const ucSaveBtn = document.createElement("button");
+        ucSaveBtn.type = "button";
+        ucSaveBtn.className = "plaud-gov-btn plaud-gov-btn-primary";
+        ucSaveBtn.textContent = state.savingUseCases ? tr("saving") : tr("saveUseCases");
+        ucSaveBtn.disabled = !state.useCaseMatrixDirty || state.savingUseCases;
+
+        USE_CASES.forEach(function (uc) {
+          const row = document.createElement("tr");
+          const tdName = document.createElement("td");
+          tdName.style.fontWeight = "500";
+          tdName.textContent = lang === "en" ? uc.en : uc.ms;
+          row.appendChild(tdName);
+
+          deptCols.forEach(function (dc) {
+            const td = document.createElement("td");
+            td.style.textAlign = "center";
+            const chk = document.createElement("input");
+            chk.type = "checkbox";
+            chk.checked = Boolean(
+              state.useCaseMatrixDraft[dc] && state.useCaseMatrixDraft[dc][uc.key]
+            );
+            chk.addEventListener("change", function () {
+              if (!state.useCaseMatrixDraft[dc]) state.useCaseMatrixDraft[dc] = {};
+              state.useCaseMatrixDraft[dc][uc.key] = chk.checked;
+              state.useCaseMatrixDirty = true;
+              ucDirtySpan.textContent = tr("unsavedChanges");
+              ucSaveBtn.disabled = state.savingUseCases;
+            });
+            td.appendChild(chk);
+            row.appendChild(td);
+          });
+          ucBody.appendChild(row);
+        });
+        ucTbl.appendChild(ucBody);
+        matrixWrap.appendChild(ucTbl);
+        ucCard.appendChild(matrixWrap);
+
+        const ucFoot = document.createElement("div");
+        ucFoot.style.cssText = "display:flex;justify-content:flex-end;margin-top:12px;";
+        ucSaveBtn.addEventListener("click", async function () {
+          state.savingUseCases = true;
+          ucSaveBtn.disabled = true;
+          ucSaveBtn.textContent = tr("saving");
+          try {
+            const res = await apiFetch("/api/v1/governance/config", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                department_use_cases: state.useCaseMatrixDraft,
+              }),
+            });
+            state.departmentUseCases = res.department_use_cases || state.useCaseMatrixDraft;
+            state.useCaseMatrixDraft = JSON.parse(JSON.stringify(state.departmentUseCases));
+            state.useCaseMatrixDirty = false;
+            state.audit = Array.isArray(res.recent_audit) ? res.recent_audit : state.audit;
+            showToast(tr("savedUseCases"), "success");
+          } catch (err) {
+            showToast(err.message, "error");
+          } finally {
+            state.savingUseCases = false;
+            renderPanelBody();
+          }
+        });
+        ucFoot.appendChild(ucSaveBtn);
+        ucCard.appendChild(ucFoot);
+        container.appendChild(ucCard);
+      }
+
       // Email Enrolment Registry Card (Admin-only management)
       const enrolCard = document.createElement("div");
       enrolCard.className = "plaud-gov-card";
       const enrolTitle = document.createElement("h3");
-      enrolTitle.textContent = "Pendaftaran E-mel Admin & HOD (LibreChat RBAC)";
+      enrolTitle.textContent = tr("enrolTitle");
       enrolCard.appendChild(enrolTitle);
 
       if (canEdit) {
         const addRow = document.createElement("div");
         addRow.style.cssText =
-          "display:grid;grid-template-columns:1.3fr 130px 1fr auto;gap:8px;margin-bottom:12px;align-items:end;";
+          "display:grid;grid-template-columns:1.3fr 110px 135px 1fr auto;gap:8px;margin-bottom:10px;align-items:end;";
 
         const emField = document.createElement("div");
         emField.className = "plaud-gov-field";
-        emField.innerHTML = "<label>E-mel Akaun LibreChat</label>";
+        emField.appendChild(buildLabelEl(tr("emailLabel")));
         const emInp = document.createElement("input");
         emInp.type = "email";
         emInp.className = "plaud-gov-input";
-        emInp.placeholder = "cth. hod.ict@agensi.gov.my";
+        emInp.placeholder = "hod.qa@2enapps.com";
         emInp.value = state.enrolEmail;
         emInp.addEventListener("input", function () {
           state.enrolEmail = emInp.value;
@@ -1624,10 +2586,11 @@
 
         const rlField = document.createElement("div");
         rlField.className = "plaud-gov-field";
-        rlField.innerHTML = "<label>Peranan</label>";
+        rlField.appendChild(buildLabelEl(tr("roleLabel")));
         const rlSel = document.createElement("select");
         rlSel.className = "plaud-gov-select";
         [
+          { v: "staff", t: "Staff" },
           { v: "hod", t: "HOD" },
           { v: "admin", t: "Admin" },
         ].forEach(function (o) {
@@ -1642,13 +2605,30 @@
         });
         rlField.appendChild(rlSel);
 
+        const dpField = document.createElement("div");
+        dpField.className = "plaud-gov-field";
+        dpField.appendChild(buildLabelEl(tr("deptLabel")));
+        const dpSel = document.createElement("select");
+        dpSel.className = "plaud-gov-select";
+        state.departments.forEach(function (d) {
+          const opt = document.createElement("option");
+          opt.value = d.code;
+          opt.textContent = d.code;
+          if (state.enrolDept === d.code) opt.selected = true;
+          dpSel.appendChild(opt);
+        });
+        dpSel.addEventListener("change", function () {
+          state.enrolDept = dpSel.value;
+        });
+        dpField.appendChild(dpSel);
+
         const lbField = document.createElement("div");
         lbField.className = "plaud-gov-field";
-        lbField.innerHTML = "<label>Label / Jawatan</label>";
+        lbField.appendChild(buildLabelEl(tr("labelField")));
         const lbInp = document.createElement("input");
         lbInp.type = "text";
         lbInp.className = "plaud-gov-input";
-        lbInp.placeholder = "cth. Ketua Jabatan ICT";
+        lbInp.placeholder = "QA Lead";
         lbInp.value = state.enrolLabel;
         lbInp.addEventListener("input", function () {
           state.enrolLabel = lbInp.value;
@@ -1659,7 +2639,7 @@
         addBtn.type = "button";
         addBtn.className = "plaud-gov-btn plaud-gov-btn-primary";
         addBtn.style.height = "36px";
-        addBtn.textContent = state.enrolBusy ? "Menyimpan..." : "Daftar E-mel";
+        addBtn.textContent = state.enrolBusy ? tr("saving") : tr("enrolBtn");
         addBtn.disabled = state.enrolBusy;
         addBtn.addEventListener("click", async function () {
           if (!state.enrolEmail.trim()) {
@@ -1675,13 +2655,14 @@
               body: JSON.stringify({
                 email: state.enrolEmail.trim(),
                 role: state.enrolRole,
+                department_id: state.enrolDept,
                 label: state.enrolLabel.trim(),
               }),
             });
             state.emailEnrolments = res.email_enrolments || [];
             state.enrolEmail = "";
             state.enrolLabel = "";
-            showToast("E-mel berjaya didaftarkan.", "success");
+            showToast(tr("savedSettings"), "success");
           } catch (err) {
             showToast(err.message, "error");
           } finally {
@@ -1690,19 +2671,172 @@
           }
         });
 
-        addRow.append(emField, rlField, lbField, addBtn);
+        addRow.append(emField, rlField, dpField, lbField, addBtn);
         enrolCard.appendChild(addRow);
+
+        // Collapsible Bulk Paste Emails Box
+        const bulkWrap = document.createElement("div");
+        bulkWrap.style.cssText =
+          "margin-bottom:14px;padding:10px 12px;border:1px solid var(--gov-border);border-radius:10px;background:var(--gov-bg);";
+        const bulkToggleBtn = document.createElement("button");
+        bulkToggleBtn.type = "button";
+        bulkToggleBtn.className = "plaud-gov-accordion-btn";
+        bulkToggleBtn.textContent = (state.bulkOpen ? "▼ " : "▶ ") + tr("bulkToggle");
+        bulkToggleBtn.addEventListener("click", function () {
+          state.bulkOpen = !state.bulkOpen;
+          renderPanelBody();
+        });
+        bulkWrap.appendChild(bulkToggleBtn);
+
+        if (state.bulkOpen) {
+          const bulkInner = document.createElement("div");
+          bulkInner.style.cssText = "margin-top:10px;display:flex;flex-direction:column;gap:8px;";
+
+          const bulkTa = document.createElement("textarea");
+          bulkTa.className = "plaud-gov-textarea";
+          bulkTa.placeholder = tr("bulkPlaceholder");
+          bulkTa.value = state.bulkEmailsRaw;
+
+          const bulkCountEl = document.createElement("div");
+          bulkCountEl.style.cssText = "font-size:11.5px;color:var(--gov-text-muted);";
+          bulkCountEl.textContent =
+            countBulkEmailTokens(state.bulkEmailsRaw) + " " + tr("bulkPreviewCount");
+
+          bulkTa.addEventListener("input", function () {
+            state.bulkEmailsRaw = bulkTa.value;
+            bulkCountEl.textContent =
+              countBulkEmailTokens(state.bulkEmailsRaw) + " " + tr("bulkPreviewCount");
+          });
+
+          const bulkControls = document.createElement("div");
+          bulkControls.style.cssText =
+            "display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between;";
+
+          const leftCtrl = document.createElement("div");
+          leftCtrl.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+
+          const bRoleSel = document.createElement("select");
+          bRoleSel.className = "plaud-gov-select";
+          bRoleSel.style.width = "120px";
+          [
+            { v: "staff", t: "Staff" },
+            { v: "hod", t: "HOD" },
+            { v: "admin", t: "Admin" },
+          ].forEach(function (o) {
+            const opt = document.createElement("option");
+            opt.value = o.v;
+            opt.textContent = o.t;
+            if (state.bulkRole === o.v) opt.selected = true;
+            bRoleSel.appendChild(opt);
+          });
+          bRoleSel.addEventListener("change", function () {
+            state.bulkRole = bRoleSel.value;
+          });
+
+          const bDeptSel = document.createElement("select");
+          bDeptSel.className = "plaud-gov-select";
+          bDeptSel.style.width = "140px";
+          state.departments.forEach(function (d) {
+            const opt = document.createElement("option");
+            opt.value = d.code;
+            opt.textContent = d.code;
+            if (state.bulkDept === d.code) opt.selected = true;
+            bDeptSel.appendChild(opt);
+          });
+          bDeptSel.addEventListener("change", function () {
+            state.bulkDept = bDeptSel.value;
+          });
+
+          leftCtrl.append(bRoleSel, bDeptSel, bulkCountEl);
+
+          const bulkBtn = document.createElement("button");
+          bulkBtn.type = "button";
+          bulkBtn.className = "plaud-gov-btn plaud-gov-btn-primary";
+          bulkBtn.textContent = state.bulkBusy ? tr("bulkProcessing") : tr("bulkSubmit");
+          bulkBtn.disabled = state.bulkBusy;
+          bulkBtn.addEventListener("click", async function () {
+            if (!state.bulkEmailsRaw.trim()) return;
+            state.bulkBusy = true;
+            renderPanelBody();
+            try {
+              const res = await apiFetch("/api/v1/governance/enrolments/bulk", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  emails_raw: state.bulkEmailsRaw,
+                  role: state.bulkRole,
+                  department_id: state.bulkDept,
+                }),
+              });
+              state.bulkResult = {
+                added: Array.isArray(res.added) ? res.added : [],
+                updated: Array.isArray(res.updated) ? res.updated : [],
+                invalid: Array.isArray(res.invalid) ? res.invalid : [],
+              };
+              if (Array.isArray(res.email_enrolments)) {
+                state.emailEnrolments = res.email_enrolments;
+              }
+              state.bulkEmailsRaw = "";
+              showToast(
+                tr("bulkSummaryAdded") +
+                  ": " +
+                  state.bulkResult.added.length +
+                  " | " +
+                  tr("bulkSummaryUpdated") +
+                  ": " +
+                  state.bulkResult.updated.length +
+                  " | " +
+                  tr("bulkSummaryInvalid") +
+                  ": " +
+                  state.bulkResult.invalid.length,
+                "success"
+              );
+            } catch (err) {
+              showToast(err.message, "error");
+            } finally {
+              state.bulkBusy = false;
+              renderPanelBody();
+            }
+          });
+
+          bulkControls.append(leftCtrl, bulkBtn);
+          bulkInner.append(bulkTa, bulkControls);
+
+          if (state.bulkResult) {
+            const summary = document.createElement("div");
+            summary.className = "plaud-gov-banner";
+            summary.style.marginBottom = "0";
+            summary.textContent =
+              tr("bulkSummaryAdded") +
+              ": " +
+              state.bulkResult.added.length +
+              " · " +
+              tr("bulkSummaryUpdated") +
+              ": " +
+              state.bulkResult.updated.length +
+              " · " +
+              tr("bulkSummaryInvalid") +
+              ": " +
+              state.bulkResult.invalid.length +
+              (state.bulkResult.invalid.length
+                ? " (" + state.bulkResult.invalid.join(", ") + ")"
+                : "");
+            bulkInner.appendChild(summary);
+          }
+
+          bulkWrap.appendChild(bulkInner);
+        }
+        enrolCard.appendChild(bulkWrap);
       }
 
       const enrolTbl = document.createElement("table");
       enrolTbl.className = "plaud-gov-table";
-      enrolTbl.innerHTML =
-        "<thead><tr><th>E-mel</th><th>Peranan</th><th>Label</th><th>Tarikh</th>" +
-        (canEdit ? "<th>Tindakan</th>" : "") +
-        "</tr></thead>";
+      const enrolCols = [tr("colEmail"), tr("colRole"), tr("colDept"), tr("colLabel"), tr("colDate")];
+      if (canEdit) enrolCols.push(tr("colAction"));
+      enrolTbl.appendChild(buildTableHeader(enrolCols));
       const enrolBody = document.createElement("tbody");
       (state.emailEnrolments || []).forEach(function (item) {
-        const tr = document.createElement("tr");
+        const trEl = document.createElement("tr");
         const tdE = document.createElement("td");
         tdE.style.fontWeight = "500";
         tdE.textContent = item.email;
@@ -1711,17 +2845,22 @@
         rPill.className = "plaud-gov-pill";
         rPill.textContent = String(item.role || "").toUpperCase();
         tdR.appendChild(rPill);
+        const tdD = document.createElement("td");
+        const dPill = document.createElement("span");
+        dPill.className = "plaud-gov-pill plaud-gov-pill-dept";
+        dPill.textContent = String(item.department_id || "GLOBAL").toUpperCase();
+        tdD.appendChild(dPill);
         const tdL = document.createElement("td");
         tdL.textContent = item.label || "—";
         const tdT = document.createElement("td");
         tdT.textContent = formatTime(item.added_at);
-        tr.append(tdE, tdR, tdL, tdT);
+        trEl.append(tdE, tdR, tdD, tdL, tdT);
         if (canEdit) {
           const tdA = document.createElement("td");
           const rmBtn = document.createElement("button");
           rmBtn.type = "button";
           rmBtn.className = "plaud-gov-btn plaud-gov-btn-sm plaud-gov-btn-danger";
-          rmBtn.textContent = "Padam";
+          rmBtn.textContent = tr("remove");
           rmBtn.addEventListener("click", async function () {
             try {
               const res = await apiFetch(
@@ -1729,16 +2868,16 @@
                 { method: "DELETE" }
               );
               state.emailEnrolments = res.email_enrolments || [];
-              showToast("E-mel '" + item.email + "' telah dipadam.", "success");
+              showToast(item.email + " removed.", "success");
               renderPanelBody();
             } catch (err) {
               showToast(err.message, "error");
             }
           });
           tdA.appendChild(rmBtn);
-          tr.appendChild(tdA);
+          trEl.appendChild(tdA);
         }
-        enrolBody.appendChild(tr);
+        enrolBody.appendChild(trEl);
       });
       enrolTbl.appendChild(enrolBody);
       enrolCard.appendChild(enrolTbl);
@@ -1753,10 +2892,10 @@
       const auditTitle = document.createElement("h3");
       auditTitle.style.margin = "0";
       auditTitle.textContent =
-        "Log Audit Terkini (" + Math.min(10, state.audit.length) + ")";
+        tr("auditTitle") + " (" + Math.min(10, state.audit.length) + ")";
       const auditToggle = document.createElement("span");
       auditToggle.style.cssText = "font-size:12px;color:var(--gov-text-muted);";
-      auditToggle.textContent = state.auditOpen ? "▲ Sembunyi" : "▼ Papar";
+      auditToggle.textContent = state.auditOpen ? tr("hide") : tr("show");
       auditHdr.append(auditTitle, auditToggle);
       auditHdr.addEventListener("click", function () {
         state.auditOpen = !state.auditOpen;
@@ -1771,7 +2910,7 @@
         if (!items.length) {
           const empty = document.createElement("div");
           empty.style.cssText = "font-size:12px;color:var(--gov-text-muted);";
-          empty.textContent = "Tiada rekod audit lagi.";
+          empty.textContent = tr("noAudit");
           list.appendChild(empty);
         } else {
           items.forEach(function (a) {
@@ -1802,23 +2941,53 @@
     // -----------------------------------------------------------------------
     // Tab 2 — HOD: Template Vault
     // -----------------------------------------------------------------------
+    function buildStarterChipsRow() {
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "margin-top:10px;display:flex;flex-direction:column;gap:6px;";
+      const lbl = document.createElement("div");
+      lbl.style.cssText = "font-size:11.5px;color:var(--gov-text-muted);font-weight:500;";
+      lbl.textContent = tr("starterChipsLabel");
+      const chips = document.createElement("div");
+      chips.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;";
+      JINJA_STARTER_CHIPS.forEach(function (token) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "plaud-gov-var-chip";
+        chip.textContent = token;
+        chip.addEventListener("click", function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(token).catch(function () {});
+          }
+          chip.textContent = tr("copied");
+          setTimeout(function () {
+            chip.textContent = token;
+          }, 1200);
+          showToast(tr("copied") + " " + token, "info");
+        });
+        chips.appendChild(chip);
+      });
+      wrap.append(lbl, chips);
+      return wrap;
+    }
+
     function renderVaultTab(container) {
-      const canUpload = hasPermission("can_upload_templates");
-      const canDelete = hasPermission("can_delete_templates");
-      const canSetDef = hasPermission("can_set_default_template");
+      const canUpload = hasPermission("can_upload_templates") && (state.role === "admin" || state.role === "hod");
+      const canDelete = hasPermission("can_delete_templates") && (state.role === "admin" || state.role === "hod");
+      const canSetDef = state.role === "admin";
+      const lang = getUiLang();
 
       if (canUpload) {
         const upCard = document.createElement("div");
         upCard.className = "plaud-gov-card";
         const upTitle = document.createElement("h3");
-        upTitle.textContent = "Muat Naik Templat Dokumen (.docx)";
+        upTitle.textContent = tr("uploadTitle");
         upCard.appendChild(upTitle);
 
         const drop = document.createElement("div");
         drop.className = "plaud-gov-dropzone";
         drop.textContent = state.selectedFile
-          ? "Fail dipilih: " + state.selectedFile.name + " (" + formatBytes(state.selectedFile.size) + ")"
-          : "Seret & lepas fail .docx di sini, atau klik untuk memilih fail (Maks 15 MB)";
+          ? tr("dropSelected") + state.selectedFile.name + " (" + formatBytes(state.selectedFile.size) + ")"
+          : tr("dropIdle");
 
         const fileInput = document.createElement("input");
         fileInput.type = "file";
@@ -1854,17 +3023,24 @@
           }
         });
 
-        const formRow = document.createElement("div");
-        formRow.style.cssText =
-          "display:grid;grid-template-columns:1fr 200px auto;gap:10px;margin-top:12px;align-items:end;";
+        // Owner department: HOD is locked to their own department
+        const isHod = state.role === "hod";
+        const effectiveOwnerDept = isHod
+          ? String(state.userDepartmentId || "GLOBAL").toUpperCase()
+          : String(state.uploadDepartment || "GLOBAL").toUpperCase();
+        if (isHod) state.uploadDepartment = effectiveOwnerDept;
+
+        const formRow1 = document.createElement("div");
+        formRow1.style.cssText =
+          "display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:10px;margin-top:12px;align-items:end;";
 
         const nameWrap = document.createElement("div");
         nameWrap.className = "plaud-gov-field";
-        nameWrap.innerHTML = "<label>Nama Templat</label>";
+        nameWrap.appendChild(buildLabelEl(tr("tplName")));
         const nameInp = document.createElement("input");
         nameInp.type = "text";
         nameInp.className = "plaud-gov-input";
-        nameInp.placeholder = "cth. Minit Mesyuarat Pengurusan";
+        nameInp.placeholder = "Minit Mesyuarat Pengurusan";
         nameInp.value = state.uploadName;
         nameInp.addEventListener("input", function () {
           state.uploadName = nameInp.value;
@@ -1873,7 +3049,7 @@
 
         const catWrap = document.createElement("div");
         catWrap.className = "plaud-gov-field";
-        catWrap.innerHTML = "<label>Kategori</label>";
+        catWrap.appendChild(buildLabelEl(tr("tplCategory")));
         const catSel = document.createElement("select");
         catSel.className = "plaud-gov-select";
         CATEGORIES.forEach(function (c) {
@@ -1888,11 +3064,115 @@
         });
         catWrap.appendChild(catSel);
 
+        const ownerWrap = document.createElement("div");
+        ownerWrap.className = "plaud-gov-field";
+        ownerWrap.appendChild(buildLabelEl(tr("ownerDept")));
+        const ownerSel = document.createElement("select");
+        ownerSel.className = "plaud-gov-select";
+        ownerSel.disabled = isHod;
+        state.departments.forEach(function (d) {
+          const opt = document.createElement("option");
+          opt.value = d.code;
+          opt.textContent = d.code;
+          if (effectiveOwnerDept === d.code) opt.selected = true;
+          ownerSel.appendChild(opt);
+        });
+        ownerSel.addEventListener("change", function () {
+          state.uploadDepartment = ownerSel.value;
+          state.uploadSharedWith = state.uploadSharedWith.filter(function (c) {
+            return c !== state.uploadDepartment;
+          });
+          renderPanelBody();
+        });
+        ownerWrap.appendChild(ownerSel);
+
+        const ucWrap = document.createElement("div");
+        ucWrap.className = "plaud-gov-field";
+        ucWrap.appendChild(buildLabelEl(tr("useCasePreset")));
+        const ucSel = document.createElement("select");
+        ucSel.className = "plaud-gov-select";
+        const mmOpt = document.createElement("option");
+        mmOpt.value = "MEETING_MINUTES";
+        mmOpt.textContent = "MEETING_MINUTES";
+        if (state.uploadUseCase === "MEETING_MINUTES") mmOpt.selected = true;
+        ucSel.appendChild(mmOpt);
+        USE_CASES.forEach(function (uc) {
+          const opt = document.createElement("option");
+          opt.value = uc.key.toUpperCase();
+          opt.textContent = lang === "en" ? uc.en : uc.ms;
+          if (state.uploadUseCase === opt.value) opt.selected = true;
+          ucSel.appendChild(opt);
+        });
+        ucSel.addEventListener("change", function () {
+          state.uploadUseCase = ucSel.value;
+        });
+        ucWrap.appendChild(ucSel);
+
+        formRow1.append(nameWrap, catWrap, ownerWrap, ucWrap);
+
+        // Shared With Departments checkboxes (excluding owner department & GLOBAL)
+        const shareWrap = document.createElement("div");
+        shareWrap.className = "plaud-gov-field";
+        shareWrap.style.marginTop = "10px";
+        shareWrap.appendChild(buildLabelEl(tr("sharedWith")));
+        const shareGroup = document.createElement("div");
+        shareGroup.className = "plaud-gov-chk-group";
+        state.departments.forEach(function (d) {
+          if (d.code === "GLOBAL" || d.code === effectiveOwnerDept) return;
+          const lbl = document.createElement("label");
+          lbl.className = "plaud-gov-chk-item";
+          const chk = document.createElement("input");
+          chk.type = "checkbox";
+          chk.checked = state.uploadSharedWith.indexOf(d.code) !== -1;
+          chk.addEventListener("change", function () {
+            if (chk.checked) {
+              if (state.uploadSharedWith.indexOf(d.code) === -1) {
+                state.uploadSharedWith.push(d.code);
+              }
+            } else {
+              state.uploadSharedWith = state.uploadSharedWith.filter(function (x) {
+                return x !== d.code;
+              });
+            }
+          });
+          lbl.append(chk, document.createTextNode(d.code));
+          shareGroup.appendChild(lbl);
+        });
+        shareWrap.appendChild(shareGroup);
+
+        // Collapsed-by-default Advanced: Custom System Prompt accordion
+        const advWrap = document.createElement("div");
+        advWrap.style.marginTop = "6px";
+        const advToggle = document.createElement("button");
+        advToggle.type = "button";
+        advToggle.className = "plaud-gov-accordion-btn";
+        advToggle.textContent = (state.uploadAdvOpen ? "▼ " : "▶ ") + tr("advPromptToggle");
+        advToggle.addEventListener("click", function () {
+          state.uploadAdvOpen = !state.uploadAdvOpen;
+          renderPanelBody();
+        });
+        advWrap.appendChild(advToggle);
+        if (state.uploadAdvOpen) {
+          const promptTa = document.createElement("textarea");
+          promptTa.className = "plaud-gov-textarea";
+          promptTa.style.marginTop = "6px";
+          promptTa.placeholder = tr("advPromptPlaceholder");
+          promptTa.value = state.uploadSystemPrompt;
+          promptTa.addEventListener("input", function () {
+            state.uploadSystemPrompt = promptTa.value;
+          });
+          advWrap.appendChild(promptTa);
+        }
+
+        const starterChips = buildStarterChipsRow();
+
+        const upFooter = document.createElement("div");
+        upFooter.style.cssText = "display:flex;justify-content:flex-end;margin-top:12px;";
         const upBtn = document.createElement("button");
         upBtn.type = "button";
         upBtn.className = "plaud-gov-btn plaud-gov-btn-primary";
         upBtn.style.height = "36px";
-        upBtn.textContent = state.uploading ? "Memuat naik..." : "Muat Naik Templat";
+        upBtn.textContent = state.uploading ? tr("uploading") : tr("uploadBtn");
         upBtn.disabled = state.uploading || !state.selectedFile;
         upBtn.addEventListener("click", async function () {
           if (!state.selectedFile) return;
@@ -1904,13 +3184,21 @@
             if (state.uploadName.trim()) fd.append("name", state.uploadName.trim());
             fd.append("category", state.uploadCategory);
             fd.append("uploaded_by_role", state.role);
+            fd.append("department_code", effectiveOwnerDept);
+            fd.append("shared_with_departments", JSON.stringify(state.uploadSharedWith));
+            fd.append("use_case_code", state.uploadUseCase || "MEETING_MINUTES");
+            if (state.uploadSystemPrompt.trim()) {
+              fd.append("system_prompt", state.uploadSystemPrompt.trim());
+            }
             await apiFetch("/api/v1/templates/upload", {
               method: "POST",
               body: fd,
             });
             state.selectedFile = null;
             state.uploadName = "";
-            showToast("Templat berjaya dimuat naik!", "success");
+            state.uploadSharedWith = [];
+            state.uploadSystemPrompt = "";
+            showToast(tr("uploadOk"), "success");
             notifyTemplatesUpdated();
             await loadAllData();
           } catch (err) {
@@ -1920,9 +3208,9 @@
             renderPanelBody();
           }
         });
+        upFooter.appendChild(upBtn);
 
-        formRow.append(nameWrap, catWrap, upBtn);
-        upCard.append(drop, fileInput, formRow);
+        upCard.append(drop, fileInput, formRow1, shareWrap, advWrap, starterChips, upFooter);
         container.appendChild(upCard);
       }
 
@@ -1934,7 +3222,7 @@
       searchInp.type = "search";
       searchInp.className = "plaud-gov-input";
       searchInp.style.flex = "1 1 220px";
-      searchInp.placeholder = "Cari templat mengikut nama...";
+      searchInp.placeholder = tr("searchPlaceholder");
       searchInp.value = state.searchQuery;
       searchInp.addEventListener("input", function () {
         state.searchQuery = searchInp.value;
@@ -1946,7 +3234,7 @@
       catFilter.style.width = "190px";
       const allOpt = document.createElement("option");
       allOpt.value = "ALL";
-      allOpt.textContent = "Semua Kategori";
+      allOpt.textContent = tr("allCategories");
       catFilter.appendChild(allOpt);
       CATEGORIES.forEach(function (c) {
         const opt = document.createElement("option");
@@ -1966,7 +3254,7 @@
       listBtn.type = "button";
       listBtn.className =
         "plaud-gov-btn" + (state.vaultView === "list" ? " plaud-gov-btn-primary" : "");
-      listBtn.textContent = "☰ List";
+      listBtn.textContent = tr("listView");
       listBtn.addEventListener("click", function () {
         setVaultView("list");
         renderPanelBody();
@@ -1975,7 +3263,7 @@
       brickBtn.type = "button";
       brickBtn.className =
         "plaud-gov-btn" + (state.vaultView === "brick" ? " plaud-gov-btn-primary" : "");
-      brickBtn.textContent = "▦ Brick";
+      brickBtn.textContent = tr("brickView");
       brickBtn.addEventListener("click", function () {
         setVaultView("brick");
         renderPanelBody();
@@ -1992,9 +3280,9 @@
       const filterBar = document.createElement("div");
       filterBar.className = "plaud-gov-filter-bar";
       const filterDefs = [
-        { key: "ALL", label: "Semua / All" },
-        { key: "jinja2", label: "Templat Jinja2 / Jinja2 Templates" },
-        { key: "krisa_mcp", label: "Dokumen KRISA (" + krisaCount + ") / KRISA Docs (" + krisaCount + ")" },
+        { key: "ALL", label: tr("filterAll") },
+        { key: "jinja2", label: tr("filterJinja") },
+        { key: "krisa_mcp", label: tr("filterKrisa") + " (" + krisaCount + ")" },
       ];
       const filterBtns = [];
       filterDefs.forEach(function (fd) {
@@ -2046,7 +3334,7 @@
         const empty = document.createElement("div");
         empty.className = "plaud-gov-card";
         empty.style.cssText = "text-align:center;color:var(--gov-text-muted);padding:28px;";
-        empty.textContent = "Tiada templat sepadan dengan carian anda.";
+        empty.textContent = tr("noMatch");
         host.appendChild(empty);
         return;
       }
@@ -2057,11 +3345,19 @@
         card.style.padding = "6px 12px";
         const tbl = document.createElement("table");
         tbl.className = "plaud-gov-table";
-        tbl.innerHTML =
-          "<thead><tr><th>Nama Templat</th><th>Kategori</th><th>Pemboleh Ubah</th><th>Saiz</th><th>Tindakan</th></tr></thead>";
+        tbl.appendChild(
+          buildTableHeader([
+            tr("tplName"),
+            tr("deptLabel"),
+            tr("tplCategory"),
+            tr("colVars"),
+            tr("colSize"),
+            tr("colAction"),
+          ])
+        );
         const tbody = document.createElement("tbody");
         list.forEach(function (tpl) {
-          const tr = document.createElement("tr");
+          const trEl = document.createElement("tr");
           const tdName = document.createElement("td");
           tdName.style.fontWeight = "600";
           tdName.textContent = tpl.name + " ";
@@ -2070,6 +3366,19 @@
             defBadge.className = "plaud-gov-pill plaud-gov-pill-default";
             defBadge.textContent = "Default";
             tdName.appendChild(defBadge);
+          }
+
+          const tdDept = document.createElement("td");
+          tdDept.style.cssText = "display:flex;gap:4px;flex-wrap:wrap;align-items:center;";
+          const deptPill = document.createElement("span");
+          deptPill.className = "plaud-gov-pill plaud-gov-pill-dept";
+          deptPill.textContent = tpl.department_code || "GLOBAL";
+          tdDept.appendChild(deptPill);
+          if (Array.isArray(tpl.shared_with_departments) && tpl.shared_with_departments.length) {
+            const shPill = document.createElement("span");
+            shPill.className = "plaud-gov-pill plaud-gov-pill-shared";
+            shPill.textContent = tr("sharedPrefix") + tpl.shared_with_departments.join(", ");
+            tdDept.appendChild(shPill);
           }
 
           const tdCat = document.createElement("td");
@@ -2095,8 +3404,8 @@
           tdAct.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
           appendTemplateActionButtons(tdAct, tpl, canSetDef, canDelete);
 
-          tr.append(tdName, tdCat, tdVars, tdSize, tdAct);
-          tbody.appendChild(tr);
+          trEl.append(tdName, tdDept, tdCat, tdVars, tdSize, tdAct);
+          tbody.appendChild(trEl);
         });
         tbl.appendChild(tbody);
         card.appendChild(tbl);
@@ -2137,6 +3446,19 @@
 
         const badges = document.createElement("div");
         badges.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
+
+        const deptPill = document.createElement("span");
+        deptPill.className = "plaud-gov-pill plaud-gov-pill-dept";
+        deptPill.textContent = tpl.department_code || "GLOBAL";
+        badges.appendChild(deptPill);
+
+        if (Array.isArray(tpl.shared_with_departments) && tpl.shared_with_departments.length) {
+          const shPill = document.createElement("span");
+          shPill.className = "plaud-gov-pill plaud-gov-pill-shared";
+          shPill.textContent = tr("sharedPrefix") + tpl.shared_with_departments.join(", ");
+          badges.appendChild(shPill);
+        }
+
         const catPill = document.createElement("span");
         catPill.className = "plaud-gov-pill";
         catPill.textContent = tpl.category || "Minit Mesyuarat";
@@ -2193,28 +3515,39 @@
       const isKrisa =
         String(tpl.engine_type || "").toLowerCase() === "krisa_mcp" ||
         String(tpl.id || "").indexOf("krisa_") === 0;
-      const isReadOnly = isDefaultBuiltIn || isKrisa || Boolean(tpl.is_builtin);
+      const canManage = canManageTemplateCard(tpl);
 
       const prevBtn = document.createElement("button");
       prevBtn.type = "button";
       prevBtn.className = "plaud-gov-btn plaud-gov-btn-sm";
-      prevBtn.textContent = "Pratonton";
+      prevBtn.textContent = tr("preview");
       prevBtn.addEventListener("click", function () {
         openPreviewModal(tpl);
       });
       parent.appendChild(prevBtn);
 
+      if (canManage) {
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "plaud-gov-btn plaud-gov-btn-sm";
+        editBtn.textContent = tr("edit");
+        editBtn.addEventListener("click", function () {
+          openEditModal(tpl);
+        });
+        parent.appendChild(editBtn);
+      }
+
       if (canSetDef && !tpl.is_default && !isKrisa) {
         const defBtn = document.createElement("button");
         defBtn.type = "button";
         defBtn.className = "plaud-gov-btn plaud-gov-btn-sm";
-        defBtn.textContent = "Jadikan Lalai";
+        defBtn.textContent = tr("setDefault");
         defBtn.addEventListener("click", async function () {
           try {
             await apiFetch("/api/v1/templates/" + encodeURIComponent(tpl.id) + "/set-default", {
               method: "POST",
             });
-            showToast("'" + tpl.name + "' ditetapkan sebagai templat lalai.", "success");
+            showToast(tpl.name + " -> Default", "success");
             notifyTemplatesUpdated();
             await loadAllData();
           } catch (err) {
@@ -2231,23 +3564,23 @@
         dlBtn.href = API_BASE + "/api/v1/templates/" + encodeURIComponent(tpl.id) + "/download";
         dlBtn.target = "_blank";
         dlBtn.rel = "noopener";
-        dlBtn.textContent = "Muat Turun";
+        dlBtn.textContent = tr("download");
         parent.appendChild(dlBtn);
       }
 
-      if (canDelete && !isReadOnly) {
+      if (canDelete && canManage) {
         if (state.confirmDeleteId === tpl.id) {
           const yesBtn = document.createElement("button");
           yesBtn.type = "button";
           yesBtn.className = "plaud-gov-btn plaud-gov-btn-sm plaud-gov-btn-danger";
-          yesBtn.textContent = "Sahkan Padam?";
+          yesBtn.textContent = tr("confirmDelete");
           yesBtn.addEventListener("click", async function () {
             try {
               await apiFetch("/api/v1/templates/" + encodeURIComponent(tpl.id), {
                 method: "DELETE",
               });
               state.confirmDeleteId = null;
-              showToast("Templat '" + tpl.name + "' telah dipadam.", "success");
+              showToast(tpl.name + " deleted.", "success");
               notifyTemplatesUpdated();
               await loadAllData();
             } catch (err) {
@@ -2257,7 +3590,7 @@
           const noBtn = document.createElement("button");
           noBtn.type = "button";
           noBtn.className = "plaud-gov-btn plaud-gov-btn-sm";
-          noBtn.textContent = "Batal";
+          noBtn.textContent = tr("cancel");
           noBtn.addEventListener("click", function () {
             state.confirmDeleteId = null;
             renderPanelBody();
@@ -2267,7 +3600,7 @@
           const delBtn = document.createElement("button");
           delBtn.type = "button";
           delBtn.className = "plaud-gov-btn plaud-gov-btn-sm plaud-gov-btn-danger";
-          delBtn.textContent = "Padam";
+          delBtn.textContent = tr("remove");
           delBtn.addEventListener("click", function () {
             state.confirmDeleteId = tpl.id;
             renderPanelBody();
@@ -2275,6 +3608,233 @@
           parent.appendChild(delBtn);
         }
       }
+    }
+
+    // -----------------------------------------------------------------------
+    // Edit Template Metadata Modal (Admin: all; HOD: own department only)
+    // -----------------------------------------------------------------------
+    function openEditModal(tpl) {
+      state.editTemplate = {
+        id: tpl.id,
+        name: tpl.name || "",
+        category: tpl.category || "Minit Mesyuarat",
+        department_code: String(tpl.department_code || "GLOBAL").toUpperCase(),
+        shared_with_departments: Array.isArray(tpl.shared_with_departments)
+          ? tpl.shared_with_departments.slice()
+          : [],
+        use_case_code: tpl.use_case_code || "MEETING_MINUTES",
+        system_prompt: tpl.system_prompt || "",
+      };
+      renderEditModal();
+    }
+
+    function closeEditModal() {
+      state.editTemplate = null;
+      state.editSaving = false;
+      if (editModalEl) {
+        editModalEl.remove();
+        editModalEl = null;
+      }
+    }
+
+    function renderEditModal() {
+      const ed = state.editTemplate;
+      if (!ed) return;
+      if (!editModalEl) {
+        editModalEl = document.createElement("div");
+        editModalEl.className = "plaud-gov-modal-overlay";
+        editModalEl.addEventListener("click", function (e) {
+          if (e.target === editModalEl) closeEditModal();
+        });
+        document.body.appendChild(editModalEl);
+      }
+      applyThemeClass(editModalEl);
+      editModalEl.textContent = "";
+
+      const lang = getUiLang();
+      const isHod = state.role === "hod";
+      const box = document.createElement("div");
+      box.className = "plaud-gov-edit-box";
+
+      const hdr = document.createElement("div");
+      hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+      const h = document.createElement("h3");
+      h.style.cssText = "margin:0;font-size:15px;font-weight:600;";
+      h.textContent = tr("editModalTitle");
+      const xBtn = document.createElement("button");
+      xBtn.type = "button";
+      xBtn.className = "plaud-gov-close";
+      xBtn.textContent = "✕";
+      xBtn.addEventListener("click", closeEditModal);
+      hdr.append(h, xBtn);
+
+      const nameField = document.createElement("div");
+      nameField.className = "plaud-gov-field";
+      nameField.appendChild(buildLabelEl(tr("tplName")));
+      const nameInp = document.createElement("input");
+      nameInp.type = "text";
+      nameInp.className = "plaud-gov-input";
+      nameInp.value = ed.name;
+      nameInp.addEventListener("input", function () {
+        ed.name = nameInp.value;
+      });
+      nameField.appendChild(nameInp);
+
+      const row2 = document.createElement("div");
+      row2.className = "plaud-gov-grid-2";
+
+      const catField = document.createElement("div");
+      catField.className = "plaud-gov-field";
+      catField.appendChild(buildLabelEl(tr("tplCategory")));
+      const catSel = document.createElement("select");
+      catSel.className = "plaud-gov-select";
+      CATEGORIES.forEach(function (c) {
+        const opt = document.createElement("option");
+        opt.value = c;
+        opt.textContent = c;
+        if (ed.category === c) opt.selected = true;
+        catSel.appendChild(opt);
+      });
+      catSel.addEventListener("change", function () {
+        ed.category = catSel.value;
+      });
+      catField.appendChild(catSel);
+
+      const deptField = document.createElement("div");
+      deptField.className = "plaud-gov-field";
+      deptField.appendChild(buildLabelEl(tr("ownerDept")));
+      const deptSel = document.createElement("select");
+      deptSel.className = "plaud-gov-select";
+      deptSel.disabled = isHod;
+      state.departments.forEach(function (d) {
+        const opt = document.createElement("option");
+        opt.value = d.code;
+        opt.textContent = d.code;
+        if (ed.department_code === d.code) opt.selected = true;
+        deptSel.appendChild(opt);
+      });
+      deptSel.addEventListener("change", function () {
+        ed.department_code = deptSel.value;
+        ed.shared_with_departments = ed.shared_with_departments.filter(function (c) {
+          return c !== ed.department_code;
+        });
+        renderEditModal();
+      });
+      deptField.appendChild(deptSel);
+      row2.append(catField, deptField);
+
+      const ucField = document.createElement("div");
+      ucField.className = "plaud-gov-field";
+      ucField.appendChild(buildLabelEl(tr("useCasePreset")));
+      const ucSel = document.createElement("select");
+      ucSel.className = "plaud-gov-select";
+      const mmOpt = document.createElement("option");
+      mmOpt.value = "MEETING_MINUTES";
+      mmOpt.textContent = "MEETING_MINUTES";
+      if (ed.use_case_code === "MEETING_MINUTES") mmOpt.selected = true;
+      ucSel.appendChild(mmOpt);
+      USE_CASES.forEach(function (uc) {
+        const opt = document.createElement("option");
+        opt.value = uc.key.toUpperCase();
+        opt.textContent = lang === "en" ? uc.en : uc.ms;
+        if (ed.use_case_code === opt.value) opt.selected = true;
+        ucSel.appendChild(opt);
+      });
+      ucSel.addEventListener("change", function () {
+        ed.use_case_code = ucSel.value;
+      });
+      ucField.appendChild(ucSel);
+
+      const shareField = document.createElement("div");
+      shareField.className = "plaud-gov-field";
+      shareField.appendChild(buildLabelEl(tr("sharedWith")));
+      const shareGroup = document.createElement("div");
+      shareGroup.className = "plaud-gov-chk-group";
+      state.departments.forEach(function (d) {
+        if (d.code === "GLOBAL" || d.code === ed.department_code) return;
+        const lbl = document.createElement("label");
+        lbl.className = "plaud-gov-chk-item";
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.checked = ed.shared_with_departments.indexOf(d.code) !== -1;
+        chk.addEventListener("change", function () {
+          if (chk.checked) {
+            if (ed.shared_with_departments.indexOf(d.code) === -1) {
+              ed.shared_with_departments.push(d.code);
+            }
+          } else {
+            ed.shared_with_departments = ed.shared_with_departments.filter(function (x) {
+              return x !== d.code;
+            });
+          }
+        });
+        lbl.append(chk, document.createTextNode(d.code));
+        shareGroup.appendChild(lbl);
+      });
+      shareField.appendChild(shareGroup);
+
+      const promptField = document.createElement("div");
+      promptField.className = "plaud-gov-field";
+      promptField.appendChild(buildLabelEl(tr("advPromptToggle")));
+      const promptTa = document.createElement("textarea");
+      promptTa.className = "plaud-gov-textarea";
+      promptTa.placeholder = tr("advPromptPlaceholder");
+      promptTa.value = ed.system_prompt;
+      promptTa.addEventListener("input", function () {
+        ed.system_prompt = promptTa.value;
+      });
+      promptField.appendChild(promptTa);
+
+      const foot = document.createElement("div");
+      foot.style.cssText = "display:flex;justify-content:flex-end;gap:8px;margin-top:6px;";
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "plaud-gov-btn";
+      cancelBtn.textContent = tr("cancel");
+      cancelBtn.addEventListener("click", closeEditModal);
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "plaud-gov-btn plaud-gov-btn-primary";
+      saveBtn.textContent = state.editSaving ? tr("saving") : tr("saveChanges");
+      saveBtn.disabled = state.editSaving;
+      saveBtn.addEventListener("click", async function () {
+        state.editSaving = true;
+        saveBtn.disabled = true;
+        saveBtn.textContent = tr("saving");
+        try {
+          const payload = {
+            name: ed.name.trim(),
+            category: ed.category,
+            use_case_code: ed.use_case_code,
+            shared_with_departments: ed.shared_with_departments,
+            system_prompt: ed.system_prompt,
+          };
+          if (!isHod) {
+            payload.department_code = ed.department_code;
+          }
+          await apiFetch(
+            "/api/v1/templates/" + encodeURIComponent(ed.id) + "/metadata",
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            }
+          );
+          showToast(tr("updateOk"), "success");
+          closeEditModal();
+          notifyTemplatesUpdated();
+          await loadAllData();
+        } catch (err) {
+          showToast(err.message, "error");
+          state.editSaving = false;
+          renderEditModal();
+        }
+      });
+      foot.append(cancelBtn, saveBtn);
+
+      box.append(hdr, nameField, row2, ucField, shareField, promptField, foot);
+      editModalEl.appendChild(box);
     }
 
     // -----------------------------------------------------------------------
@@ -2383,16 +3943,27 @@
       const metaBox = document.createElement("div");
       metaBox.style.cssText =
         "background:var(--gov-bg-secondary);border:1px solid var(--gov-border);border-radius:10px;padding:12px;font-size:12.5px;display:flex;flex-direction:column;gap:6px;";
-      metaBox.innerHTML =
-        "<div><strong style='color:var(--gov-text-muted)'>ID:</strong> " +
-        tpl.id +
-        "</div><div><strong style='color:var(--gov-text-muted)'>Kategori:</strong> " +
-        (tpl.category || "Minit Mesyuarat") +
-        "</div><div><strong style='color:var(--gov-text-muted)'>Saiz:</strong> " +
-        formatBytes(tpl.file_size_bytes) +
-        "</div><div><strong style='color:var(--gov-text-muted)'>Dimuat naik oleh:</strong> " +
-        String(tpl.uploaded_by_role || "system").toUpperCase() +
-        "</div>";
+      const metaRows = [
+        ["ID", String(tpl.id || "")],
+        [tr("deptLabel"), String(tpl.department_code || "GLOBAL")],
+        [
+          tr("sharedWith"),
+          Array.isArray(tpl.shared_with_departments) && tpl.shared_with_departments.length
+            ? tpl.shared_with_departments.join(", ")
+            : "—",
+        ],
+        [tr("tplCategory"), String(tpl.category || "Minit Mesyuarat")],
+        [tr("colSize"), formatBytes(tpl.file_size_bytes)],
+        [tr("uploadedBy"), String(tpl.uploaded_by_role || "system").toUpperCase()],
+      ];
+      metaRows.forEach(function (pair) {
+        const line = document.createElement("div");
+        const strong = document.createElement("strong");
+        strong.style.color = "var(--gov-text-muted)";
+        strong.textContent = pair[0] + ": ";
+        line.append(strong, document.createTextNode(pair[1]));
+        metaBox.appendChild(line);
+      });
       right.appendChild(metaBox);
 
       const isKrisa =
@@ -2501,11 +4072,23 @@
       true
     );
 
-    // Escape key dismissal: close Template Vault preview modal first, then Governance Hub
+    // Escape key dismissal: close Edit modal / PIN modal / Preview modal first, then Governance Hub
     document.addEventListener(
       "keydown",
       function (e) {
         if (e.key !== "Escape") return;
+        if (editModalEl || state.editTemplate) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeEditModal();
+          return;
+        }
+        if (pinModalEl || state.pinModalRole) {
+          e.preventDefault();
+          e.stopPropagation();
+          closePinModal();
+          return;
+        }
         if (previewModalEl || state.previewTemplate) {
           e.preventDefault();
           e.stopPropagation();

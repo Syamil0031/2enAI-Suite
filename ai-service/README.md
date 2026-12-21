@@ -52,9 +52,12 @@ flowchart TD
 ```text
 ai-service/
 ├── main.py              # Kod teras FastAPI, Whisper, Ollama, normalize_sv_minutes_pipeline() & API Tools
-├── canvas_a2ui.py       # Pengurusan job & permukaan A2UI Canvas (VTT cues <-> WEBVTT)
+├── canvas_a2ui.py       # Pengurusan job & permukaan A2UI Canvas (VTT cues <-> WEBVTT & Quick-Fill 5W1H)
+├── drawio_mcp_server.py # Pelayan MCP Draw.io & Tesis (:8004, /mcp & GET /health)
 ├── static/
-│   └── a2ui-canvas.js   # Panel sisi interaktif A2UI Canvas (semak, edit cap masa, simpan Nextcloud & muat turun VTT)
+│   ├── a2ui-canvas.js      # Panel sisi interaktif A2UI Canvas (VTT, PDF Preview, Quick-Fill 5W1H, RAG+, AI Queue)
+│   ├── governance-hub.js   # Admin & HOD Governance Hub & Template Vault (menggantikan legacy admin-panel)
+│   └── template-picker.js  # Bar pemilih templat kompak Agent 3 (Jinja2 + KRISA MCP D01-D18)
 ├── pdf_generator.py     # Modul penjana PDF JPA/MAMPU dengan ReportLab (thread-safe)
 ├── docx_generator.py    # Modul penjana Word (.docx) dengan python-docx
 ├── requirements.txt     # Senarai pakej Python

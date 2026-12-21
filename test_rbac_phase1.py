@@ -113,11 +113,17 @@ class _InMemoryChromaClient:
 
 class TestPhase1RBACAndRAGPlus(unittest.TestCase):
     def setUp(self):
+        import governance_config as gov_cfg
         import main as ai_main
         from template_manager import TemplateManager
 
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self._tmp.name)
+
+        self._orig_gov_config_file = gov_cfg.CONFIG_FILE
+        self._orig_gov_audit_file = gov_cfg.AUDIT_FILE
+        gov_cfg.CONFIG_FILE = self.tmp_path / "governance_config.json"
+        gov_cfg.AUDIT_FILE = self.tmp_path / "governance_audit.jsonl"
 
         self._orig_env = {
             "LIBRECHAT_JWT_SECRET": os.environ.get("LIBRECHAT_JWT_SECRET"),
@@ -145,9 +151,12 @@ class TestPhase1RBACAndRAGPlus(unittest.TestCase):
         self.client = TestClient(ai_main.app)
 
     def tearDown(self):
+        import governance_config as gov_cfg
         import main as ai_main
 
         ai_main.template_manager = self._orig_tm
+        gov_cfg.CONFIG_FILE = self._orig_gov_config_file
+        gov_cfg.AUDIT_FILE = self._orig_gov_audit_file
         for k, v in self._orig_env.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -454,6 +463,268 @@ class TestPhase1RBACAndRAGPlus(unittest.TestCase):
         finally:
             for mod_name in injected_stubs:
                 sys.modules.pop(mod_name, None)
+
+    def test_7_phase2_hod_basa_rbac_forged_dept_and_metadata_patch(self):
+        hod_basa = _make_jwt("hod.basa@2enapps.com", role="hod", department_code="BA_SA")
+        admin = _make_jwt("admin@2enapps.com", role="admin")
+        staff_qa = _make_jwt("staff.qa@2enapps.com", role="staff", department_code="QA")
+
+        # HOD BA_SA uploads own BA_SA template -> 200
+        up_ok = self.client.post(
+            "/api/v1/templates/upload",
+            headers={"Authorization": f"Bearer {hod_basa}"},
+            files={"file": ("basa_own.docx", _make_docx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            data={"name": "BA_SA Own", "department_id": "BA_SA", "use_case_code": "BRD_SRS_SDS_DRAFT"},
+        )
+        self.assertEqual(up_ok.status_code, 200, up_ok.text)
+        basa_id = up_ok.json()["template"]["id"]
+
+        # HOD BA_SA edits own template via /metadata -> 200
+        patch_ok = self.client.patch(
+            f"/api/v1/templates/{basa_id}/metadata",
+            headers={"Authorization": f"Bearer {hod_basa}"},
+            json={"shared_with_departments": ["QA"], "system_prompt": "Fokus kepada BRS."},
+        )
+        self.assertEqual(patch_ok.status_code, 200, patch_ok.text)
+        self.assertEqual(patch_ok.json()["template"]["shared_with_departments"], ["QA"])
+
+        # HOD BA_SA forging department_id="GLOBAL" or "QA" on upload -> 403
+        for forged in ("GLOBAL", "QA"):
+            r_forged = self.client.post(
+                "/api/v1/templates/upload",
+                headers={"Authorization": f"Bearer {hod_basa}"},
+                files={"file": ("forged.docx", _make_docx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+                data={"name": f"Forged {forged}", "department_id": forged},
+            )
+            self.assertEqual(r_forged.status_code, 403)
+
+        # Admin uploads QA and GLOBAL templates; HOD BA_SA cannot edit or delete either -> 403
+        qa_tpl_id = self.client.post(
+            "/api/v1/templates/upload",
+            headers={"Authorization": f"Bearer {admin}"},
+            files={"file": ("qa_only.docx", _make_docx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            data={"name": "QA Only", "department_id": "QA"},
+        ).json()["template"]["id"]
+        global_tpl_id = self.client.post(
+            "/api/v1/templates/upload",
+            headers={"Authorization": f"Bearer {admin}"},
+            files={"file": ("glob_only.docx", _make_docx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            data={"name": "Global Only", "department_id": "GLOBAL"},
+        ).json()["template"]["id"]
+
+        for other_id in (qa_tpl_id, global_tpl_id):
+            self.assertEqual(
+                self.client.patch(
+                    f"/api/v1/templates/{other_id}/metadata",
+                    headers={"Authorization": f"Bearer {hod_basa}"},
+                    json={"name": "Hijack"},
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.delete(
+                    f"/api/v1/templates/{other_id}",
+                    headers={"Authorization": f"Bearer {hod_basa}"},
+                ).status_code,
+                403,
+            )
+
+        # Staff cannot edit, bulk-enrol, or PUT config -> 403
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/templates/{qa_tpl_id}/metadata",
+                headers={"Authorization": f"Bearer {staff_qa}"},
+                json={"name": "Staff Edit"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/governance/enrolments/bulk",
+                headers={"Authorization": f"Bearer {staff_qa}"},
+                json={"emails_raw": "x@2enapps.com", "role": "staff", "department_id": "QA"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.put(
+                "/api/v1/governance/config",
+                headers={"Authorization": f"Bearer {staff_qa}"},
+                json={"department_use_cases": {"QA": {"uat_bug_triage": True}}},
+            ).status_code,
+            403,
+        )
+
+        # HOD BA_SA deletes own BA_SA template -> 200
+        self.assertEqual(
+            self.client.delete(
+                f"/api/v1/templates/{basa_id}",
+                headers={"Authorization": f"Bearer {hod_basa}"},
+            ).status_code,
+            200,
+        )
+
+    def test_8_phase2_sharing_revocation_active_selection_fallback_and_unenrolled_visibility(self):
+        hod_basa = _make_jwt("hod.basa@2enapps.com", role="hod", department_code="BA_SA")
+        staff_qa = _make_jwt("staff.qa@2enapps.com", role="staff", department_code="QA")
+        staff_dev = _make_jwt("staff.dev@2enapps.com", role="staff", department_code="DEV")
+        unenrolled = _make_jwt("newbie@external.my", role="staff")
+
+        up = self.client.post(
+            "/api/v1/templates/upload",
+            headers={"Authorization": f"Bearer {hod_basa}"},
+            files={"file": ("shared_basa.docx", _make_docx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            data={"name": "Shared BA_SA", "department_id": "BA_SA", "shared_with_departments": '["QA"]'},
+        )
+        self.assertEqual(up.status_code, 200)
+        tpl_id = up.json()["template"]["id"]
+
+        # Visible to BA_SA and QA, hidden from DEV and unenrolled user
+        for tok in (hod_basa, staff_qa):
+            ids = {t["id"] for t in self.client.get("/api/v1/templates/public", headers={"Authorization": f"Bearer {tok}"}).json()["templates"]}
+            self.assertIn(tpl_id, ids)
+        for tok in (staff_dev, unenrolled):
+            ids = {t["id"] for t in self.client.get("/api/v1/templates/public", headers={"Authorization": f"Bearer {tok}"}).json()["templates"]}
+            self.assertNotIn(tpl_id, ids)
+
+        # QA selects the shared template as active
+        sel = self.client.post(
+            "/api/v1/templates/active-selection",
+            headers={"Authorization": f"Bearer {staff_qa}"},
+            json={"template_id": tpl_id},
+        )
+        self.assertEqual(sel.status_code, 200)
+        pub_before = self.client.get("/api/v1/templates/public", headers={"Authorization": f"Bearer {staff_qa}"}).json()
+        self.assertEqual(pub_before["active_template_id"], tpl_id)
+
+        # Revoke QA sharing -> QA's active_template_id automatically falls back to 'default'
+        revoke = self.client.patch(
+            f"/api/v1/templates/{tpl_id}/metadata",
+            headers={"Authorization": f"Bearer {hod_basa}"},
+            json={"shared_with_departments": []},
+        )
+        self.assertEqual(revoke.status_code, 200)
+        pub_after = self.client.get("/api/v1/templates/public", headers={"Authorization": f"Bearer {staff_qa}"}).json()
+        self.assertEqual(pub_after["active_template_id"], "default")
+        self.assertNotIn(tpl_id, {t["id"] for t in pub_after["templates"]})
+
+    def test_9_phase2_invalid_dept_422_use_case_matrix_bulk_enrol_and_krisa_guards(self):
+        import governance_config as gov_cfg
+
+        admin = _make_jwt("admin@2enapps.com", role="admin")
+        hod_qa = _make_jwt("hod.qa@2enapps.com", role="hod", department_code="QA")
+        staff_qa = _make_jwt("staff.qa@2enapps.com", role="staff", department_code="QA")
+
+        # Invalid department code -> 422 across upload, shared_with, config, and bulk enrolment
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/templates/upload",
+                headers={"Authorization": f"Bearer {admin}"},
+                files={"file": ("bad_dept.docx", _make_docx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+                data={"name": "Bad Dept", "department_id": "INVALID_DEPT"},
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/templates/upload",
+                headers={"Authorization": f"Bearer {admin}"},
+                files={"file": ("bad_share.docx", _make_docx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+                data={"name": "Bad Share", "department_id": "QA", "shared_with_departments": '["NO_SUCH_DEPT"]'},
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.put(
+                "/api/v1/governance/config",
+                headers={"Authorization": f"Bearer {admin}"},
+                json={"department_use_cases": {"BOGUS": {"rag_plus": True}}},
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/governance/enrolments/bulk",
+                headers={"Authorization": f"Bearer {admin}"},
+                json={"emails_raw": "a@2enapps.com", "role": "staff", "department_id": "BOGUS"},
+            ).status_code,
+            422,
+        )
+
+        # Toggle department_use_cases via PUT /api/v1/governance/config and verify in GET /api/v1/governance/me
+        put_uc = self.client.put(
+            "/api/v1/governance/config",
+            headers={"Authorization": f"Bearer {admin}"},
+            json={"department_use_cases": {"QA": {"uat_bug_triage": True, "sop_iso_audit": True, "krisa_mcp": False}}},
+        )
+        self.assertEqual(put_uc.status_code, 200, put_uc.text)
+        me_qa = self.client.get("/api/v1/governance/me", headers={"Authorization": f"Bearer {staff_qa}"}).json()
+        self.assertEqual(me_qa["department_id"], "QA")
+        self.assertEqual(me_qa["department_name"], "Quality Assurance")
+        self.assertIn("uat_bug_triage", me_qa["enabled_use_cases"])
+        self.assertIn("sop_iso_audit", me_qa["enabled_use_cases"])
+        self.assertNotIn("krisa_mcp", me_qa["enabled_use_cases"])
+
+        # HOD cannot PUT config -> 403
+        self.assertEqual(
+            self.client.put(
+                "/api/v1/governance/config",
+                headers={"Authorization": f"Bearer {hod_qa}"},
+                json={"department_use_cases": {"QA": {"rag_plus": False}}},
+            ).status_code,
+            403,
+        )
+
+        # Bulk enrolment parses mixed delimiters, ignores invalid emails, updates existing, logs audit
+        bulk1 = self.client.post(
+            "/api/v1/governance/enrolments/bulk",
+            headers={"Authorization": f"Bearer {admin}"},
+            json={
+                "emails_raw": "Alpha@2enapps.com, beta@2enapps.com; not-an-email\ngamma@2enapps.com\nalpha@2enapps.com",
+                "role": "hod",
+                "department_id": "PM",
+            },
+        )
+        self.assertEqual(bulk1.status_code, 200, bulk1.text)
+        b1 = bulk1.json()
+        self.assertEqual(b1["added"], ["alpha@2enapps.com", "beta@2enapps.com", "gamma@2enapps.com"])
+        self.assertEqual(b1["updated"], [])
+        self.assertEqual(b1["invalid"], ["not-an-email"])
+        self.assertEqual(b1["total_processed"], 4)
+
+        bulk2 = self.client.post(
+            "/api/v1/governance/enrolments/bulk",
+            headers={"Authorization": f"Bearer {admin}"},
+            json={
+                "emails_raw": "beta@2enapps.com, delta@2enapps.com",
+                "role": "staff",
+                "department_id": "DEV",
+            },
+        )
+        self.assertEqual(bulk2.status_code, 200, bulk2.text)
+        self.assertEqual(bulk2.json()["updated"], ["beta@2enapps.com"])
+        self.assertEqual(bulk2.json()["added"], ["delta@2enapps.com"])
+
+        audit_text = gov_cfg.AUDIT_FILE.read_text(encoding="utf-8")
+        self.assertIn("bulk_upsert_email_enrolment", audit_text)
+
+        # KRISA built-ins remain strictly read-only: DELETE -> 403, PATCH -> 403, set-default -> 400
+        self.assertEqual(
+            self.client.delete("/api/v1/templates/krisa_d01", headers={"Authorization": f"Bearer {admin}"}).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.patch(
+                "/api/v1/templates/krisa_d01/metadata",
+                headers={"Authorization": f"Bearer {admin}"},
+                json={"name": "Mutated KRISA"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post("/api/v1/templates/krisa_d01/set-default", headers={"Authorization": f"Bearer {admin}"}).status_code,
+            400,
+        )
 
 
 if __name__ == "__main__":

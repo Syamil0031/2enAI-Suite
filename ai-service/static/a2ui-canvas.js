@@ -771,7 +771,12 @@
   async function loadDocumentTemplates(force = false) {
     if (templatesLoaded && !force) return;
     try {
-      const resp = await fetch(`${API_BASE}/api/v1/templates`);
+      const headers = {};
+      if (typeof window.__2enaiGetUserEmail === "function") {
+        const em = window.__2enaiGetUserEmail();
+        if (em) headers["X-2enAI-Email"] = em;
+      }
+      const resp = await fetch(`${API_BASE}/api/v1/templates`, { headers });
       const data = await resp.json().catch(() => ({}));
       if (resp.ok && Array.isArray(data.templates)) {
         availableTemplates = data.templates;
@@ -11524,9 +11529,13 @@
     isRagSearchOpen = !isRagSearchOpen;
     if (isRagSearchOpen) {
       if (isOpen) closePanel();
+      try {
+        window.dispatchEvent(new CustomEvent("plaud:close-a2ui-drawer"));
+      } catch {}
       closeQueuePanel();
       updateRagSearchPanelOffset();
       ragSearchPanel.classList.add("open");
+      resolveRagIdentity();
       renderRagSearchPanel();
       updateRagSearchRailButtonState();
       setTimeout(() => {
@@ -11558,13 +11567,28 @@
   }, true);
 
   let ragSearchScope = "";
+  let ragUserRole = "staff";
+  let ragUserDept = "GLOBAL";
+  let ragDeptFilter = "ALL";
+  let ragUploadOpen = false;
+  let ragUploadFile = null;
+  let ragUploadDept = "GLOBAL";
+  let ragUploadBusy = false;
+  let ragUploadMsg = "";
+  let ragUploadErr = false;
 
-  function buildRagAuthHeaders() {
-    const headers = { "Content-Type": "application/json" };
+  const RAG_DEPARTMENTS = ["GLOBAL", "BA_SA", "QA", "PM", "DEV"];
+
+  function buildRagAuthHeaders(includeJsonContentType = true) {
+    const headers = includeJsonContentType ? { "Content-Type": "application/json" } : {};
     try {
       if (typeof window.__2enaiGetUserEmail === "function") {
         const em = String(window.__2enaiGetUserEmail() || "").trim();
         if (em) headers["X-2enAI-Email"] = em;
+      }
+      if (typeof window.__2enaiGetLibreChatRole === "function") {
+        const lcr = String(window.__2enaiGetLibreChatRole() || "").trim();
+        if (lcr) headers["X-2enAI-LibreChat-Role"] = lcr;
       }
       const jwtTok = String(window.__2enaiAuthToken || "").trim();
       if (jwtTok) headers["Authorization"] = `Bearer ${jwtTok}`;
@@ -11572,10 +11596,37 @@
     return headers;
   }
 
+  async function resolveRagIdentity() {
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/governance/me`, {
+        headers: buildRagAuthHeaders(false),
+      });
+      if (!resp.ok) return;
+      const me = await resp.json();
+      ragUserRole = String(me?.role || "staff").toLowerCase();
+      ragUserDept = String(me?.department_code || me?.department_id || "GLOBAL").toUpperCase();
+      if (ragUserRole === "hod" && ragUserDept && ragUserDept !== "GLOBAL") {
+        ragUploadDept = ragUserDept;
+      }
+      if (!ragSearchScope) {
+        if (ragUserRole === "admin") {
+          ragSearchScope = "ALL";
+        } else if (ragUserDept && ragUserDept !== "GLOBAL") {
+          ragSearchScope = `${ragUserDept} + GLOBAL`;
+        } else {
+          ragSearchScope = "GLOBAL";
+        }
+      }
+      if (isRagSearchOpen) renderRagSearchPanel();
+    } catch {}
+  }
+
   function formatRagScopeLabel(rawScope) {
     const s = String(rawScope || "").trim().toUpperCase();
-    if (!s || s === "ALL") return "ALL";
-    return s.replace("+GLOBAL", " + Global");
+    if (!s || s === "ALL") {
+      return ragUserRole === "admin" ? "ALL (Admin)" : "ALL";
+    }
+    return s.replace("+GLOBAL", " + GLOBAL");
   }
 
   async function executeRagFullSearch(queryText) {
@@ -11583,7 +11634,6 @@
     ragSearchQuery = q;
     if (!q) {
       ragSearchResults = [];
-      ragSearchScope = "";
       ragSearchLoading = false;
       ragSearchColdStart = false;
       ragSearchAvailable = true;
@@ -11614,14 +11664,18 @@
     }, 3000);
 
     try {
+      const reqBody = {
+        query: q,
+        exclude_filename: "",
+        top_k: 8,
+      };
+      if (ragUserRole === "admin" && ragDeptFilter && ragDeptFilter !== "ALL") {
+        reqBody.department_filter = ragDeptFilter;
+      }
       const resp = await fetch(`${API_BASE}/api/v1/canvas/rag-references`, {
         method: "POST",
-        headers: buildRagAuthHeaders(),
-        body: JSON.stringify({
-          query: q,
-          exclude_filename: "",
-          top_k: 8,
-        }),
+        headers: buildRagAuthHeaders(true),
+        body: JSON.stringify(reqBody),
         signal: controller.signal,
       });
       if (!resp.ok) {
@@ -11630,7 +11684,7 @@
       } else {
         const data = await resp.json();
         ragSearchAvailable = data?.available !== false;
-        ragSearchScope = String(data?.scope || "");
+        ragSearchScope = String(data?.scope_applied || data?.scope || "");
         ragSearchResults = Array.isArray(data?.sources)
           ? data.sources
           : (Array.isArray(data?.results) ? data.results : []);
@@ -11733,8 +11787,148 @@
     searchBtn.disabled = ragSearchLoading;
     setButtonIconLabel(searchBtn, SVG.search, t("ragRefSearchBtn"));
 
-    searchForm.append(searchInput, searchBtn);
+    searchForm.append(searchInput);
+    if (ragUserRole === "admin") {
+      const deptSel = document.createElement("select");
+      deptSel.dataset.plaudRagDeptFilter = "true";
+      deptSel.style.cssText =
+        "height:42px;border-radius:10px;padding:0 10px;font-size:12.5px;border:1px solid var(--plaud-border,#404040);background:var(--plaud-surface,#212121);color:var(--plaud-text,#f3f4f6);cursor:pointer;";
+      const allOpt = document.createElement("option");
+      allOpt.value = "ALL";
+      allOpt.textContent = currentLang === "en" ? "All Departments" : "Semua Jabatan";
+      if (ragDeptFilter === "ALL") allOpt.selected = true;
+      deptSel.appendChild(allOpt);
+      RAG_DEPARTMENTS.forEach((dc) => {
+        const opt = document.createElement("option");
+        opt.value = dc;
+        opt.textContent = dc;
+        if (ragDeptFilter === dc) opt.selected = true;
+        deptSel.appendChild(opt);
+      });
+      deptSel.addEventListener("change", () => {
+        ragDeptFilter = deptSel.value;
+        if (ragSearchQuery.trim()) executeRagFullSearch(ragSearchQuery);
+      });
+      searchForm.appendChild(deptSel);
+    }
+    searchForm.appendChild(searchBtn);
     container.appendChild(searchForm);
+
+    // Collapsible "Upload to Department Archive" panel (Admin & HOD only)
+    if (ragUserRole === "admin" || ragUserRole === "hod") {
+      const isEn = currentLang === "en";
+      const upBox = document.createElement("div");
+      upBox.style.cssText =
+        "margin-top:10px;margin-bottom:12px;padding:10px 14px;border-radius:10px;border:1px solid var(--plaud-border,#333333);background:var(--plaud-surface-2,rgba(128,128,128,0.08));";
+
+      const upToggle = document.createElement("button");
+      upToggle.type = "button";
+      upToggle.dataset.plaudRagUploadToggle = "true";
+      upToggle.style.cssText =
+        "border:none;background:transparent;color:inherit;font-size:12.5px;font-weight:600;cursor:pointer;padding:2px 0;display:inline-flex;align-items:center;gap:6px;";
+      upToggle.textContent =
+        (ragUploadOpen ? "▼ " : "▶ ") +
+        (isEn ? "Upload to Department Archive (.pdf, .docx, .txt, .md)" : "Muat Naik ke Arkib Jabatan (.pdf, .docx, .txt, .md)");
+      upToggle.addEventListener("click", () => {
+        ragUploadOpen = !ragUploadOpen;
+        renderRagSearchPanel();
+      });
+      upBox.appendChild(upToggle);
+
+      if (ragUploadOpen) {
+        const row = document.createElement("div");
+        row.style.cssText =
+          "display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;";
+
+        const isHod = ragUserRole === "hod";
+        const effDept = isHod ? (ragUserDept || "GLOBAL") : (ragUploadDept || "GLOBAL");
+        if (isHod) ragUploadDept = effDept;
+
+        const targetDeptSel = document.createElement("select");
+        targetDeptSel.disabled = isHod;
+        targetDeptSel.style.cssText =
+          "height:36px;border-radius:8px;padding:0 10px;font-size:12.5px;border:1px solid var(--plaud-border,#404040);background:var(--plaud-surface,#212121);color:var(--plaud-text,#f3f4f6);";
+        RAG_DEPARTMENTS.forEach((dc) => {
+          const opt = document.createElement("option");
+          opt.value = dc;
+          opt.textContent = dc;
+          if (effDept === dc) opt.selected = true;
+          targetDeptSel.appendChild(opt);
+        });
+        targetDeptSel.addEventListener("change", () => {
+          ragUploadDept = targetDeptSel.value;
+        });
+
+        const fileInp = document.createElement("input");
+        fileInp.type = "file";
+        fileInp.accept = ".pdf,.docx,.txt,.md";
+        fileInp.style.cssText = "font-size:12px;flex:1 1 200px;";
+        fileInp.addEventListener("change", () => {
+          ragUploadFile = fileInp.files && fileInp.files[0] ? fileInp.files[0] : null;
+          ragUploadMsg = "";
+          ragUploadErr = false;
+          renderRagSearchPanel();
+        });
+
+        const idxBtn = document.createElement("button");
+        idxBtn.type = "button";
+        idxBtn.className = "plaud-q-btn plaud-q-btn-primary";
+        idxBtn.style.height = "36px";
+        idxBtn.disabled = ragUploadBusy || !ragUploadFile;
+        idxBtn.textContent = ragUploadBusy
+          ? (isEn ? "Indexing..." : "Mengindeks...")
+          : (isEn ? "Index Document" : "Indeks Dokumen");
+        idxBtn.addEventListener("click", async () => {
+          if (!ragUploadFile) return;
+          ragUploadBusy = true;
+          ragUploadMsg = "";
+          ragUploadErr = false;
+          renderRagSearchPanel();
+          try {
+            const fd = new FormData();
+            fd.append("file", ragUploadFile);
+            fd.append("department_id", effDept);
+            fd.append("doc_type", "reference");
+            const resp = await fetch(`${API_BASE}/api/v1/canvas/rag-ingest`, {
+              method: "POST",
+              headers: buildRagAuthHeaders(false),
+              body: fd,
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+              throw new Error(data.detail || `HTTP ${resp.status}`);
+            }
+            ragUploadMsg = isEn
+              ? `Indexed "${data.filename}" (${data.chunks_indexed} chunks) -> ${data.department_id}`
+              : `Diindeks "${data.filename}" (${data.chunks_indexed} bahagian) -> ${data.department_id}`;
+            ragUploadFile = null;
+            if (ragSearchQuery.trim()) {
+              executeRagFullSearch(ragSearchQuery);
+            }
+          } catch (err) {
+            ragUploadErr = true;
+            ragUploadMsg = String(err?.message || err || "Upload failed");
+          } finally {
+            ragUploadBusy = false;
+            renderRagSearchPanel();
+          }
+        });
+
+        row.append(targetDeptSel, fileInp, idxBtn);
+        upBox.appendChild(row);
+
+        if (ragUploadMsg) {
+          const msgEl = document.createElement("div");
+          msgEl.style.cssText =
+            "margin-top:8px;font-size:12px;font-weight:500;color:" +
+            (ragUploadErr ? "#f87171" : "#10b981") +
+            ";";
+          msgEl.textContent = ragUploadMsg;
+          upBox.appendChild(msgEl);
+        }
+      }
+      container.appendChild(upBox);
+    }
 
     // Results / States Area
     if (ragSearchLoading) {
@@ -11877,14 +12071,14 @@
       if (!window.__plaudGovHubLoaded && !document.getElementById("plaud-gov-hub-script")) {
         const script = document.createElement("script");
         script.id = "plaud-gov-hub-script";
-        script.src = `${API_BASE}/static/governance-hub.js?v=20261216f`;
+        script.src = `${API_BASE}/static/governance-hub.js?v=20261218b`;
         script.async = true;
         (document.head || document.documentElement).appendChild(script);
       }
       if (!window.__plaudTemplatePickerLoaded && !document.getElementById("plaud-template-picker-script")) {
         const tpScript = document.createElement("script");
         tpScript.id = "plaud-template-picker-script";
-        tpScript.src = `${API_BASE}/static/template-picker.js?v=20261217b`;
+        tpScript.src = `${API_BASE}/static/template-picker.js?v=20261218a`;
         tpScript.async = true;
         (document.head || document.documentElement).appendChild(tpScript);
       }

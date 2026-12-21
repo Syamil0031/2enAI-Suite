@@ -441,6 +441,10 @@ class TemplateManager:
                 "UPDATE document_templates SET shared_with_departments = '[]' "
                 "WHERE shared_with_departments IS NULL OR TRIM(shared_with_departments) = ''"
             )
+            conn.execute(
+                "UPDATE document_templates SET department_id = NULL "
+                "WHERE typeof(department_id) = 'text' AND (TRIM(department_id) = '' OR UPPER(TRIM(department_id)) = 'GLOBAL')"
+            )
 
             conn.execute(
                 """
@@ -463,7 +467,7 @@ class TemplateManager:
         return (self.preview_dir / f"{template_id}.png").resolve()
 
     @staticmethod
-    def normalize_shared_departments(raw: Any) -> List[str]:
+    def normalize_shared_departments(raw: Any, strict: bool = False) -> List[str]:
         """Normalize shared_with_departments into a deduplicated uppercase list of dept codes."""
         if raw is None:
             return []
@@ -480,12 +484,27 @@ class TemplateManager:
             except Exception:
                 raw = [part.strip() for part in text.split(",") if part.strip()]
         if not isinstance(raw, (list, tuple, set)):
+            if strict:
+                raise TemplateValidationError(
+                    "shared_with_departments mestilah senarai kod jabatan yang sah.",
+                    status_code=422,
+                )
             return []
+        valid_codes = {"GLOBAL", *(c for c, _ in DEFAULT_DEPARTMENTS)}
         seen = set()
         out: List[str] = []
         for item in raw:
             code = str(item or "").strip().upper()
-            if code and code not in seen:
+            if not code:
+                continue
+            if strict and code not in valid_codes:
+                raise TemplateValidationError(
+                    f"Kod jabatan perkongsian tidak sah: '{item}'.",
+                    status_code=422,
+                )
+            if code == "GLOBAL":
+                continue
+            if code not in seen:
                 seen.add(code)
                 out.append(code)
         return out
@@ -571,16 +590,31 @@ class TemplateManager:
 
     def resolve_department_id(
         self,
-        department_id: Optional[int] = None,
+        department_id: Optional[Any] = None,
         department_code: Optional[str] = None,
     ) -> Optional[int]:
         if department_id is not None and str(department_id).strip() != "":
+            raw_str = str(department_id).strip()
+            upper_str = raw_str.upper()
+            if upper_str in ("GLOBAL", "ALL", "NULL", "NONE"):
+                return None
+            # Try numeric SQLite ID first, otherwise treat as department code
             try:
-                dept = self.get_department_by_id(int(department_id))
-            except (TypeError, ValueError) as exc:
-                raise TemplateValidationError("department_id tidak sah.", status_code=400) from exc
+                numeric_id = int(raw_str)
+            except (TypeError, ValueError):
+                dept = self.get_department_by_code(upper_str)
+                if not dept:
+                    raise TemplateValidationError(
+                        f"Kod jabatan '{department_id}' tidak sah.",
+                        status_code=422,
+                    )
+                return int(dept["id"])
+            dept = self.get_department_by_id(numeric_id)
             if not dept:
-                raise TemplateValidationError(f"Jabatan dengan id={department_id} tidak dijumpai.", status_code=400)
+                raise TemplateValidationError(
+                    f"Jabatan dengan id={department_id} tidak dijumpai.",
+                    status_code=422,
+                )
             return int(dept["id"])
         if department_code is not None and str(department_code).strip() != "":
             clean = str(department_code).strip().upper()
@@ -588,7 +622,10 @@ class TemplateManager:
                 return None
             dept = self.get_department_by_code(clean)
             if not dept:
-                raise TemplateValidationError(f"Kod jabatan '{department_code}' tidak dijumpai.", status_code=400)
+                raise TemplateValidationError(
+                    f"Kod jabatan '{department_code}' tidak sah.",
+                    status_code=422,
+                )
             return int(dept["id"])
         return None
 
@@ -743,13 +780,20 @@ class TemplateManager:
         if role == "admin":
             return True
         tpl_dept_id = template.get("department_id")
-        if tpl_dept_id is None:
+        tpl_dept_code = str(template.get("department_code") or "").strip().upper()
+        if tpl_dept_id in (None, "", "GLOBAL") and tpl_dept_code in ("", "GLOBAL"):
             return True
         user_dept_id = user.get("department_id")
-        if user_dept_id is not None and int(tpl_dept_id) == int(user_dept_id):
-            return True
+        if user_dept_id is not None and tpl_dept_id is not None:
+            try:
+                if int(tpl_dept_id) == int(user_dept_id):
+                    return True
+            except (TypeError, ValueError):
+                pass
         user_dept_code = str(user.get("department_code") or "").strip().upper()
-        if user_dept_code:
+        if user_dept_code and user_dept_code != "GLOBAL":
+            if tpl_dept_code and tpl_dept_code == user_dept_code:
+                return True
             shared = [str(c).strip().upper() for c in (template.get("shared_with_departments") or [])]
             if user_dept_code in shared:
                 return True
@@ -895,7 +939,11 @@ class TemplateManager:
             department_code=department_code,
         )
         dept_info = self.get_department_by_id(resolved_dept_id) if resolved_dept_id is not None else None
-        shared_list = self.normalize_shared_departments(shared_with_departments)
+        owner_code = dept_info["code"] if dept_info else None
+        shared_list = [
+            c for c in self.normalize_shared_departments(shared_with_departments, strict=True)
+            if c != owner_code
+        ]
         clean_prompt = str(system_prompt or "").strip()
         clean_created_by = str(created_by or "").strip().lower()
 
@@ -1036,6 +1084,7 @@ class TemplateManager:
             if clean_code:
                 updates.append("use_case_code = ?")
                 params.append(clean_code)
+        target_owner_code = existing.get("department_code")
         if department_id is not ... or department_code is not None:
             resolved_dept = self.resolve_department_id(
                 department_id=None if department_id is ... else department_id,
@@ -1043,8 +1092,13 @@ class TemplateManager:
             )
             updates.append("department_id = ?")
             params.append(resolved_dept)
+            dept_info = self.get_department_by_id(resolved_dept) if resolved_dept is not None else None
+            target_owner_code = dept_info["code"] if dept_info else None
         if shared_with_departments is not None:
-            shared_list = self.normalize_shared_departments(shared_with_departments)
+            shared_list = [
+                c for c in self.normalize_shared_departments(shared_with_departments, strict=True)
+                if c != target_owner_code
+            ]
             updates.append("shared_with_departments = ?")
             params.append(json.dumps(shared_list, ensure_ascii=False))
         if system_prompt is not None:
@@ -1262,15 +1316,16 @@ class TemplateManager:
         agent_scope: str = "agent_3",
         conversation_id: Optional[str] = None,
         recent_ttl_seconds: int = 1800,
+        user: Optional[Dict[str, Any]] = None,
     ) -> str:
         """
         Deterministic 5-step template resolution precedence:
-          1. explicit_template_id (if provided and exists in vault)
-          2. saved selection matching user_key + agent_scope
-          3. saved selection matching conversation_id + agent_scope
+          1. explicit_template_id (if provided, exists in vault, and accessible to user)
+          2. saved selection matching user_key + agent_scope (if exists and accessible)
+          3. saved selection matching conversation_id + agent_scope (if exists and accessible)
           4. most recently updated selection for agent_scope within recent_ttl_seconds (default 30m)
              (handles Docker OpenAPI calls where browser X-2enAI-Email is stripped)
-          5. governance ai_config.default_template_id -> 'default'
+          5. governance ai_config.default_template_id (if accessible) -> 'default'
         """
         clean_scope = str(agent_scope or "agent_3").strip().lower() or "agent_3"
 
@@ -1278,7 +1333,14 @@ class TemplateManager:
             t = str(tid or "").strip()
             if not t:
                 return False
-            return t == "default" or bool(self.get_template(t))
+            if t == "default":
+                return True
+            tpl = self.get_template(t)
+            if not tpl:
+                return False
+            if user is not None and not self.can_user_view_template(user, tpl):
+                return False
+            return True
 
         # 1. Explicit template_id
         exp = str(explicit_template_id or "").strip()
@@ -1331,7 +1393,7 @@ class TemplateManager:
             from governance_config import get_ai_config
 
             gov_default = str(get_ai_config().get("default_template_id") or "").strip()
-            if gov_default and gov_default != "default" and self.get_template(gov_default):
+            if gov_default and gov_default != "default" and _is_valid(gov_default):
                 logger.info("[Agent 3 Template] resolved template_id=%s (source=governance_default)", gov_default)
                 return gov_default
         except Exception:

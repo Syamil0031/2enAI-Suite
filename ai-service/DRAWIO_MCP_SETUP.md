@@ -1,9 +1,13 @@
 # Draw.io & Thesis Document MCP Server Setup
 
-## 1. Launch Command (Windows)
+## 1. Launch Command & Health Check (Windows)
 Run the CPU-only MCP server on port `8004`:
 ```powershell
 .\ai-service\venv\Scripts\python.exe .\ai-service\drawio_mcp_server.py --port 8004
+```
+Verify live health (`HTTP 200` → `{"status":"ok","service":"drawio-thesis","port":8004}`):
+```powershell
+curl.exe -fsS http://localhost:8004/health
 ```
 Or over `stdio` for local MCP clients:
 ```powershell

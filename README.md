@@ -174,11 +174,13 @@ AI Minute Meeting pdf/
 │   ├── grounding.py                   # [L001] line indexer, quote/number/deadline/5W1H grounding & loopback guard
 │   ├── minutes_core.py                # Core deterministic utilities (backed by Rust PyO3 bridge)
 │   ├── canvas_a2ui.py                 # A2UI Canvas job store & surface builder (VTT <-> JSON cues)
-│   ├── governance_config.py           # Admin & HOD RBAC, email enrolment registry & JSONL audit trail
-│   ├── template_manager.py            # Custom .docx template vault, SQLite registry & cached PDF/PNG previews
+│   ├── governance_config.py           # Multi-department RBAC (GLOBAL/BA_SA/QA/PM/DEV), use-case matrix, redaction rules & audit trail
+│   ├── template_manager.py            # Custom .docx template vault, department scoping, SQLite registry & cached PDF/PNG previews
 │   ├── template_renderer.py           # Bilingual (BM/EN) Jinja2 .docx renderer, unmapped-var guardrail & OOXML pagination polish
+│   ├── generic_template_engine.py     # Generic Dynamic Template Engine (Jinja2 AST introspection, preset/custom prompts, flexible ingestion)
+│   ├── pdf_redactor.py                # CPU-only PyMuPDF True PDF Redaction engine (Malaysian PII + custom rules)
 │   ├── static/a2ui-canvas.js          # Bilingual (EN/BM) A2UI Canvas & AI Queue UI for LibreChat
-│   ├── static/governance-hub.js       # Native LibreChat Admin & HOD Hub (rail icon, RBAC & Template Vault)
+│   ├── static/governance-hub.js       # Native LibreChat Admin & HOD Hub (rail icon, RBAC, Use-Case Matrix, Redaction & Template Vault)
 │   ├── static/template-picker.js      # Agent 3-only floating Template Picker Bar above LibreChat chatbox
 │   ├── pdf_generator.py               # Official SV-standard PDF generator (ReportLab, thread-safe)
 │   ├── docx_generator.py              # Editable Word (.docx) generator (python-docx)
@@ -198,6 +200,10 @@ AI Minute Meeting pdf/
 ├── test_speaker_mapping.py            # 8 Speaker Mapping & Bulk Rename tests (VTT sanitization, role tags, RSI isolation, chair_label)
 ├── test_quick_fill_5w1h.py            # 4 Quick-Fill 5W1H tests (Agent 1 isolation, by-pdf lookup, XSS sanitization, PDF/DOCX regen, EN/BM parity)
 ├── test_agent3_template_picker.py     # Agent 3 Template Picker tests (public/selection RBAC, precedence, scope isolation, deleted fallback)
+├── test_rbac_phase1.py                # Multi-department RBAC, shared template visibility, bulk enrolment & use-case matrix tests
+├── test_generic_template_engine.py    # Generic Dynamic Template Engine tests (AST introspection, nested loops, DBP/RSI fail-open)
+├── test_pdf_redactor.py               # True PDF Redaction tests (MyKad/bank/phone/email/address scrubbing, RBAC & path-traversal guards)
+├── nextcloud-rag-service/tests/       # Department-scoped RAG+ semantic archive & ChromaDB isolation tests (`test_rag_department_scoping.py`)
 ├── tests/
 │   ├── run_meeting_audit.py           # Automated E2E Meeting Audit Suite (hallucination, format, RAG isolation, latency, webhook mock)
 │   └── audit_report.md                # Generated Markdown audit report & evidence summary
@@ -252,11 +258,16 @@ AI Minute Meeting pdf/
 | `POST` | `(:8001) /api/v1/style-memory/retrieve` | Retrieves 1–2 closest style examples from `minutes_style_fewshot` for KV-cache-safe Ollama Dynamic Few-Shot. |
 | `GET` | `/api/v1/governance/me` | Resolves LibreChat user identity (`X-2enAI-Email` / `X-2enAI-LibreChat-Role`) into effective role (`admin` / `hod` / `staff`) and `can_access_hub` flag. |
 | `GET` / `PUT` | `/api/v1/governance/config` | Reads or atomically updates `ai_config`, RBAC `permissions`, and `email_enrolments` (Admin-only on `PUT`, append-only audit log). |
-| `POST` / `DELETE` | `/api/v1/governance/enrolments` | Admin-only management of enrolled `admin` / `hod` LibreChat emails (native LibreChat `ADMIN` accounts always retain access). |
+| `POST` / `DELETE` | `/api/v1/governance/enrolments` | Admin-only management of enrolled `admin` / `hod` / `staff` LibreChat emails & department assignments (plus `POST /api/v1/governance/enrolments/bulk`). |
 | `GET` | `/api/v1/governance/audit` | Returns the latest 30 governance & template vault audit trail entries (`governance_audit.jsonl`). |
-| `GET` | `/api/v1/templates/public` | Read-only template list (`staff`, `hod`, `admin`) plus the caller's resolved `active_template_id` for Agent 3 (`Template Builder`). |
+| `GET` / `PUT` | `/api/v1/redaction/rules` | Reads or updates built-in Malaysian PII redaction toggles (`mykad_ic`, `bank_account`, `phone_my`, `email`, `address_my`) and custom rules (Admin & HOD QA only on `PUT`). |
+| `POST` | `/api/v1/tools/redact-pdf` | **True PDF Redaction Tool (0 VRAM):** Permanently scrubs matched PII/custom patterns from uploaded PDF text streams via PyMuPDF (`garbage=4, deflate=True`). |
+| `POST` | `/api/v1/canvas/rag-ingest` | Bridges A2UI Canvas / LibreChat uploads into the department-scoped `nextcloud-rag-service` semantic archive. |
+| `POST` | `(:8001) /api/v1/rag/ingest` | Ingests documents into the caller's department-scoped ChromaDB archive (enforces JWT/identity RBAC & `rag_plus` use-case flag; paired with `DELETE /api/v1/rag/documents/{filename}`). |
+| `GET` | `/api/v1/templates/public` | Read-only department-scoped template list (`staff`, `hod`, `admin`) plus the caller's resolved `active_template_id` for Agent 3 (`Template Builder`). |
 | `POST` | `/api/v1/templates/active-selection` | Saves the caller's active `.docx` template selection (`X-2enAI-Email`, `agent_scope="agent_3"`) for deterministic backend binding. |
-| `POST` | `/api/v1/tools/generate-with-template` | **Agent 3 (`Template Builder`) Tool:** Generates PDF & Word (`.docx`) minutes from a transcript using the user's bound or explicitly specified Jinja2 `.docx` template. |
+| `POST` | `/api/v1/tools/generate-with-template` | **Agent 3 (`Template Builder`) Tool:** Generates PDF & Word (`.docx`) documents via Route A (SV/DBP Minutes) or Route B (Generic Dynamic Template Engine for arbitrary departmental `.docx` templates). |
+| `PATCH` | `/api/v1/templates/{id}/metadata` | Updates template department sharing, use-case preset, and custom `system_prompt` override (enforces department RBAC). |
 | `POST` | `/api/v1/templates/upload` | Uploads a `.docx` Jinja2 template (≤ 15MB, ZIP validation), extracts `{{ variables }}`, and caches PDF + page-1 PNG thumbnail. |
 | `POST` | `/api/v1/templates/{id}/set-default` | Sets a custom (or built-in) template as the active default and syncs `ai_config.default_template_id`. |
 | `GET` | `/api/v1/templates/{id}/preview.pdf` | Serves cached inline PDF preview (`Content-Disposition: inline`, Word COM lock + ReportLab fallback). |
@@ -605,14 +616,24 @@ cd ..\services\asr-tools && .\install\start_worker.ps1
 Run these checks immediately after deployment:
 ```powershell
 # 1. Verify live service health endpoints
-curl.exe -s http://localhost:8000/health
-curl.exe -s http://localhost:8001/health       # if nextcloud-rag-service is enabled
-curl.exe -s http://127.0.0.1:8081/actuator/health  # if external asr-api is enabled
+curl.exe -fsS http://localhost:8000/health          # AI Microservice (FastAPI + 6 Rust PyO3 crates)
+curl.exe -fsS http://localhost:8001/health          # Nextcloud RAG & Style Memory Service
+curl.exe -fsS http://localhost:8002/health          # RSI Normalization Service
+curl.exe -fsS http://localhost:8003/health          # KRISA MCP Microservice (8 tools, D01-D18)
+curl.exe -fsS http://localhost:8004/health          # Draw.io & Thesis MCP Server (optional)
+curl.exe -fsS http://127.0.0.1:8081/actuator/health # External asr-api (if enabled)
 
-# 2. Run unit, integration, adversarial, remediation & speaker-mapping verification tests
-.\ai-service\venv\Scripts\python.exe -m unittest test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
+# 2. Run core regression, Quick-Fill 5W1H, Agent 3 picker, RBAC, Generic Template Engine, PDF Redactor & speaker-mapping suites
+#    (PDF/DOCX test outputs are isolated to tempfile.TemporaryDirectory() -> zero live folder pollution)
+.\ai-service\venv\Scripts\python.exe -m unittest test_agent3_template_picker.py test_quick_fill_5w1h.py test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py test_rbac_phase1.py test_generic_template_engine.py test_pdf_redactor.py -v
+
+# 3. Run RAG+ Multi-Department Semantic Archive & ChromaDB scoping suite
+.\nextcloud-rag-service\venv\Scripts\python.exe -m unittest nextcloud-rag-service\tests\test_rag_department_scoping.py -v
 ```
-Expected result: `Ran 86 tests ... OK` (**86/86 tests passed**).
+Expected result across all automated suites (core `ai-service`, Generic Template Engine, Auto-Redact PDF, Multi-Department RBAC, RAG+ Department Scoping, RSL/RSI Phase 4, Style Memory, and KRISA MCP Phase 2): **100% passing (0 failed)** *(LibreOffice headless PDF test skipped on Windows where MS Word COM is used)*.
+
+> [!NOTE]
+> The legacy standalone `admin-panel` Docker container in LibreChat Compose is disabled (`# Superseded by native governance-hub.js in LibreChat`) to prevent restart loops; all Admin & HOD governance runs natively inside LibreChat via `ai-service/static/governance-hub.js`.
 
 ---
 
@@ -626,9 +647,10 @@ A standalone, CPU-first **Recursive Self-Improvement (RSI)** text normalization 
 - **Format Adapters (`plain`, `vtt`, `ocr_blocks`):** Shared by both `/normalize` and `/learn` so WebVTT timestamps/headers and OCR bounding-box metadata are never corrupted.
 - **Context-Aware Disambiguation (`nomic-embed-text`):** Optional Ollama embedding gate for ambiguous terms (`requires_context = 1`, e.g., `cek → saya` vs. `cek bank RM500`) with batched `/api/embed` calls, LRU cache, and a **60-second fail-fast circuit breaker**.
 - **Golden Set Self-Replay Regression Gate:** Automatically replays candidate rules against curated `golden_set` reference sentences before promotion, holding promotion on any conflict unless explicitly overridden (`override_replay: true`).
-- **A2UI Canvas Integration (`ai-service/static/a2ui-canvas.js`):**
-  - **Speaker Mapping & Bulk Rename:** Pinned `Original Recording` audio waveform player, bilingual (`EN | BM`) `Speaker Mapping` panel with segment counts, `▶ Play Sample` / `■ Stop` audio preview (auto-disabled when no audio is attached), bulk rename with optional role tags (`Pengerusi`, `Setiausaha`, `Ahli`, `Pembentang`), speaker merge + `Undo Rename`, per-cue inline `<select>` with `+ New speaker...` (scroll-preserved), VTT-breaking character sanitization (`:`, `<`, `>`, newlines), strict RSI speaker isolation (only `cue.text` is normalized), and clean `chair_label` integration (`Pengerusi (Encik Ahmad)` without double parentheses).
-  - **RSI Toolbar & Safe-Delete `RSI Kamus` Drawer:** **Normalize (RSI)** + **Undo RSI** toolbar with Tier 2 **Suggestion Chips**, silent fire-and-forget auto-learning on **Save VTT**, and the **RSI Kamus** slide-over drawer (`Rules` & `Golden Set` tabs) featuring **Inline 2-Step Delete Confirmation** (`Delete` → `Confirm?` / `Cancel`, single active confirm, 5s auto-reset, `Escape`/tab-switch/close cleanup, in-flight guards) and an **8-second Inline Undo Bar** that restores deleted rules (preserving exact `status`) and golden sentences without scroll jump. Fails open gracefully if port `8002` is offline.
+- **A2UI Canvas & LibreChat Frontend UX (`ai-service/static/a2ui-canvas.js`, `governance-hub.js`, `template-picker.js`):**
+  - **Speaker Mapping & Bulk Rename:** Pinned `Original Recording` audio waveform player, bilingual (`EN | BM`) `Speaker Mapping` panel with scroll-preserved (`0px` delta) language switching, single-line BM role select (`Peranan (pilihan)`), non-truncated speaker segment pills (`Speaker_1 · 31 segmen`), `▶ Play Sample` / `■ Stop` audio preview, bulk rename with optional role tags (`Pengerusi`, `Setiausaha`, `Ahli`, `Pembentang`), speaker merge + `Undo Rename`, per-cue inline `<select>` with `+ New speaker...`, VTT-breaking character sanitization, strict RSI speaker isolation, and `±0.5s` micro-steppers with `0px` scroll jump + auto-focused inline `⋮` timestamp editor (`Escape` cancels immediately).
+  - **RSI Toolbar & Safe-Delete `RSI Kamus` Drawer:** **Normalize (RSI)** + **Undo RSI** toolbar with Tier 2 **Suggestion Chips**, silent auto-learning on **Save VTT**, and the **RSI Kamus** slide-over drawer (`Rules` & `Golden Set` tabs) featuring **Inline 2-Step Delete Confirmation** (`Delete` → `Confirm?` / `Cancel`, `Escape` cancels before closing the drawer) and an **8-second Inline Undo Bar**. Fails open gracefully if port `8002` is offline.
+  - **Drawer Auto-Close, Scoping & Ergonomics:** Opening **Admin & HOD Hub**, **RAG Search (`RAG+`)**, or **AI Queue**—or switching LibreChat conversations/agents—automatically closes the right-side A2UI drawer (`PDF Preview` / `Transcript Editor`) and pauses audio via `window.__plaudCloseCanvasDrawer` / `plaud:close-a2ui-drawer`. Consistent `Escape` dismissal works across all custom drawers and modals; Agent 2's PDF Preview drawer caps width at `min(540px, 46vw)`, wraps narrow-column file cards with `0px` button clipping, and filters its `Template:` dropdown to Jinja2 templates only. RAG Search (`RAG+`) displays the active `Scope` badge immediately on open and trims snippets cleanly at word boundaries (`…`).
 
 ### Running with Docker Compose
 ```powershell
@@ -676,8 +698,8 @@ A standalone, CPU-only **FastMCP (`streamable-http` at `/mcp/`)** microservice t
   - Dynamically calculates full printable width (`usable_width_dxa`), enforces `<w:tblLayout w:type="fixed"/>`, proportional column widths (`>= 24%` floor for 2-column tables, longest-word floor for 3+ columns), high-contrast `#1F4E79` navy header fill with bold white `KRISA_TableHeader`, and valid OOXML child ordering (`tblPr`, `tcPr`, `pPr`).
   - Deterministic case-preserving DBP auto-normalization (`auto_normalize_dbp`) on write and pre-export self-healing (`auto_heal_document` + `verify_docx_xml_integrity`) verified across **all 18 official templates (`D01`–`D18`)**.
 - **Template Vault Polish & Unified Agent 3 UX:**
-  - Built-in `krisa_d01`–`krisa_d18` cards in `Admin & HOD Hub -> Template Vault` display real cached page-1 PNG thumbnails, inline PDF previews, official `.docx` downloads, a **`KRISA MCP`** badge, read-only guards (`DELETE` → HTTP 403, `set-default` → HTTP 400), and bilingual filter pills (`Semua / All` | `Templat Jinja2` | `Dokumen KRISA (18)`).
-  - Agent 3 (`krisa_mcp`) defaults to clean **`.docx`-only** export (`export_pdf=False`) and renders in LibreChat (`a2ui-canvas.js`) with the exact same **`Prepared KRISA document`** header, collapsible **`Processing steps`** timeline, and bordered **`DOCX`** file card as Agent 2 (`2en Apps Meeting Assistant`).
+  - Built-in `krisa_d01`–`krisa_d18` cards in `Admin & HOD Hub -> Template Vault` display real cached page-1 PNG thumbnails, inline PDF previews, official `.docx` downloads, a **`KRISA MCP`** badge, unified BM action labels (`Pratonton`, `Muat Turun`, `Jadikan Lalai`, `Padam`), read-only guards (`DELETE` → HTTP 403, `set-default` → HTTP 400), read-only inline preview modal parity (`KRISA MCP (Read-Only)` pill with `Jadikan Lalai` & Jinja2 variables hidden), and bilingual filter pills (`Semua / All` | `Templat Jinja2` | `Dokumen KRISA (18)`).
+  - Agent 3 (`krisa_mcp`) defaults to clean **`.docx`-only** export (`export_pdf=False`), mounts a compact (`~34–36px`) floating Template Picker Bar exclusively on Agent 3 (strictly hidden on Agents 1 & 2, zero dead-space gap above the pill, `Escape`-dismissible preview modal), and renders in LibreChat (`a2ui-canvas.js`) with a deduplicated **`Prepared KRISA document`** header, collapsible **`Processing steps`** timeline, and bordered **`DOCX`** file card.
 
 ### Running `krisa-mcp-service` (`:8003`) & Automated Verification
 ```powershell
@@ -690,4 +712,20 @@ curl.exe -s http://localhost:8003/health
 .\.venv\Scripts\pytest.exe tests\test_krisa_mcp_phase2.py -v
 ```
 See [krisa-mcp-service/LIBRECHAT_AGENT3_KRISA_SETUP.md](krisa-mcp-service/LIBRECHAT_AGENT3_KRISA_SETUP.md) and [ai-service/LIBRECHAT_2_AGENT_SPECS.md](ai-service/LIBRECHAT_2_AGENT_SPECS.md) for LibreChat `librechat.yaml` (`url: http://host.docker.internal:8003/mcp/`) and Agent 3 System Instructions.
+
+---
+
+## 🛡️ Enterprise Governance, Generic Template Engine, Auto-Redact PDF & Department RAG+ (Sprints 1–4)
+
+The latest release extends `2enAI-Suite` from single-team meeting minutes into a multi-department enterprise AI workspace while staying **100% offline and 4GB VRAM-safe**:
+
+1. **Multi-Department RBAC & Use-Case Matrix (`governance_config.py`, `governance-hub.js`):**
+   - Department-scoped roles (`admin`, `hod`, `staff`) across `GLOBAL`, `BA_SA`, `QA`, `PM`, and `DEV` with bulk email enrolment (`POST /api/v1/governance/enrolments/bulk`), cross-department template sharing (`shared_departments`), and per-department `department_use_cases` feature flags (`rag_plus`, `auto_redact_pdf`, `krisa_mcp`, `doc_compliance_diff`, `exec_summary_translate`, `rfp_compliance`, `scope_creep_cr`, `uat_bug_triage`, `brd_srs_sds_draft`, `sop_iso_audit`).
+2. **Generic Dynamic Template Engine (`ai-service/generic_template_engine.py`):**
+   - Introspects arbitrary uploaded `.docx` Jinja2 templates via Jinja2 AST (scalar fields + nested `{% for %}` table/list loops), pairs curated use-case presets with optional per-template `system_prompt` overrides, extracts structured JSON via Ollama (`qwen3:4b-instruct-2507-q4_K_M`, `num_ctx=4096`) from `.vtt`, `.txt`, `.json`, `.docx`, `.pdf`, or raw text, applies anti-hallucination & fail-open DBP/RSI normalization (`<= 2.5s`), and outputs OOXML-polished `.docx` + hybrid `.pdf`.
+3. **True PDF Redaction Engine (`ai-service/pdf_redactor.py`):**
+   - CPU-only (`0 VRAM`) PyMuPDF (`fitz`) redaction (`add_redact_annot` → `apply_redactions` → `save(..., garbage=4, deflate=True)`) that permanently scrubs Malaysian PII (`mykad_ic`, `bank_account`, `phone_my`, `email`, `address_my`) and custom keyword/regex rules from the underlying PDF text stream (25 MB cap, `%PDF-` magic header check, RBAC-protected rule management for Admin & HOD QA).
+4. **RAG+ Multi-Department Semantic Archive (`nextcloud-rag-service/app.py`, `rag_engine.py`):**
+   - Isolates departmental documents in ChromaDB with automatic legacy metadata backfill (`GLOBAL`), JWT/identity enforcement, per-department `rag_plus` governance checks, and direct ingest/delete APIs (`POST /api/v1/rag/ingest`, `DELETE /api/v1/rag/documents/{filename}`).
+
 

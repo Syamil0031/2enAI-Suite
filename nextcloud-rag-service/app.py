@@ -11,17 +11,25 @@ Zero-Touch against ai-service:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from rag_engine import NextcloudRAGEngine
+from rag_engine import (
+    ALLOWED_INGEST_EXTENSIONS,
+    CANONICAL_DEPARTMENTS,
+    NextcloudRAGEngine,
+    VALID_DEPARTMENT_SET,
+    extract_text_from_bytes,
+)
 from webdav_sync import NextcloudWebDAVSync
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -346,22 +354,121 @@ def resolve_rag_user(request: Request) -> Optional[Dict[str, Any]]:
         return None
 
     eff_role = "admin" if role_hdr == "admin" else ("hod" if role_hdr == "hod" else "staff")
+    eff_dept = dept_hdr or None
+
+    # Enrich from governance_config.json enrolments if department or role not explicitly set
+    if email_hdr and (not dept_hdr or not role_hdr):
+        gov_cfg = _load_governance_config_snapshot()
+        for item in gov_cfg.get("email_enrolments") or []:
+            if str(item.get("email") or "").strip().lower() == email_hdr:
+                if not role_hdr:
+                    er = str(item.get("role") or "").strip().lower()
+                    if er in ("admin", "hod", "staff"):
+                        eff_role = er
+                if not eff_dept:
+                    ed = str(item.get("department_id") or "").strip().upper()
+                    if ed and ed != "GLOBAL":
+                        eff_dept = ed
+                break
+
     return {
         "email": email_hdr,
         "role": eff_role,
-        "department_code": dept_hdr or None,
+        "department_code": eff_dept,
         "auth_source": "legacy_header",
     }
+
+
+MAX_RAG_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
+
+
+def _governance_config_path() -> str:
+    return os.getenv(
+        "GOVERNANCE_CONFIG_PATH",
+        os.path.join(REPO_ROOT, "ai-service", "config", "governance_config.json"),
+    )
+
+
+def _load_governance_config_snapshot() -> Dict[str, Any]:
+    path = _governance_config_path()
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _is_rag_plus_enabled_for_department(dept_code: Optional[str]) -> bool:
+    """Check department_use_cases['rag_plus'] from governance_config.json (default True if unconfigured)."""
+    cfg = _load_governance_config_snapshot()
+    matrix = cfg.get("department_use_cases")
+    if not isinstance(matrix, dict):
+        return True
+    dept = str(dept_code or "GLOBAL").strip().upper() or "GLOBAL"
+    dept_map = matrix.get(dept)
+    if not isinstance(dept_map, dict):
+        dept_map = matrix.get("GLOBAL")
+    if not isinstance(dept_map, dict) or "rag_plus" not in dept_map:
+        return True
+    return bool(dept_map.get("rag_plus", True))
+
+
+def _enforce_rag_use_case(current_user: Optional[Dict[str, Any]]) -> None:
+    """Reject non-admin callers with HTTP 403 when 'rag_plus' is disabled for their department."""
+    if current_user is None:
+        return
+    if str(current_user.get("role") or "").strip().lower() == "admin":
+        return
+    dept = str(current_user.get("department_code") or "GLOBAL").strip().upper() or "GLOBAL"
+    if not _is_rag_plus_enabled_for_department(dept):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Use case 'rag_plus' is disabled for department '{dept}'. "
+                f"(Carian RAG+ dinyahaktifkan untuk jabatan '{dept}'.)"
+            ),
+        )
+
+
+def _validate_and_enforce_department_filter(
+    current_user: Optional[Dict[str, Any]],
+    department_filter: Optional[str],
+) -> Optional[str]:
+    """Validate department_filter against canonical registry (422) and enforce RBAC (403 on cross-dept spoofing)."""
+    raw = str(department_filter or "").strip().upper()
+    if not raw or raw == "ALL":
+        return None
+    if raw not in VALID_DEPARTMENT_SET:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Kod jabatan tidak sah: '{department_filter}'. Kod sah: {', '.join(CANONICAL_DEPARTMENTS)}.",
+        )
+    if current_user is not None and str(current_user.get("role") or "").strip().lower() != "admin":
+        user_dept = str(current_user.get("department_code") or "").strip().upper()
+        allowed = {"GLOBAL"}
+        if user_dept and user_dept != "GLOBAL":
+            allowed.add(user_dept)
+        if raw not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Akses ditolak: Anda tidak dibenarkan menapis arkib jabatan '{raw}'.",
+            )
+    return raw
 
 
 class RagPlusSearchRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=1000)
     top_k: int = Field(default=5, ge=1, le=20)
+    department_filter: Optional[str] = Field(default=None)
 
 
 class RagPlusSourceItem(BaseModel):
     filename: str
     department_id: str
+    doc_type: str = "minutes"
     source_path: str
     nextcloud_url: str
     snippet: str
@@ -372,6 +479,7 @@ class RagPlusSearchResponse(BaseModel):
     success: bool
     query: str
     scope: str
+    scope_applied: str
     sources: List[RagPlusSourceItem]
 
 
@@ -386,9 +494,12 @@ async def rag_plus_search(
     current_user: Optional[Dict[str, Any]] = Depends(resolve_rag_user),
 ):
     """
-    In-place RAG+ semantic search enforcing department + Global RBAC isolation.
-    Admin searches all collections; HOD/Staff automatically filtered to own department + Global.
+    In-place RAG+ semantic search enforcing department + Global RBAC isolation and use-case matrix.
+    Admin searches all departments (or an optional department_filter); HOD/Staff strictly filtered to own department + Global.
     """
+    _enforce_rag_use_case(current_user)
+    dept_filter = _validate_and_enforce_department_filter(current_user, req.department_filter)
+
     user_role = current_user.get("role") if current_user else None
     user_dept = current_user.get("department_code") if current_user else None
     try:
@@ -398,6 +509,7 @@ async def rag_plus_search(
             req.top_k,
             user_role,
             user_dept,
+            dept_filter,
         )
     except Exception as exc:
         logger.exception("RAG+ search failed for query=%r", req.query)
@@ -406,15 +518,29 @@ async def rag_plus_search(
             detail=f"Ralat carian RAG+: {exc}",
         )
 
-    scope_label = "ALL" if (user_role in (None, "admin")) else (f"{user_dept}+GLOBAL" if user_dept else "GLOBAL")
+    if dept_filter:
+        scope_applied = dept_filter
+        scope_label = dept_filter
+    elif user_role in (None, "admin"):
+        scope_applied = "ALL"
+        scope_label = "ALL"
+    elif user_dept and user_dept != "GLOBAL":
+        scope_applied = f"{user_dept} + GLOBAL"
+        scope_label = f"{user_dept}+GLOBAL"
+    else:
+        scope_applied = "GLOBAL"
+        scope_label = "GLOBAL"
+
     return RagPlusSearchResponse(
         success=True,
         query=req.query,
         scope=scope_label,
+        scope_applied=scope_applied,
         sources=[
             RagPlusSourceItem(
                 filename=h["filename"],
                 department_id=h["department_id"],
+                doc_type=h.get("doc_type", "minutes"),
                 source_path=h["source_path"],
                 nextcloud_url=h["nextcloud_url"],
                 snippet=h["snippet"],
@@ -423,6 +549,130 @@ async def rag_plus_search(
             for h in hits
         ],
     )
+
+
+@app.post("/api/v1/rag/ingest", operation_id="rag_ingest_document", summary="Ingest Document into Department Semantic Archive")
+@app.post("/api/v1/rag/upload", include_in_schema=False)
+async def rag_ingest_document(
+    file: UploadFile = File(...),
+    department_id: Optional[str] = Form(default=None),
+    doc_type: Optional[str] = Form(default="reference"),
+    current_user: Optional[Dict[str, Any]] = Depends(resolve_rag_user),
+):
+    """
+    Upload & index .pdf, .docx, .txt, or .md into the department semantic archive.
+      - Admin: GLOBAL or any valid department code (HTTP 422 for unknown).
+      - HOD: own department ONLY (HTTP 403 for GLOBAL or another department).
+      - Staff: HTTP 403.
+    """
+    if current_user is not None:
+        role = str(current_user.get("role") or "staff").strip().lower()
+        if role == "staff":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Akses ditolak: Peranan STAFF tidak dibenarkan memuat naik ke arkib RAG+.",
+            )
+        user_dept = str(current_user.get("department_code") or "").strip().upper()
+        req_dept = str(department_id or "").strip().upper()
+        if role == "hod":
+            if not req_dept:
+                req_dept = user_dept
+            if req_dept not in VALID_DEPARTMENT_SET:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Kod jabatan tidak sah: '{department_id}'.",
+                )
+            if not user_dept or req_dept != user_dept:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Akses ditolak: HOD hanya dibenarkan memuat naik ke jabatan sendiri ('{user_dept or 'NONE'}').",
+                )
+            target_dept = user_dept
+        else:
+            # Admin
+            target_dept = req_dept or "GLOBAL"
+            if target_dept not in VALID_DEPARTMENT_SET:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Kod jabatan tidak sah: '{department_id}'.",
+                )
+        uploaded_by = str(current_user.get("email") or role)
+    else:
+        target_dept = str(department_id or "GLOBAL").strip().upper() or "GLOBAL"
+        if target_dept not in VALID_DEPARTMENT_SET:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Kod jabatan tidak sah: '{department_id}'.",
+            )
+        uploaded_by = "system"
+
+    raw_fname = str(file.filename or "").strip()
+    if not raw_fname or "\x00" in raw_fname or ".." in raw_fname or "/" in raw_fname or "\\" in raw_fname or ":" in raw_fname:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Nama fail tidak sah.")
+
+    ext = os.path.splitext(raw_fname)[1].lower()
+    if ext not in ALLOWED_INGEST_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Format fail '{ext}' tidak disokong. Format disokong: {', '.join(ALLOWED_INGEST_EXTENSIONS)}.",
+        )
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fail yang dimuat naik kosong.")
+    if len(raw_bytes) > MAX_RAG_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Saiz fail melebihi had maksimum 20MB.")
+
+    safe_stem = re.sub(r"[^A-Za-z0-9._\- ]+", "_", os.path.splitext(raw_fname)[0]).strip(" ._") or "document"
+    safe_name = f"{safe_stem}{ext}"
+
+    extracted_text = await asyncio.to_thread(extract_text_from_bytes, safe_name, raw_bytes)
+    if not extracted_text or len(extracted_text.strip()) < 10:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tiada teks yang boleh diekstrak daripada fail ini.",
+        )
+
+    is_global = target_dept == "GLOBAL"
+    source_path = f"/Global/{safe_name}" if is_global else f"/Arkib_Jabatan/{target_dept}/{safe_name}"
+    clean_doc_type = str(doc_type or "reference").strip().lower() or "reference"
+
+    chunks_indexed = await asyncio.to_thread(
+        rag_engine.index_text_document,
+        safe_name,
+        extracted_text,
+        target_dept,
+        is_global,
+        source_path,
+        "",
+        clean_doc_type,
+        uploaded_by,
+    )
+    return {
+        "success": True,
+        "filename": safe_name,
+        "department_id": target_dept,
+        "doc_type": clean_doc_type,
+        "chunks_indexed": chunks_indexed,
+        "source_path": source_path,
+    }
+
+
+@app.delete("/api/v1/rag/documents/{filename}", operation_id="rag_delete_document")
+async def rag_delete_document(
+    filename: str,
+    current_user: Optional[Dict[str, Any]] = Depends(resolve_rag_user),
+):
+    """Admin/HOD-only cleanup of an indexed archive document (Staff -> HTTP 403)."""
+    if current_user is not None and str(current_user.get("role") or "staff").strip().lower() != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: Hanya Admin dibenarkan memadam dokumen daripada arkib RAG+.",
+        )
+    if not filename or ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Nama fail tidak sah.")
+    await asyncio.to_thread(rag_engine.delete_document, filename)
+    return {"success": True, "deleted": filename}
 
 
 @app.post(
@@ -478,6 +728,7 @@ class SearchReferencesRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=1000)
     exclude_filename: str = Field(default="", max_length=512)
     top_k: int = Field(default=3, ge=1, le=10)
+    department_filter: Optional[str] = Field(default=None)
 
 
 class SearchReferenceItem(BaseModel):
@@ -505,6 +756,9 @@ async def search_rag_references(
     Lightweight semantic search against `nextcloud_minit_mesyuarat` using Ollama `nomic-embed-text`.
     Excludes chunks belonging to `exclude_filename` and respects the caller's department/Global scope.
     """
+    _enforce_rag_use_case(current_user)
+    dept_filter = _validate_and_enforce_department_filter(current_user, req.department_filter)
+
     user_role = current_user.get("role") if current_user else None
     user_dept = current_user.get("department_code") if current_user else None
     try:
@@ -515,6 +769,7 @@ async def search_rag_references(
             req.top_k,
             user_role,
             user_dept,
+            dept_filter,
         )
     except Exception as exc:
         logger.warning("RAG search-references failed for query=%r: %s", req.query[:80], exc)

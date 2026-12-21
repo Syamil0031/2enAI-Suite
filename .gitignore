@@ -71,6 +71,7 @@ backup_before_*/
 *.log
 .freebuff/
 scratch/
+qa_screenshots/
 .idea/
 .vscode/
 *.tmp

@@ -156,14 +156,16 @@
         .plaud-tp-bar {
           display: flex;
           align-items: center;
-          gap: 8px;
-          padding: 6px 12px;
-          margin: 0 auto 8px;
+          gap: 6px;
+          padding: 4px 10px;
+          margin: 4px auto 6px;
           max-width: 768px;
           width: calc(100% - 16px);
+          min-height: 34px;
           border-radius: 999px;
           font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-          font-size: 12.5px;
+          font-size: 12px;
+          line-height: 1.2;
           box-sizing: border-box;
         }
         .plaud-tp-bar.dark {
@@ -186,11 +188,14 @@
           flex: 1;
           min-width: 140px;
           max-width: 360px;
+          height: 26px;
           border-radius: 999px;
-          padding: 4px 10px;
-          font-size: 12.5px;
+          padding: 2px 9px;
+          font-size: 12px;
+          line-height: 20px;
           outline: none;
           cursor: pointer;
+          box-sizing: border-box;
         }
         .plaud-tp-bar.dark .plaud-tp-select {
           background-color: #2a2a2a;
@@ -205,12 +210,15 @@
           color-scheme: light;
         }
         .plaud-tp-btn {
+          height: 26px;
           border-radius: 999px;
-          padding: 4px 11px;
-          font-size: 12px;
+          padding: 2px 10px;
+          font-size: 11.5px;
+          line-height: 20px;
           font-weight: 500;
           cursor: pointer;
           white-space: nowrap;
+          box-sizing: border-box;
         }
         .plaud-tp-bar.dark .plaud-tp-btn {
           background-color: #2a2a2a;
@@ -232,8 +240,9 @@
         }
         .plaud-tp-badge {
           border-radius: 999px;
-          padding: 2px 8px;
-          font-size: 10.5px;
+          padding: 1px 7px;
+          font-size: 10px;
+          line-height: 16px;
           font-weight: 600;
           letter-spacing: 0.02em;
           white-space: nowrap;
@@ -480,13 +489,12 @@
           styleTag = document.createElement("style");
           styleTag.id = "plaud-tp-clearance-css";
           styleTag.textContent = [
-            "body.plaud-agent3-picker-mounted main .overflow-y-auto > div:last-child,",
-            "body.plaud-agent3-picker-mounted main [role='presentation'] .overflow-y-auto {",
-            "  padding-bottom: 52px !important;",
+            "body.plaud-agent3-picker-mounted main .scrollbar-gutter-stable.overflow-y-auto > div:last-child {",
+            "  padding-bottom: 36px !important;",
             "}",
             "body.plaud-agent3-picker-mounted button[aria-label*='scroll' i],",
             "body.plaud-agent3-picker-mounted button[aria-label*='bottom' i] {",
-            "  margin-bottom: 48px !important;",
+            "  margin-bottom: 8px !important;",
             "}",
           ].join("\n");
           document.head.appendChild(styleTag);
@@ -588,6 +596,13 @@
     });
     window.addEventListener("plaud:templates-updated", function () {
       fetchPublicTemplates();
+    });
+    window.addEventListener("plaud:lang-changed", function () {
+      if (barEl) {
+        const lblEl = barEl.querySelector(".plaud-tp-label");
+        if (lblEl) lblEl.textContent = t("label") + ":";
+      }
+      if (previewBtnEl) previewBtnEl.textContent = t("preview");
     });
 
     function init() {

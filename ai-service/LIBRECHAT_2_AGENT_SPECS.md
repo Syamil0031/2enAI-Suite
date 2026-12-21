@@ -415,3 +415,13 @@ paths:
         "200":
           description: Updated active selection
 ```
+
+---
+
+## Frontend UX & Cross-Agent Coordination (`a2ui-canvas.js`, `governance-hub.js`, `template-picker.js`)
+
+- **Strict Template Picker Isolation:** The compact (`~34–36px`) floating Template Picker Bar mounts **only** on Agent 3 (`Template Builder`) and unmounts completely on Agent 1 (`Audio to VTT`) and Agent 2 (`2en Apps Meeting Assistant`).
+- **A2UI Drawer Auto-Close & Conversation Scoping:** Opening **Admin & HOD Hub**, **RAG Search (`RAG+`)**, or **AI Queue**—or switching LibreChat conversations/agents—automatically closes `PDF Preview` / `Transcript Editor` and pauses audio (`window.__plaudCloseCanvasDrawer` / `plaud:close-a2ui-drawer`) so drawers never overlap full-view panels or bleed across chats.
+- **Consistent `Escape` Key Stack:** `Escape` dismisses the topmost custom overlay in priority order (`RSI Kamus` 2-step delete confirm → `RSI Kamus` drawer → auto-focused inline `⋮` timestamp editor → `PDF Preview` / `Transcript Editor` / `Governance Hub` / `Template Picker` modal).
+- **Agent 1 & Agent 2 Ergonomics:** `EN | BM` toggle preserves exact `0px` cue-list scroll position; Agent 2's PDF Preview drawer caps width at `min(540px, 46vw)` with narrow-column file-card wrapping (`0px` button clipping) and filters its `Template:` dropdown to Jinja2 templates only.
+- **RAG Search (`RAG+`) & Governance Hub:** RAG Search displays the active `Scope` badge immediately on open and truncates snippets cleanly at word boundaries (`…`); Governance Hub Template Vault uses consistent BM card labels (`Pratonton`, `Muat Turun`, `Jadikan Lalai`, `Padam`) and shows `KRISA MCP (Read-Only)` in KRISA inline preview modals.

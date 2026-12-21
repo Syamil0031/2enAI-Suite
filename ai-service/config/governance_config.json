@@ -43,8 +43,81 @@
     {
       "email": "admin@2enapps.com",
       "role": "admin",
+      "department_id": "GLOBAL",
       "label": "Super Admin",
       "added_at": "2026-01-01T00:00:00+00:00"
     }
-  ]
+  ],
+  "department_use_cases": {
+    "GLOBAL": {
+      "rag_plus": true,
+      "auto_redact_pdf": true,
+      "doc_compliance_diff": false,
+      "exec_summary_translate": false,
+      "rfp_compliance": false,
+      "scope_creep_cr": false,
+      "uat_bug_triage": false,
+      "brd_srs_sds_draft": false,
+      "sop_iso_audit": false,
+      "krisa_mcp": true
+    },
+    "BA_SA": {
+      "rag_plus": true,
+      "auto_redact_pdf": true,
+      "doc_compliance_diff": false,
+      "exec_summary_translate": false,
+      "rfp_compliance": false,
+      "scope_creep_cr": false,
+      "uat_bug_triage": false,
+      "brd_srs_sds_draft": false,
+      "sop_iso_audit": false,
+      "krisa_mcp": true
+    },
+    "QA": {
+      "rag_plus": true,
+      "auto_redact_pdf": true,
+      "doc_compliance_diff": false,
+      "exec_summary_translate": false,
+      "rfp_compliance": false,
+      "scope_creep_cr": false,
+      "uat_bug_triage": false,
+      "brd_srs_sds_draft": false,
+      "sop_iso_audit": false,
+      "krisa_mcp": true
+    },
+    "PM": {
+      "rag_plus": true,
+      "auto_redact_pdf": true,
+      "doc_compliance_diff": false,
+      "exec_summary_translate": false,
+      "rfp_compliance": false,
+      "scope_creep_cr": false,
+      "uat_bug_triage": false,
+      "brd_srs_sds_draft": false,
+      "sop_iso_audit": false,
+      "krisa_mcp": true
+    },
+    "DEV": {
+      "rag_plus": true,
+      "auto_redact_pdf": true,
+      "doc_compliance_diff": false,
+      "exec_summary_translate": false,
+      "rfp_compliance": false,
+      "scope_creep_cr": false,
+      "uat_bug_triage": false,
+      "brd_srs_sds_draft": false,
+      "sop_iso_audit": false,
+      "krisa_mcp": true
+    }
+  },
+  "redaction_rules": {
+    "builtin": {
+      "mykad_ic": true,
+      "bank_account": true,
+      "phone_my": true,
+      "email": true,
+      "address_my": true
+    },
+    "custom_rules": []
+  }
 }
