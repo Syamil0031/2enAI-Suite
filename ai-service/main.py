@@ -8855,21 +8855,49 @@ async def canvas_rag_ingest_proxy(
     ctype = file.content_type or "application/octet-stream"
 
     def _sync_ingest() -> Dict[str, Any]:
-        resp = httpx.post(
-            f"{NEXTCLOUD_RAG_URL}/api/v1/rag/ingest",
-            headers=forward_headers,
-            files={"file": (fname, raw_bytes, ctype)},
-            data={"department_id": department_id or "", "doc_type": doc_type or "reference"},
-            timeout=90.0,
-        )
-        if resp.status_code >= 400:
-            detail = ""
+        last_exc: Optional[Exception] = None
+        last_status: int = 500
+        last_detail: str = ""
+        for attempt in range(2):
             try:
-                detail = resp.json().get("detail") or ""
-            except Exception:
-                pass
-            raise HTTPException(status_code=resp.status_code, detail=detail or f"Ralat muat naik RAG+ ({resp.status_code}).")
-        return resp.json()
+                resp = httpx.post(
+                    f"{NEXTCLOUD_RAG_URL}/api/v1/rag/ingest",
+                    headers=forward_headers,
+                    files={"file": (fname, raw_bytes, ctype)},
+                    data={"department_id": department_id or "", "doc_type": doc_type or "reference"},
+                    timeout=120.0,
+                )
+                if resp.status_code < 400:
+                    return resp.json()
+                last_status = resp.status_code
+                last_detail = ""
+                try:
+                    last_detail = resp.json().get("detail") or ""
+                except Exception:
+                    pass
+                # Retry once on transient 5xx (e.g. Ollama embedding model cold-start / VRAM swap)
+                if resp.status_code in (500, 502, 503, 504) and attempt == 0:
+                    time.sleep(2.0)
+                    continue
+                raise HTTPException(
+                    status_code=resp.status_code,
+                    detail=last_detail or f"Ralat muat naik RAG+ ({resp.status_code}).",
+                )
+            except HTTPException:
+                raise
+            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                last_exc = exc
+                if attempt == 0:
+                    time.sleep(2.0)
+                    continue
+                raise HTTPException(
+                    status_code=504,
+                    detail=f"Ralat muat naik RAG+ (masa tamat semasa memuatkan model embedding): {exc}",
+                )
+        raise HTTPException(
+            status_code=last_status,
+            detail=last_detail or f"Ralat muat naik RAG+ ({last_exc or last_status}).",
+        )
 
     return await asyncio.to_thread(_sync_ingest)
 
@@ -10915,7 +10943,7 @@ async def generate_minutes_with_selected_template(
                 raw_content=direct_text,
                 template_id=effective_tpl_id,
             )
-            target_path, _res_method = await asyncio.to_thread(_resolve_meeting_file_for_tool, pm_probe)
+            target_path, _res_method = await asyncio.to_thread(_resolve_process_meeting_target, pm_probe)
 
         try:
             source_text, source_label = await asyncio.to_thread(extract_source_text, target_path, direct_text)

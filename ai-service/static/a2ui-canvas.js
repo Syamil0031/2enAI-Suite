@@ -1065,7 +1065,7 @@
       background: var(--plaud-bg);
       color: var(--plaud-text);
       border-left: 1px solid var(--plaud-border);
-      z-index: 9999;
+      z-index: 40;
       display: none;
       flex-direction: column;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -8033,7 +8033,12 @@
     if (e.key !== "Escape" || e.defaultPrevented) return;
     // 1. Let RSI Kamus 2-step delete cancel take precedence over closing the drawer
     if (isRsiKamusOpen) {
-      if (rsiPendingDeleteKey && !rsiDeletingKey) return;
+      if (rsiPendingDeleteKey && !rsiDeletingKey) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        clearRsiPendingDelete(true);
+        return;
+      }
       e.preventDefault();
       closeRsiKamusDrawer();
       return;
@@ -9128,7 +9133,7 @@
   // Live Async Job Poller & Chat Message Hydration (Agent 1 VTT & Agent 2 PDF)
   // ---------------------------------------------------------------------------
   const PENDING_JOB_ID_RE =
-    /(?:Job\s*ID|ID\s*Tugasan)\s*[:：]\s*`?([a-zA-Z0-9_-]{6,36})`?|\/api\/v1\/jobs\/([a-zA-Z0-9_-]{6,36})/i;
+    /(?:Job\s*ID|ID\s*Tugasan)\s*[:：]\s*`?([a-f0-9]{10,36})(?=`|[\s'"\)\],.!?;:])|\/api\/v1\/jobs\/([a-f0-9]{10,36})(?=[\s`'"\)\],.!?;:]|$)/i;
   const pendingJobPollers = new Map(); // jobId -> { timerId, bindings: Map<HTMLElement, HTMLElement>, lastData, active }
 
   function renderJobHydrationCard(container, card, jobId, data) {
@@ -10484,6 +10489,7 @@
   function onRsiKamusKeydown(ev) {
     if (ev.key === "Escape" && isRsiKamusOpen && rsiPendingDeleteKey && !rsiDeletingKey) {
       ev.preventDefault();
+      ev.stopImmediatePropagation();
       clearRsiPendingDelete(true);
     }
   }

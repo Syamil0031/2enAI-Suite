@@ -157,6 +157,8 @@ class TestRemediationVerification(unittest.TestCase):
                 fake_collection.delete.assert_not_called()
                 fake_collection.upsert.assert_not_called()
             finally:
+                if saved_mods:
+                    sys.modules.pop("rag_engine", None)
                 for mod_name in saved_mods:
                     sys.modules.pop(mod_name, None)
 

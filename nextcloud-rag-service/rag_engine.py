@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import sqlite3
+import time
 from contextlib import closing
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -215,29 +216,39 @@ class NextcloudRAGEngine:
         except Exception as exc:
             return False, False, str(exc)
 
-    def embed_text(self, text: str, timeout: float = 60.0) -> List[float]:
-        """Generate vector embedding using local Ollama (/api/embeddings)."""
-        with httpx.Client(timeout=timeout) as client:
-            resp = client.post(
-                f"{self.ollama_base_url}/api/embeddings",
-                json={"model": self.embed_model, "prompt": text},
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                emb = data.get("embedding")
-                if emb:
-                    return emb
-            # Fallback to newer /api/embed endpoint if needed
-            resp2 = client.post(
-                f"{self.ollama_base_url}/api/embed",
-                json={"model": self.embed_model, "input": text},
-            )
-            resp2.raise_for_status()
-            data2 = resp2.json()
-            embeddings = data2.get("embeddings") or []
-            if not embeddings:
-                raise RuntimeError(f"Ollama returned empty embedding for model {self.embed_model}")
-            return embeddings[0]
+    def embed_text(self, text: str, timeout: float = 90.0) -> List[float]:
+        """Generate vector embedding using local Ollama (/api/embeddings) with cold-start retry."""
+        last_err: Optional[Exception] = None
+        for attempt in range(3):
+            try:
+                with httpx.Client(timeout=timeout) as client:
+                    resp = client.post(
+                        f"{self.ollama_base_url}/api/embeddings",
+                        json={"model": self.embed_model, "prompt": text},
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        emb = data.get("embedding")
+                        if emb:
+                            return emb
+                    # Fallback to newer /api/embed endpoint if needed
+                    resp2 = client.post(
+                        f"{self.ollama_base_url}/api/embed",
+                        json={"model": self.embed_model, "input": text},
+                    )
+                    resp2.raise_for_status()
+                    data2 = resp2.json()
+                    embeddings = data2.get("embeddings") or []
+                    if not embeddings:
+                        raise RuntimeError(f"Ollama returned empty embedding for model {self.embed_model}")
+                    return embeddings[0]
+            except (httpx.TimeoutException, httpx.ConnectError, httpx.HTTPStatusError, RuntimeError) as exc:
+                last_err = exc
+                if attempt < 2:
+                    time.sleep(2.0 * (attempt + 1))
+                    continue
+                raise
+        raise RuntimeError(f"Failed to embed text with {self.embed_model}: {last_err}")
 
     def total_indexed_chunks(self) -> int:
         return int(self._collection.count())
