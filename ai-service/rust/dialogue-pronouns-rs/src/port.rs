@@ -299,12 +299,12 @@ pub fn clean_spoken_dialogue_for_minutes(text: String) -> Result<String, String>
     }
     static RE_ACK1: FancySlot = LazyLock::new(|| {
         make_fre(
-            r"(?i)^(?:(?:cadangan\s+yang\s+(?:(?:sangat|amat)\s+)?(?:bernas|bagus|baik|menarik|tepat)|nota\s+diambil|(?:sangat|amat)\s+(?:baik|bagus|membantu|jelas|menarik|tepat)|(?:saya\s+(?:amat\s+|sangat\s+)?)?setuju|selamat\s+(?:pagi|petang|tengah\s+hari|malam)|assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|salam\s+sejahtera|good\s+(?:morning|afternoon|evening)|hai|hello|aduh|alamak|wah|idea\s+mantap|mantap|good\s+job(?:\s+(?:everyone|all|team|semua))?|well\s+done(?:\s+(?:everyone|all|team|semua))?|thanks\s+(?:sebab|for)\s+(?:join(?:ing)?|coming|attending)|difahami|baik(?:lah)?|faham|betul|cemerlang|bagus|cantik|cun|noted|alright|terima\s+kasih)(?:\s+(?:tuan|puan|encik|cik|dr\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|ir\.?|ts\.?|hj\.?|hjh\.?|datuk|dato\'?|tan\s+sri|semua|guys|team)(?:\s+[A-Z][a-zA-Z.'\-]+){0,3}|\s+semua|\s+[A-Z][a-zA-Z]{2,20}(?!\.))?[\s.,!]+)+",
+            r"(?i)^(?:(?:cadangan\s+yang\s+(?:(?:sangat|amat)\s+)?(?:bernas|bagus|baik|menarik|tepat)|nota\s+diambil|(?:sangat|amat)\s+(?:baik|bagus|membantu|jelas|menarik|tepat)|(?:saya\s+(?:amat\s+|sangat\s+)?)?setuju|selamat\s+(?:pagi|petang|tengah\s+hari|malam)|waalaikumussalam(?:\s+warahmatullahi\s+wabarakatuh)?|assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|salam\s+sejahtera|good\s+(?:morning|afternoon|evening)|hai|hello|sekejap\s+ya|oh\s+(?:kalau\s+macam\s+tu|baik(?:lah)?|ya|okey|okay|macam\s+tu)|oh|soalan\s+yang\s+(?:(?:sangat|amat)\s+)?(?:baik|bagus|menarik|tepat)|ya\s+betul|aduh|alamak|wah|idea\s+mantap|mantap|good\s+job(?:\s+(?:everyone|all|team|semua))?|well\s+done(?:\s+(?:everyone|all|team|semua))?|thanks\s+(?:sebab|for)\s+(?:join(?:ing)?|coming|attending)|difahami|baik(?:lah)?|faham|betul|cemerlang|bagus|cantik|cun|noted|alright|terima\s+kasih)(?:\s+(?:tuan|puan|encik|cik|dr\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|ir\.?|ts\.?|hj\.?|hjh\.?|datuk|dato\'?|tan\s+sri|semua|guys|team)(?:\s+[A-Z][a-zA-Z.'\-]+){0,3}|\s+semua|\s+[A-Z][a-zA-Z]{2,20}(?!\.))?[\s.,!]+)+",
         )
     });
     static RE_ACK2: ReSlot = LazyLock::new(|| {
         Regex::new(
-            r"(?i)^(?:(?:boleh|ya|ok(?:ey|ay)?)(?:\s+(?:tuan|puan|encik|cik|dr\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|ir\.?|ts\.?|hj\.?|hjh\.?|datuk|dato\'?|tan\s+sri|semua)(?:\s+[A-Z][a-zA-Z.'\-]+){0,3})?[.,!]+\s*)+",
+            r"(?i)^(?:(?:boleh|ya|ok(?:ey|ay)?|tu)(?:\s+(?:tuan|puan|encik|cik|dr\.?|prof\.?(?:\s+madya(?:\s+dr\.?)?)?|ir\.?|ts\.?|hj\.?|hjh\.?|datuk|dato\'?|tan\s+sri|semua)(?:\s+[A-Z][a-zA-Z.'\-]+){0,3})?[.,!]+\s*)+",
         )
     });
     static RE_RHET: ReSlot = LazyLock::new(|| {
@@ -326,17 +326,29 @@ pub fn clean_spoken_dialogue_for_minutes(text: String) -> Result<String, String>
     });
     static RE_SLANG_JUGAK: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\bjugak\b"));
     static RE_SLANG_TAK: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\btak\s+([a-zA-Z]{3,})"));
-    static RE_SLANG_NI: ReSlot = LazyLock::new(|| {
-        Regex::new(r"(?i)\b(petang|pagi|malam|hari|minggu|bulan)\s+ni\b")
-    });
+    static RE_SLANG_NI: ReSlot =
+        LazyLock::new(|| Regex::new(r"(?i)\b(petang|pagi|malam|hari|minggu|bulan)\s+ni\b"));
     static RE_SLANG_TU: ReSlot = LazyLock::new(|| {
-        Regex::new(r"(?i)\b(benda|isu|kes|perkara|projek|sistem|modul|bahagian|masa|minggu|bulan)\s+tu\b")
+        Regex::new(
+            r"(?i)\b(benda|isu|kes|perkara|projek|sistem|modul|bahagian|masa|minggu|bulan)\s+tu\b",
+        )
     });
     static RE_SLANG_DAH: ReSlot = LazyLock::new(|| {
-        Regex::new(r"(?i)\bdah\s+(boleh|siap|selesai|hantar|buat|ada|jalan|naik|masuk|settle|lulus|confirm)\b")
+        Regex::new(
+            r"(?i)\bdah\s+(boleh|siap|selesai|hantar|buat|ada|jalan|naik|masuk|settle|lulus|confirm)\b",
+        )
     });
-    static RE_SLANG_KAU: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\bkau\b"));
+    static RE_SLANG_BUAT: ReSlot = LazyLock::new(|| {
+        Regex::new(r"(?i)\bbuat\s+(mesyuarat|sesi|bengkel|perbincangan|taklimat|semakan)\b")
+    });
+    static RE_SLANG_KAT: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\bkat\b"));
+    static RE_SLANG_KAU: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\b(?:kau|kamu)\b"));
     static RE_SLANG_AKU: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\baku\b"));
+    static RE_VOCATIVE_YA: FancySlot = LazyLock::new(|| {
+        make_fre(
+            r",?\s+ya\s+(?:(?:tuan|puan|encik|cik|dr\.?|ir\.?|ts\.?|hj\.?|hjh\.?|prof\.?|datuk|dato'?)\s+)?[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?(?=[.!?]?\s*$)",
+        )
+    });
 
     let orig_s = py_strip(&text);
     let mut s = orig_s.to_string();
@@ -362,8 +374,13 @@ pub fn clean_spoken_dialogue_for_minutes(text: String) -> Result<String, String>
     s = re(&RE_SLANG_NI)?.replace_all(&s, "$1 ini").into_owned();
     s = re(&RE_SLANG_TU)?.replace_all(&s, "$1 itu").into_owned();
     s = re(&RE_SLANG_DAH)?.replace_all(&s, "sudah $1").into_owned();
+    s = re(&RE_SLANG_BUAT)?
+        .replace_all(&s, "mengadakan $1")
+        .into_owned();
+    s = re(&RE_SLANG_KAT)?.replace_all(&s, "di").into_owned();
     s = re(&RE_SLANG_KAU)?.replace_all(&s, "pasukan").into_owned();
     s = re(&RE_SLANG_AKU)?.replace_all(&s, "pasukan").into_owned();
+    s = fre(&RE_VOCATIVE_YA)?.replace_all(&s, "").into_owned();
     s = collapse_ws(&s);
     if !s.is_empty() && (s != orig_s || orig_s.chars().next().is_some_and(char::is_uppercase)) {
         s = re(&RE_CAP)?
@@ -427,7 +444,9 @@ pub fn clean_third_person_pronouns(text: String) -> Result<String, String> {
     static RE_MUST: ReSlot =
         LazyLock::new(|| Regex::new(r"(?i)\bkita\s+(?:mesti|wajib|hendaklah)\s+mempunyai\b"));
     static RE_BOLEH_BANTU: ReSlot = LazyLock::new(|| {
-        Regex::new(r"(?i)^(?:saya|kami|kita)\s+boleh\s+bantu\s+((?:me|ber|di|ter|pe|ke)[a-z]{3,})\b")
+        Regex::new(
+            r"(?i)^(?:saya|kami|kita)\s+boleh\s+bantu\s+((?:me|ber|di|ter|pe|ke)[a-z]{3,})\b",
+        )
     });
     static RE_BARE_BANTU: ReSlot =
         LazyLock::new(|| Regex::new(r"(?i)^bantu\s+((?:me|ber|di|ter|pe|ke)[a-z]{3,})\b"));
@@ -480,7 +499,8 @@ pub fn clean_third_person_pronouns(text: String) -> Result<String, String> {
         )
     });
     static RE_KITA_MULAKAN: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\bkita\s+mulakan\b"));
-    static RE_KITA_NAK: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\bkita\s+(?:nak|mahu|hendak)\b"));
+    static RE_KITA_NAK: ReSlot =
+        LazyLock::new(|| Regex::new(r"(?i)\bkita\s+(?:nak|mahu|hendak)\b"));
     static RE_KITA_JUMPA: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\bkita\s+(?:ber)?jumpa\b"));
     static RE_KITA_CORP_VERB: ReSlot = LazyLock::new(|| {
         Regex::new(
@@ -860,10 +880,8 @@ mod tests {
             "{\"a\": 1}"
         );
         assert_eq!(
-            strip_think_tags(
-                "<THINK>first</THINK> hello <think>second</think> world ".into()
-            )
-            .unwrap_or_default(),
+            strip_think_tags("<THINK>first</THINK> hello <think>second</think> world ".into())
+                .unwrap_or_default(),
             "hello  world"
         );
         assert_eq!(
@@ -920,7 +938,10 @@ mod tests {
                 .into(),
         )
         .unwrap_or_default();
-        assert!(t3.contains("3.2"), "Expected version 3.2 in title, got: {t3}");
+        assert!(
+            t3.contains("3.2"),
+            "Expected version 3.2 in title, got: {t3}"
+        );
         assert!(
             t3.contains("IOS DAN ANDROID"),
             "Expected full platform tail in title, got: {t3}"

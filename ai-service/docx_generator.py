@@ -407,6 +407,8 @@ def build_meeting_docx(
         for sub_idx, sub in enumerate(subpoints, 1):
             num_prefix = f"2.{top_idx}.{sub_idx}"
             clean_sub = clean_doc_subpoint_text(str(sub), num_prefix)
+            if "$" in clean_sub:
+                clean_sub = re.sub(r'\\?\${1,2}\s*(?!\d+(?:[.,]\d+)?(?:\s|$))([^$\n]{1,60}?)\s*\\?\${1,2}', lambda m: m.group(1).strip(), clean_sub)
             p_sub = doc.add_paragraph()
             p_sub.paragraph_format.space_before = Pt(2)
             p_sub.paragraph_format.space_after = Pt(2)

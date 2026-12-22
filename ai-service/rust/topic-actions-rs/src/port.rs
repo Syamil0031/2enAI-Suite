@@ -439,8 +439,9 @@ pub fn resolve_named_assignee_in_text(
         "encik", "puan", "cik", "tuan", "dr", "prof", "datuk", "dato", "tan", "sri",
     ];
 
+    type AssigneeReSet = (Regex, Regex, Regex, Regex, Regex);
     thread_local! {
-        static ASSIGNEE_RE_CACHE: RefCell<HashMap<String, (Regex, Regex, Regex, Regex, Regex)>> =
+        static ASSIGNEE_RE_CACHE: RefCell<HashMap<String, AssigneeReSet>> =
             RefCell::new(HashMap::new());
     }
     let paren_re = re(&RE_PAREN)?;
@@ -478,7 +479,7 @@ pub fn resolve_named_assignee_in_text(
                     ))
                     .map_err(|e| format!("RuntimeError: {e}"))?;
                     let v_re = Regex::new(&format!(
-                        r"(?i)\b(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?{esc}(?:\s*\([^)]*\))?\s*[,:]\s*(?:(?:sila|tolong|mohon|please|kindly|pula|juga|kena|boleh)\s+)?{CASUAL_ACTION_VERB_PAT}\b"
+                        r"(?i)\b(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?{esc}(?:\s*\([^)]*\))?(?:\s*[,:]\s*(?:(?:sila|tolong|mohon|please|kindly|ambil\s+tanggungjawab(?:\s+untuk)?|pula|juga|kena|boleh)\s+)?{CASUAL_ACTION_VERB_PAT}\b|\s*,?\s*(?:sila|tolong|mohon|please|kindly)\s+[a-zA-Z]{{3,}}\b|\s*,?\s*(?:kamu|awak|anda)\s+(?:ambil\s+tanggungjawab|urus(?:kan)?|sedia(?:kan)?|bangun(?:kan)?|buat|siap(?:kan)?|handle|pegang|kendali(?:kan)?|selaras(?:kan)?|semak|hantar|tulis|rangka)\b|\s+ambil\s+tanggungjawab\b|\s+pastikan\b)"
                     ))
                     .map_err(|e| format!("RuntimeError: {e}"))?;
                     let x_re = Regex::new(&format!(
@@ -581,8 +582,9 @@ pub fn derive_neutral_topic_heading(anchor_utt: String) -> Result<String, String
     static RE_YANG_PAT: ReSlot = LazyLock::new(|| {
         Regex::new(r"(?i)\s+yang\s+(?:disebut|dikenal\s+pasti|perlu\s+kita\s+tangani)[^\n]*$")
     });
-    static RE_DROP_PAT: ReSlot =
-        LazyLock::new(|| Regex::new(r"(?i)\b(?:kita|syarikat|kami|tadi|nanti|hari\s+ini|semalam|pula)\b"));
+    static RE_DROP_PAT: ReSlot = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:kita|syarikat|kami|tadi|nanti|hari\s+ini|semalam|pula)\b")
+    });
     static RE_UNTUK_SUKU: ReSlot =
         LazyLock::new(|| Regex::new(r"(?i)\s+untuk\s+(suku\s+(?:pertama|kedua|ketiga|keempat))\b"));
 
@@ -1104,7 +1106,9 @@ pub fn segment_transcript_into_topics(
 
 fn stem_malay_token(tok: &str) -> String {
     let mut t = tok.to_lowercase();
-    for pref in ["meng", "meny", "mem", "men", "me", "ber", "di", "ter", "pe", "ke"] {
+    for pref in [
+        "meng", "meny", "mem", "men", "me", "ber", "di", "ter", "pe", "ke",
+    ] {
         if let Some(rest) = t.strip_prefix(pref)
             && rest.chars().count() >= 4
         {
@@ -1301,11 +1305,8 @@ pub fn deduplicate_sec2_cross_subtopics(
             let relevance = s_stems.intersection(t_stems).count();
             let mut matched_prev: Option<usize> = None;
             for (k_i, (_, _, prev_text, prev_stems, _)) in kept_bullets.iter().enumerate() {
-                let is_dup = core::is_near_duplicate_text(
-                    sub.clone(),
-                    vec![prev_text.clone()],
-                    threshold,
-                )?;
+                let is_dup =
+                    core::is_near_duplicate_text(sub.clone(), vec![prev_text.clone()], threshold)?;
                 let stem_dup = {
                     let min_l = s_stems.len().min(prev_stems.len());
                     min_l >= 3
@@ -1386,14 +1387,32 @@ mod tests {
     #[test]
     fn test_segment_keeps_early_greeting_technical_report() {
         let turns = json!([
-            ["Pengerusi", "Selamat pagi semua, terima kasih kerana menyertai sesi semakan versi 3.2."],
-            ["Nadia", "Selamat pagi semua. Bagi modul iOS versi 3.2, ujian regresi sudah mencapai 98% tanpa pepijat kritikal."],
-            ["Farid", "Hai semua. Pelayan backend telah menamatkan migrasi pangkalan data dengan latensi 120ms."],
-            ["Pengerusi", "Seterusnya, mari kita bincangkan pelan rilis Android dan nota rilis."],
-            ["Hafiz", "Rilis Android sedang menjalani ujian akhir dan akan dimuktamadkan esok."]
+            [
+                "Pengerusi",
+                "Selamat pagi semua, terima kasih kerana menyertai sesi semakan versi 3.2."
+            ],
+            [
+                "Nadia",
+                "Selamat pagi semua. Bagi modul iOS versi 3.2, ujian regresi sudah mencapai 98% tanpa pepijat kritikal."
+            ],
+            [
+                "Farid",
+                "Hai semua. Pelayan backend telah menamatkan migrasi pangkalan data dengan latensi 120ms."
+            ],
+            [
+                "Pengerusi",
+                "Seterusnya, mari kita bincangkan pelan rilis Android dan nota rilis."
+            ],
+            [
+                "Hafiz",
+                "Rilis Android sedang menjalani ujian akhir dan akan dimuktamadkan esok."
+            ]
         ]);
         let segs = segment_transcript_into_topics(turns, false).unwrap_or_default();
-        assert!(segs.len() >= 2, "Expected early technical turns to form a segment");
+        assert!(
+            segs.len() >= 2,
+            "Expected early technical turns to form a segment"
+        );
         let first_seg_text = segs[0]["segment_text"].as_str().unwrap_or_default();
         assert!(
             first_seg_text.contains("ujian regresi sudah mencapai 98%"),
@@ -1425,7 +1444,11 @@ mod tests {
             }
         ]);
         let deduped = deduplicate_same_owner_action_rows(rows).unwrap_or_default();
-        assert_eq!(deduped.len(), 2, "Expected Reza's subset duplicate to be dropped");
+        assert_eq!(
+            deduped.len(),
+            2,
+            "Expected Reza's subset duplicate to be dropped"
+        );
         assert_eq!(deduped[0]["pihak_berkaitan"], "Reza");
         assert_eq!(
             deduped[0]["tindakan"],
@@ -1457,8 +1480,16 @@ mod tests {
         assert_eq!(deduped.len(), 2);
         let sub0 = deduped[0]["subpoints"].as_array().unwrap();
         let sub1 = deduped[1]["subpoints"].as_array().unwrap();
-        assert_eq!(sub0.len(), 1, "Duplicate migration point should be removed from less relevant heading");
-        assert_eq!(sub1.len(), 2, "Migration point should be kept under the more relevant Migration heading");
+        assert_eq!(
+            sub0.len(),
+            1,
+            "Duplicate migration point should be removed from less relevant heading"
+        );
+        assert_eq!(
+            sub1.len(),
+            2,
+            "Migration point should be kept under the more relevant Migration heading"
+        );
         assert!(sub1[0].as_str().unwrap().contains("AWS Jakarta"));
     }
 }

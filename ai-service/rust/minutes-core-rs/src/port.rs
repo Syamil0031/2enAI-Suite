@@ -327,6 +327,12 @@ pub fn clean_common_bm_typos(mut text: String) -> Result<String, String> {
             (r"(?i)\bkebijakan\b", None, "dasar"),
             (r"(?i)\btata\s+letak\b", None, "susun atur"),
             (r"(?i)\bdisederhanakan\b", None, "dipermudah"),
+            (r"(?i)\bmenyederhanakan\b", None, "mempermudah"),
+            (r"(?i)\bdiperkirakan\b", None, "dijangkakan"),
+            (r"(?i)\bmengperbetulkan\b", None, "memperbetulkan"),
+            (r"(?i)\bsedikan\b", None, "sediakan"),
+            (r"(?i)\bdimahami\b", None, "difahami"),
+            (r"(?i)\bdipuktamadkan\b", None, "dimuktamadkan"),
         ];
         let mut out = Vec::with_capacity(specs.len());
         for &(pat, literal, cp) in specs {
@@ -341,10 +347,31 @@ pub fn clean_common_bm_typos(mut text: String) -> Result<String, String> {
             r"(?i)\bmengongsikan\s+((?:menyediakan|menyiapkan|menghantar|menyerahkan|melengkapkan|mengemas\s+kini|memuktamadkan|melaksanakan|menjalankan|menerbitkan|mengedarkan)\b)",
         )
     });
-    static RE_PUKUL_CLOCK: ReSlot = LazyLock::new(|| {
-        Regex::new(r"(?i)\b(pukul)(\s+\d{1,2}(?:[.:]\d{2})?\b)")
-    });
+    static RE_KESETUJUAN: ReSlot = LazyLock::new(|| Regex::new(r"(?i)\bkesetujuan\b"));
+    static RE_PUKUL_CLOCK: ReSlot =
+        LazyLock::new(|| Regex::new(r"(?i)\b(pukul)(\s+\d{1,2}(?:[.:]\d{2})?\b)"));
 
+    static RE_LATEX_INLINE: FancySlot = LazyLock::new(|| {
+        make_fre(r"\\?\${1,2}\s*(?!\d+(?:[.,]\d+)?(?:\s|$))([^$\n]{1,60}?)\s*\\?\${1,2}")
+    });
+    static RE_LATEX_PAREN: ReSlot = LazyLock::new(|| Regex::new(r"\\\(\s*([^()\n]{1,40}?)\s*\\\)"));
+    if text.contains('$') || text.contains(r"\(") {
+        let r_inline = fre(&RE_LATEX_INLINE)?;
+        text = r_inline
+            .replace_all(&text, |caps: &fancy_regex::Captures<'_>| {
+                caps.get(1)
+                    .map(|m| py_strip(m.as_str()).replace(r"\%", "%"))
+                    .unwrap_or_default()
+            })
+            .into_owned();
+        text = re(&RE_LATEX_PAREN)?
+            .replace_all(&text, |caps: &Captures<'_>| {
+                caps.get(1)
+                    .map(|m| py_strip(m.as_str()).replace(r"\%", "%"))
+                    .unwrap_or_default()
+            })
+            .into_owned();
+    }
     let rules = RULES.as_ref().map_err(|e| format!("RuntimeError: {e}"))?;
     for (pat, literal, cp) in rules {
         if let Some(lit) = literal {
@@ -359,6 +386,16 @@ pub fn clean_common_bm_typos(mut text: String) -> Result<String, String> {
                 .into_owned();
         }
     }
+    text = re(&RE_KESETUJUAN)?
+        .replace_all(&text, |caps: &Captures<'_>| {
+            let matched = caps.get(0).map(|m| m.as_str()).unwrap_or_default();
+            if matched.chars().next().is_some_and(char::is_uppercase) {
+                "Persetujuan"
+            } else {
+                "persetujuan"
+            }
+        })
+        .into_owned();
     text = re(&RE_DOUBLE_VERB)?
         .replace_all(&text, |caps: &Captures<'_>| {
             let matched = caps.get(0).map(|m| m.as_str()).unwrap_or_default();
@@ -397,8 +434,7 @@ pub fn format_deadline_text(dl: String) -> Result<String, String> {
     static RE_SEJURUS: ReSlot = LazyLock::new(|| {
         Regex::new(r"(?i)\b((?:sejurus|selepas)\s+[^.,;\n]{3,40}?\s+(?:selesai|siap|tamat))\b")
     });
-    static RE_SEBELUM_PREFIX: ReSlot =
-        LazyLock::new(|| Regex::new(r"(?i)^sebelum\s+(?:hari\s+)?"));
+    static RE_SEBELUM_PREFIX: ReSlot = LazyLock::new(|| Regex::new(r"(?i)^sebelum\s+(?:hari\s+)?"));
     static RE_WEEKDAY: ReSlot =
         LazyLock::new(|| Regex::new(r"(?i)\b(?:isnin|selasa|rabu|khamis|jumaat|sabtu|ahad)\b"));
     static RE_WEEKDAY_PREFIX: ReSlot = LazyLock::new(|| {
@@ -800,6 +836,15 @@ static DANGLING_HEADING_PREPS: &[&str] = &[
     "antara",
     "tanpa",
     "selama",
+    "perlu",
+    "sekurang-kurangnya",
+    "rm",
+    "telah",
+    "akan",
+    "sedang",
+    "boleh",
+    "hari",
+    "mempunyai",
 ];
 static DANGLING_HEADING_QUANTIFIERS: &[&str] = &[
     "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "lapan", "sembilan", "sepuluh",
@@ -935,6 +980,14 @@ pub fn normalize_meeting_title_string(
             r"(?i)^(?:(?:minit\s+)?mesyuarat\s+profesional\s+malaysia|setiausaha\s+mesyuarat\s+profesional(?:\s+malaysia)?)\s*[-:|–—]\s*",
         )
     });
+    static RE_META_PREFIX: FancySlot = LazyLock::new(|| {
+        make_fre(
+            r"(?i)^(?:ekstrak\s+(?:fakta\s+)?mesyuarat\b\s*[:\-–—]?\s+|(?:sesi\s+mesyuarat|minit\s+mesyuarat)\b\s*[:\-–—]\s*)(?=\S)",
+        )
+    });
+    static RE_PAREN_SEC: ReSlot = LazyLock::new(|| {
+        Regex::new(r"(?i)\s*\(\s*(?:seks(?:i|y|iy)?en|section|bahagian|part)\s*\d+\s*\)")
+    });
     static RE_START_KW: ReSlot =
         LazyLock::new(|| Regex::new(r"(?i)^(?:mesyuarat|minit|sesi|bengkel)\b"));
     static RE_MESY_MINIT: ReSlot = LazyLock::new(|| Regex::new(r"(?i)^(?:MESYUARAT\s+)+(MINIT\b)"));
@@ -946,6 +999,8 @@ pub fn normalize_meeting_title_string(
 
     let mut s = py_strip(&clean_common_bm_typos(raw)?).to_string();
     s = py_strip(&re(&RE_PROMPT_ECHO)?.replace(&s, "")).to_string();
+    s = py_strip(&fre(&RE_META_PREFIX)?.replace(&s, "")).to_string();
+    s = py_strip(&re(&RE_PAREN_SEC)?.replace_all(&s, "")).to_string();
     s = collapse_consecutive_duplicate_words(s)?;
     if prepend_mesyuarat && !s.is_empty() && !re(&RE_START_KW)?.is_match(&s) {
         s = format!("MESYUARAT {s}");
@@ -1003,9 +1058,12 @@ pub fn sanitize_meeting_title(t: Option<String>) -> Result<String, String> {
     if raw.is_empty() {
         return Ok(String::new());
     }
+    static RE_PAREN_SEC: ReSlot = LazyLock::new(|| {
+        Regex::new(r"(?i)\s*\(\s*(?:SEKS(?:I|Y|IY)?EN|SECTION|BAHAGIAN|PART)\s*\d+\s*\)")
+    });
     static RE_LEAD_LEAK: ReSlot = LazyLock::new(|| {
         Regex::new(
-            r"(?i)^(?:(?:SEKS(?:I|Y|IY)?EN|SECTION)\s*\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|PERKARA\s+(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*)+",
+            r"(?i)^(?:(?:SEKS(?:I|Y|IY)?EN|SECTION)\s*\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|PERKARA\s+(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*|EKSTRAK\s+(?:FAKTA\s+)?MESYUARAT\b\s*[:\-–—]?\s+|SESI\s+MESYUARAT\b\s*[:\-–—]\s*|MINIT\s+MESYUARAT\b\s*[:\-–—]\s*)+",
         )
     });
     static RE_MID_LEAK: ReSlot = LazyLock::new(|| {
@@ -1019,6 +1077,7 @@ pub fn sanitize_meeting_title(t: Option<String>) -> Result<String, String> {
     static RE_SES: ReSlot = LazyLock::new(|| Regex::new(r"\bSES\b"));
 
     let mut s = collapse_consecutive_duplicate_words(py_strip(&raw).to_string())?;
+    s = py_strip(&re(&RE_PAREN_SEC)?.replace_all(&s, "")).to_string();
     s = re(&RE_LEAD_LEAK)?
         .replace(&s, "")
         .trim_matches(|c: char| matches!(c, ' ' | ':' | '-' | '–' | '—'))
@@ -1291,32 +1350,35 @@ pub fn is_action_placeholder_leak(task_str: String) -> Result<bool, String> {
     Ok(meta_hits >= 3 || (tokens.len() >= 2 && (meta_hits as f64) / (tokens.len() as f64) >= 0.5))
 }
 
-/// Port of `split_sentences` (`minutes_core.py:636`).
+/// Port of `split_sentences` (`minutes_core.py:707`).
 pub fn split_sentences(text: String) -> Result<Vec<String>, String> {
     if text.is_empty() {
         return Ok(Vec::new());
     }
+    static RE_NUMDOT: ReSlot = LazyLock::new(|| Regex::new(r"\b(\d+)\.(\d+)\b"));
     static RE_SPLIT: FancySlot = LazyLock::new(|| {
         make_fre(
             r"(?<!\bDr)(?<!\bProf)(?<!\bIr)(?<!\bTs)(?<!\bHj)(?<!\bHjh)(?<!\bEn)(?<!\bPn)(?<!\bTn)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\d)(?<=[.!?])[\s\x1c-\x1f]+",
         )
     });
 
-    let trimmed = py_strip(&text);
+    let masked = re(&RE_NUMDOT)?
+        .replace_all(py_strip(&text), "${1}\0NUMDOT\0${2}")
+        .into_owned();
     let r = fre(&RE_SPLIT)?;
     let mut out = Vec::new();
     let mut last = 0usize;
-    for m_res in r.find_iter(trimmed) {
+    for m_res in r.find_iter(&masked) {
         let m = m_res.map_err(|e| format!("RuntimeError: {e}"))?;
-        let part = py_strip(&trimmed[last..m.start()]);
+        let part = py_strip(&masked[last..m.start()]);
         if !part.is_empty() {
-            out.push(part.to_string());
+            out.push(part.replace("\0NUMDOT\0", "."));
         }
         last = m.end();
     }
-    let tail = py_strip(&trimmed[last..]);
+    let tail = py_strip(&masked[last..]);
     if !tail.is_empty() {
-        out.push(tail.to_string());
+        out.push(tail.replace("\0NUMDOT\0", "."));
     }
     Ok(out)
 }
@@ -1668,14 +1730,12 @@ pub fn find_ungrounded_quantitative_or_entity_tokens(
         ("seratus", "100"),
     ];
     static RE_TR_DIGITS: ReSlot = LazyLock::new(|| Regex::new(r"\b\d+(?:[.,]\d+)?\b"));
-    static RE_RM: ReSlot = LazyLock::new(|| {
-        Regex::new(r"(?i)\brm\s*(\d+(?:[.,]\d+)?(?:\s*(?:juta|ribu|bilion))?)\b")
-    });
+    static RE_RM: ReSlot =
+        LazyLock::new(|| Regex::new(r"(?i)\brm\s*(\d+(?:[.,]\d+)?(?:\s*(?:juta|ribu|bilion))?)\b"));
     static RE_PCT: ReSlot =
         LazyLock::new(|| Regex::new(r"(?i)\b(\d+(?:[.,]\d+)?)\s*(?:%|peratus)\b"));
-    static RE_STANDALONE_NUM: FancySlot = LazyLock::new(|| {
-        make_fre(r"(?<![.\d])\b(\d{2,}(?:[.,]\d+)?|\d+[.,]\d+)\b(?![.\d])")
-    });
+    static RE_STANDALONE_NUM: FancySlot =
+        LazyLock::new(|| make_fre(r"(?<![.\d])\b(\d{2,}(?:[.,]\d+)?|\d+[.,]\d+)\b(?![.\d])"));
     static RE_ZERO_PAD: ReSlot = LazyLock::new(|| Regex::new(r"^0\d$"));
     static RE_PAREN: ReSlot = LazyLock::new(|| Regex::new(r"\([^\n]*?\)"));
     static RE_ACTOR_OLEH: ReSlot = LazyLock::new(|| {
@@ -1870,10 +1930,26 @@ mod tests {
             speakers,
         )
         .unwrap_or_default();
-        assert!(w_bad.iter().any(|w| w.starts_with("ungrounded_currency:RM99,000")));
-        assert!(w_bad.iter().any(|w| w.starts_with("ungrounded_percentage:75 peratus")));
+        assert!(
+            w_bad
+                .iter()
+                .any(|w| w.starts_with("ungrounded_currency:RM99,000"))
+        );
+        assert!(
+            w_bad
+                .iter()
+                .any(|w| w.starts_with("ungrounded_percentage:75 peratus"))
+        );
         assert!(w_bad.iter().any(|w| w.starts_with("ungrounded_number:450")));
-        assert!(w_bad.iter().any(|w| w.starts_with("ungrounded_actor:pihak pembekal")));
-        assert!(w_bad.iter().any(|w| w.starts_with("ungrounded_speaker:Encik Halim")));
+        assert!(
+            w_bad
+                .iter()
+                .any(|w| w.starts_with("ungrounded_actor:pihak pembekal"))
+        );
+        assert!(
+            w_bad
+                .iter()
+                .any(|w| w.starts_with("ungrounded_speaker:Encik Halim"))
+        );
     }
 }

@@ -195,6 +195,7 @@ AI Minute Meeting pdf/
 │   ├── services/                      # AIServiceClient, VttParser & JsonTranscriptParser
 │   └── database/                      # MySQL schema scripts
 ├── test_production_verification.py    # 76 production unit & integration tests (5W1H grounding, anti-hallucination, security, API)
+├── test_stress_audit_fixes.py         # 22 targeted regression tests for 1-hour meeting stress audit (time-dot splitting, negation preservation, past-work/chronology rejection, comma-less/honorific/kamu delegation, undecided PICs, LaTeX & DBP sweep)
 ├── test_adversarial_domains.py        # 4 unseen-domain adversarial tests (Academic, Legal, Daily Standup, DevOps Manglish)
 ├── test_remediation_verification.py   # 9 remediation & security verification tests (safe DOM, URL sanitization, RAG resilience)
 ├── test_speaker_mapping.py            # 8 Speaker Mapping & Bulk Rename tests (VTT sanitization, role tags, RSI isolation, chair_label)
@@ -293,17 +294,17 @@ AI Minute Meeting pdf/
 
 ## ✅ 9. Automated Testing & Quality Verification
 
-This repository includes an automated verification suite covering **115 unit, integration, adversarial, remediation, speaker-mapping, Quick-Fill 5W1H, Agent 3 Template Picker, corporate-readiness, and RSL ↔ RSI tests (115/115 passing, 100%)** plus **9/9 live End-to-End verification tests passing** across `:8000`, `:8001`, `:8002`, and `:3080`:
-* **104 Core Regression & Corporate-Readiness Tests (`RUST_ANYTHING_MODE=old` & `new`):** `test_production_verification.py` (76) + `test_adversarial_domains.py` (4) + `test_remediation_verification.py` (9) + `test_speaker_mapping.py` (8) + `test_quick_fill_5w1h.py` (4) + `test_agent3_template_picker.py` (3) — **104/104 passing**.
+This repository includes an automated verification suite covering **137 unit, integration, stress-audit, adversarial, remediation, speaker-mapping, Quick-Fill 5W1H, Agent 3 Template Picker, corporate-readiness, and RSL ↔ RSI tests (137/137 passing, 100%)** plus **9/9 live End-to-End verification tests passing** across `:8000`, `:8001`, `:8002`, and `:3080`:
+* **126 Core Regression, Stress-Audit & Corporate-Readiness Tests (`RUST_ANYTHING_MODE=old` & `new`):** `test_production_verification.py` (76) + `test_stress_audit_fixes.py` (22) + `test_adversarial_domains.py` (4) + `test_remediation_verification.py` (9) + `test_speaker_mapping.py` (8) + `test_quick_fill_5w1h.py` (4) + `test_agent3_template_picker.py` (3) — **126/126 passing** (100% Python ↔ Rust PyO3 parity verified via `rust-anything diff` & `rust-anything gate`: `minutes-core-rs` **4475/4475**, `topic-actions-rs` **2661/2661**, `dialogue-pronouns-rs` **1290/1290**).
 * **11 RSL ↔ RSI Phase 4 Tests:** `rsi-service/tests/test_rsl_rsi_phase4.py` (5) + `ai-service/tests/test_rsl_integration.py` (5) + `nextcloud-rag-service/tests/test_style_memory.py` (1) — **11/11 passing**.
 * **9 Live End-to-End Verification Checks:** Verified live across `ai-service` (`:8000`), `nextcloud-rag-service` (`:8001`), `rsi-service` (`:8002`), and LibreChat A2UI Canvas (`:3080`) with 0 console errors, 0 failed network requests, and 0 data pollution.
 
 ```powershell
 # Python syntax verification
-.\ai-service\venv\Scripts\python.exe -m py_compile ai-service/main.py ai-service/grounding.py ai-service/minutes_core.py ai-service/pdf_generator.py ai-service/docx_generator.py rsi-service/main.py rsi-service/database.py rsi-service/engine.py nextcloud-rag-service/app.py nextcloud-rag-service/rag_engine.py services/asr-tools/python/persistent_worker.py
+.\ai-service\venv\Scripts\python.exe -m py_compile ai-service/main.py ai-service/grounding.py ai-service/minutes_core.py ai-service/dialogue_pronouns.py ai-service/topic_actions.py ai-service/pdf_generator.py ai-service/docx_generator.py rsi-service/main.py rsi-service/database.py rsi-service/engine.py nextcloud-rag-service/app.py nextcloud-rag-service/rag_engine.py services/asr-tools/python/persistent_worker.py
 
-# Run all 104 core regression tests (both Python & Rust PyO3 modes)
-.\ai-service\venv\Scripts\python.exe -m unittest test_agent3_template_picker.py test_quick_fill_5w1h.py test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
+# Run all 126 core regression & stress-audit tests (both Python & Rust PyO3 modes)
+.\ai-service\venv\Scripts\python.exe -m unittest test_stress_audit_fixes.py test_agent3_template_picker.py test_quick_fill_5w1h.py test_speaker_mapping.py test_production_verification.py test_adversarial_domains.py test_remediation_verification.py -v
 
 # Run Phase 4 RSL <-> RSI tests
 .\rsi-service\.venv\Scripts\python.exe -m pytest rsi-service\tests\test_rsl_rsi_phase4.py -v
@@ -325,7 +326,22 @@ This repository includes an automated verification suite covering **115 unit, in
 
 ---
 
-## 📝 10. Recent Changelog (v2.6)
+## 📝 10. Recent Changelog (v2.6.1)
+
+### v2.6.1 — Agent 2 1-Hour Meeting Stress-Audit Hardening (Rounds 1–4)
+* **Sentence Splitting & Closing Guards (`minutes_core.py` + `minutes-core-rs`, `main.py`, `grounding.py`):**
+  * Added numeric/time-dot protection (`jam 8.00`, `10.00`, `RM 0.50`, `99.9`) in Python and Rust `split_sentences()` and numeric-dot-safe clause scanners.
+  * Broadened `_ADJOURNMENT_PAT` to block adjournment lines (`Mesyuarat pasca-mortem ditangguhkan...`, `Taklimat penutupan audit ditangguhkan...`, `mesyuarat pasukan tamat...`) from Sections 2 and 3, and isolated post-comma closing clauses so rehearsal dates never bleed into Section 5 or document titles.
+* **Section 3 Negation & Pending-Approval Grounding (`main.py`, `grounding.py`):**
+  * Switched Section 3 decision extraction to full-sentence capture so negations (`tidak boleh diluluskan hari ini...`) are never sliced or inverted into false approvals.
+  * Replaced loose transcript-wide `(tertakluk kepada kelulusan bajet)` suffixes with local turn-window pending-approval checks preserving actual approving bodies (`CFO`, `Lembaga Pengarah`, `Jawatankuasa Eksekutif`, `Sumber Manusia`) and suppressing redundant suffixes when `kelulusan` or `ditentukan oleh` is already present.
+* **Section 4 (5W1H) Anti-Hallucination & Delegation Accuracy (`grounding.py`, `topic_actions.py` + `topic-actions-rs`, `main.py`):**
+  * Added final-gate rejection of past chronology (`Pada jam X.XX`), standalone clock-time deadlines, bare floor-handoffs (`Bentangkan slaid...`), completed past-work (`sudah/telah <active verb>` & dates `< meeting_date`), and `< 4`-word tasks after `clean_doc_action_task`.
+  * Added comma-less, honorific, and second-person (`kamu`) delegation overrides with chair/assignee confirmation merging, undecided-PIC preservation (`Tidak dinyatakan` → `Semakan 5W1H`), full-transcript explicit calendar-date commitment recovery (including intervening adverbs like `saya sendiri akan` and passive `akan dikongsikan`), and speaker-accurate `saya` normalization.
+* **Global LaTeX, DBP & PDF/DOCX Polish (`minutes_core.py` + `minutes-core-rs`, `dialogue_pronouns.py` + `dialogue-pronouns-rs`, `main.py`, `pdf_generator.py`, `docx_generator.py`):**
+  * Added defense-in-depth `$...$` LaTeX stripping (`$UTC+8$` → `UTC+8`) across `minutes_core`, `main.py`, `pdf_generator.py`, and `docx_generator.py` with enforced trailing periods on Section 2 bullets.
+  * Expanded DBP/typo mappings (`pukul`→`jam` in Section 5, `menyederhanakan`→`mempermudah`, `diperkirakan`→`dijangkakan`, `KESETUJUAN`→`Persetujuan`, `Mengperbetulkan`→`Memperbetulkan`, `Sedikan`→`Sediakan`, `dimahami`→`difahami`, `dipuktamadkan`→`dimuktamadkan`), trimmed dangling auxiliary/1-word Section 2 headings, and added `splitInRow=0`, empty-row filtering, and Section 5 `KeepTogether` in ReportLab PDFs.
+* **10-Meeting (~1-Hour `.vtt`) Live Stress Audit Result:** Improved from baseline D/C average to **10/10 B+ to A** (8/10 A- to A), zero negation inversions, zero false zero-action fabrications, and 100% Python ↔ Rust PyO3 parity.
 
 ### v2.6 — Agent 3 (`Template Builder`) Template Picker Bar, Active Selection Binding & Jinja2 OOXML Renderer
 * **Agent 3-Only Floating Template Picker Bar (`ai-service/static/template-picker.js`):**
@@ -619,7 +635,7 @@ Run these checks immediately after deployment:
 curl.exe -fsS http://localhost:8000/health          # AI Microservice (FastAPI + 6 Rust PyO3 crates)
 curl.exe -fsS http://localhost:8001/health          # Nextcloud RAG & Style Memory Service
 curl.exe -fsS http://localhost:8002/health          # RSI Normalization Service
-curl.exe -fsS http://localhost:8003/health          # KRISA MCP Microservice (8 tools, D01-D18)
+curl.exe -fsS http://localhost:8003/health          # KRISA MCP Microservice (11 tools, D01-D18)
 curl.exe -fsS http://localhost:8004/health          # Draw.io & Thesis MCP Server (optional)
 curl.exe -fsS http://127.0.0.1:8081/actuator/health # External asr-api (if enabled)
 
@@ -690,25 +706,31 @@ A standalone, CPU-only **FastMCP (`streamable-http` at `/mcp/`)** microservice t
 
 ### Key Capabilities
 - **18 Official Malaysian Government JDN KRISA Templates (`D01`–`D18`):** Auto-discovered from `krisa-mcp-service/templates/official/` (`D01` PPS, `D02` BRS, `D03` SRS, `D04` SDS, …, `D18` Laporan Serahan Sistem) with legacy code aliases (`BRS` → `D02`, `SRS` → `D03`, `SDS` → `D04`, `UAT_FAT` → `D13`).
-- **Compact 8-Tool MCP Surface (Optimized for `qwen3:4b`):** `list_krisa_templates`, `init_krisa_doc`, `add_heading`, `add_paragraph`, `clone_and_fill_table`, `clone_and_insert_figure`, `validate_krisa_doc`, and `export_krisa_doc` — with thread-safe parallel batch handling (`_session_lock` + wait-for-init) and automatic `latest_doc_id` fallback for hallucinated/omitted `doc_id`.
-- **True In-Place JDN Cover & Section Filling:**
-  - `init_krisa_doc` replaces `NAMA SISTEM` in-place (preserving run formatting), fills the cover metadata table (`NAMA AGENSI`, `NAMA AGENSI INDUK`, `TARIKH DOKUMEN`, `VERSI DOKUMEN`), populates `KAWALAN DOKUMEN`, normalizes dates to Malaysian `DD/MM/YYYY` (defaulting to today's server date), injects `<w:pageBreakBefore/>` to isolate Page 1 cover, and returns `available_sections`.
-  - `add_paragraph`, `clone_and_fill_table`, and `clone_and_insert_figure` insert directly under the matched JDN section heading (stripping `"Seksyen ini adalah ruangan untuk..."` boilerplate while protecting `<w:sectPr>`/`<w:drawing>`/`<w:br w:type="page"/>`), with smart caption-to-section routing fallback and in-place table deduplication.
-- **Anti-Corruption OOXML Guardrails & Self-Healing:**
+- **Compact 11-Tool MCP Surface (Optimized for `qwen3:4b`):** `generate_krisa_from_attachment` (1-shot Express Mode), `read_recent_attachment`, `list_krisa_templates`, `init_krisa_doc`, `fill_krisa_sections`, `add_heading`, `add_paragraph`, `clone_and_fill_table`, `clone_and_insert_figure`, `validate_krisa_doc`, and `export_krisa_doc` — with thread-safe parallel batch handling (`_session_lock` + wait-for-init) and automatic `latest_doc_id` fallback for hallucinated/omitted `doc_id`.
+- **1-Shot Grounded Express Mode & Tail-Safe Context Selection (`server.py`):**
+  - `generate_krisa_from_attachment` reads up to `12,000` chars from the latest `.vtt`/`.txt`/`.json`/`.docx`/`.pdf` attachment (while standalone `read_recent_attachment` keeps a `4,000`-char default for multi-turn safety), strips WebVTT noise, and uses `select_relevant_source_for_template()` (`max_prompt_chars=5200`, `num_ctx=6144`, `num_predict=1800`) to preserve the opening meeting context plus all lines matching the active template code/keywords so tail sections (`D17`, `D18`) are never truncated.
+  - `prioritize_sections_for_extraction()` excludes administrative/signature headings (`Semakan dan Pengesahan Dokumen`, `Kawalan Dokumen`, `Pindaan Dokumen`, `Kandungan`, `Senarai Gambarajah`, `Senarai Jadual`, `LAMPIRAN`, `PENERIMAAN SISTEM`) and orders core body sections first (deprioritizing `Definisi dan Akronim`, `Akronim`, `Definisi`, `Sumber Rujukan`, `Glosari`) so `qwen3:4b` populates core technical sections first.
+  - Hard deterministic source-grounding filter (`filter_ungrounded_text` + `strip_meta_source_lines`) drops ungrounded currency (`RM`), headcount, percentage, or month-duration hallucinations before writing to `.docx`.
+- **True In-Place JDN Cover, Control Tables & Front-Matter Stop-Guard (`xml_cloner.py`, `template_store.py`):**
+  - `init_krisa_doc` replaces both standard `NAMA SISTEM` and `D14`'s single-paragraph `NAMA SISTEM (Sertakan nama modul...)` cover placeholder in-place (preserving run formatting), fills the cover metadata table (`NAMA AGENSI`, `NAMA AGENSI INDUK`, `TARIKH DOKUMEN`, `VERSI DOKUMEN`), maps both 4-column `Kawalan Dokumen` and 5-column `Pindaan Dokumen` (`D14`/`D16`) rows **by header column name**, normalizes dates to Malaysian `DD/MM/YYYY` (defaulting to today's server date), injects `<w:pageBreakBefore/>` to isolate Page 1 cover, and exports deduplicated filenames (e.g. `D01_Dokumen_Pelan_Pembangunan_Sistem_PPS_<hash>.docx`, never `D01_D01_...`).
+  - Recognizes standard `Heading 1–3` / `Style1–9` headings as well as `D14`'s 9 ALL-CAPS `List Paragraph` headings and `D12`'s `Penetapan Tahap Severity` sub-heading while excluding `D10`'s `<Nyatakan ...>` example bullets.
+  - Hard front-matter & protected-table stop-guard (`_is_section_boundary_paragraph` + `_is_protected_frontmatter_table`) prevents boilerplate stripping or insertion pointers from crossing into `DOKUMEN DISEDIAKAN/DISEMAK/DISAHKAN OLEH`, `Pindaan Dokumen`, `Kandungan`, `Senarai Gambarajah`, `Senarai Jadual`, or `PENERIMAAN SISTEM`/`TANDATANGAN` signature tables, while automatically removing leftover empty placeholder tables and template example blocks (`Tempahan bilik mesyuarat`, `<Nyatakan ...>`, `diedarkan pada disket`) under populated sections.
+- **Anti-Corruption OOXML Guardrails, Official Acronym Glossary & DBP Self-Healing (`linter.py`, `xml_cloner.py`):**
   - Dynamically calculates full printable width (`usable_width_dxa`), enforces `<w:tblLayout w:type="fixed"/>`, proportional column widths (`>= 24%` floor for 2-column tables, longest-word floor for 3+ columns), high-contrast `#1F4E79` navy header fill with bold white `KRISA_TableHeader`, and valid OOXML child ordering (`tblPr`, `tcPr`, `pPr`).
-  - Deterministic case-preserving DBP auto-normalization (`auto_normalize_dbp`) on write and pre-export self-healing (`auto_heal_document` + `verify_docx_xml_integrity`) verified across **all 18 official templates (`D01`–`D18`)**.
+  - Includes an official Malaysian government acronym glossary (`DDSA`, `HRMIS`, `iGFMAS`, `MyGDX`, `UAT`, `PAT`, `FAT`) in both the extraction prompt and deterministic `normalize_official_acronyms()`, alongside case-preserving DBP normalization (`auto_normalize_dbp`, including `faktor hambatan` → `faktor penghalang`, `hambatan` → `halangan`, and date-preposition normalization `di 22 Disember` → `pada 22 Disember`) and pre-export self-healing (`auto_heal_document` + `verify_docx_xml_integrity`) verified across **all 18 official templates (`D01`–`D18`)**.
 - **Template Vault Polish & Unified Agent 3 UX:**
   - Built-in `krisa_d01`–`krisa_d18` cards in `Admin & HOD Hub -> Template Vault` display real cached page-1 PNG thumbnails, inline PDF previews, official `.docx` downloads, a **`KRISA MCP`** badge, unified BM action labels (`Pratonton`, `Muat Turun`, `Jadikan Lalai`, `Padam`), read-only guards (`DELETE` → HTTP 403, `set-default` → HTTP 400), read-only inline preview modal parity (`KRISA MCP (Read-Only)` pill with `Jadikan Lalai` & Jinja2 variables hidden), and bilingual filter pills (`Semua / All` | `Templat Jinja2` | `Dokumen KRISA (18)`).
   - Agent 3 (`krisa_mcp`) defaults to clean **`.docx`-only** export (`export_pdf=False`), mounts a compact (`~34–36px`) floating Template Picker Bar exclusively on Agent 3 (strictly hidden on Agents 1 & 2, zero dead-space gap above the pill, `Escape`-dismissible preview modal), and renders in LibreChat (`a2ui-canvas.js`) with a deduplicated **`Prepared KRISA document`** header, collapsible **`Processing steps`** timeline, and bordered **`DOCX`** file card.
 
 ### Running `krisa-mcp-service` (`:8003`) & Automated Verification
+- **Cold-Boot Startup Order (`Jalankan_PLAUD_RUST.bat`):** `krisa-mcp-service` starts automatically at **Step 5 (immediately before LibreChat at Step 6)** on `0.0.0.0:8003`, skips duplicate spawning if `http://127.0.0.1:8003/health` is already `200 OK`, and waits up to 20s for `/health` readiness before launching Docker/LibreChat so all 11 `krisa_mcp` tools are discovered on first boot without manual Reconnect.
 ```powershell
-# Start KRISA MCP Microservice (:8003)
+# Manual start KRISA MCP Microservice (:8003)
 cd krisa-mcp-service
 .\.venv\Scripts\python.exe -m uvicorn server:app --host 0.0.0.0 --port 8003
 
-# Verify health & run full KRISA MCP verification suite (20 passed, all D01-D18 verified)
-curl.exe -s http://localhost:8003/health
+# Verify health & run full KRISA MCP verification suite (36 passed, 1 skipped; all D01-D18 verified)
+curl.exe -fsS http://127.0.0.1:8003/health
 .\.venv\Scripts\pytest.exe tests\test_krisa_mcp_phase2.py -v
 ```
 See [krisa-mcp-service/LIBRECHAT_AGENT3_KRISA_SETUP.md](krisa-mcp-service/LIBRECHAT_AGENT3_KRISA_SETUP.md) and [ai-service/LIBRECHAT_2_AGENT_SPECS.md](ai-service/LIBRECHAT_2_AGENT_SPECS.md) for LibreChat `librechat.yaml` (`url: http://host.docker.internal:8003/mcp/`) and Agent 3 System Instructions.

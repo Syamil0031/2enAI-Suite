@@ -50,13 +50,52 @@ _DAY_MONTH_KEYWORDS: Set[str] = {
 }
 
 _PAST_COMPLETED_PAT = re.compile(
-    r'\b(?:sudah|telah)\s+(?:menukar|ditukar|disiapkan|menyiapkan|dihantar|menghantar|'
-    r'selesai|diselesaikan|dilaksanakan|melaksanakan|dikemas\s+kini|mengemas\s+kini|'
-    r'memasang|dipasang|dibuat|disemak|menyemak|dibaiki|membaiki|dilakukan|berjaya)\b',
+    r'\b(?:sudah|telah)(?:\s+pun)?(?:\s+(?:saya|kami|kita|pasukan|beliau))?\s+(?:'
+    r'selesai(?:\s+(?:dijalankan|disediakan|dilaksanakan|disiapkan|dihantar|difailkan|dibuat|disemak|dibayar|ditutup))?|'
+    r'meng[a-z]{3,}|mem[a-z]{3,}|men[a-z]{3,}|me[a-z]{3,}|'
+    r'ditukar|disiapkan|dihantar|diselesaikan|dilaksanakan|dikemas\s+kini|'
+    r'dipasang|dibuat|disemak|dibaiki|diperbetulkan|dibetulkan|difailkan|'
+    r'dimuat\s+naik|muat\s+naik|dibayar|ditutup|dilakukan|dijalankan|disediakan|disahkan|berjaya)\b',
+    re.IGNORECASE,
+)
+_PAST_TIME_ANCHOR_PAT = re.compile(
+    r'\b(?:minggu\s+(?:lepas|lalu)|bulan\s+(?:lepas|lalu)|tahun\s+(?:lepas|lalu)|'
+    r'pagi\s+tadi|petang\s+tadi|malam\s+tadi|semalam|kelmarin|sebentar\s+tadi)\b',
     re.IGNORECASE,
 )
 _FUTURE_COMMITMENT_PAT = re.compile(
     r'\b(?:akan|perlu|mesti|wajib|hendaklah|boleh\s+siapkan|saya\s+(?:handle|check|fix|hantar|semak|siapkan|update|prepare|send))\b',
+    re.IGNORECASE,
+)
+_UNDECIDED_PIC_PAT = re.compile(
+    r'\b(?:belum\s+(?:putuskan|diputuskan|tentukan|ditentukan|pasti|ada\s+pic)(?:\s+lagi)?(?:\s+siapa)?|'
+    r'nanti\s+kita\s+tentukan|pic\s+belum\s+(?:ditentukan|diputuskan|ada)|'
+    r'akan\s+ditentukan\s+(?:kemudian|nanti))\b',
+    re.IGNORECASE,
+)
+_ADJOURNMENT_PAT = re.compile(
+    r'\b(?:(?:mesyuarat|taklimat|sesi)\b[^\n.!?]{0,45}\b(?:ditangguhkan|ditamatkan|tamat|berakhir)\b|'
+    r'(?:kita\s+)?tangguhkan\s+(?:mesyuarat|taklimat|sesi)\b)',
+    re.IGNORECASE,
+)
+_SEC3_TRUNCATED_FRAG_PAT = re.compile(
+    r'^(?:(?:telah\s+)?diluluskan\b|(?:telah\s+)?(?:dipersetujui|ditetapkan|disahkan)\s+(?:oleh|dan|serta)\b|untuk\s+)',
+    re.IGNORECASE,
+)
+_PAST_CHRONOLOGY_PAT = re.compile(
+    r'\bpada\s+(?:jam|pukul)\s+\d{1,2}[.:]\d{2}\b',
+    re.IGNORECASE,
+)
+_CHRONO_FUTURE_CUE_PAT = re.compile(
+    r'\b(?:akan|sila|perlu|hendaklah|mesti|dijadualkan|sebelum|menjelang|selewat-lewatnya)\b',
+    re.IGNORECASE,
+)
+_BARE_FLOOR_TASK_PAT = re.compile(
+    r'^(?:membentangkan|bentangkan|mengongsikan|kongsikan)\s+(?:slaid|slide|dapatan|skrin|paparan)\b',
+    re.IGNORECASE,
+)
+_TIME_ONLY_DL_PAT = re.compile(
+    r'^(?:pada\s+)?(?:jam|pukul)\s+\d{1,2}[.:]\d{2}(?:\s*(?:pagi|tengah\s+hari|petang|malam))?$',
     re.IGNORECASE,
 )
 _QUESTION_START_PAT = re.compile(
@@ -73,7 +112,7 @@ _5W1H_OPT_STOPWORDS: Set[str] = {
 _DECISION_STEM_PAT = re.compile(
     r'\b(?:'
     r'(?:me|di|ber|ter|pe|ke)?(?:m|n|ng|ny|l|r)?'
-    r'(?:lulus|setuju|putus|tetap|tangguh|tunda|wajib|mesti|pastikan|aktif|terus|arah|laksana|naik|sah|confirm|defer)'
+    r'(?:lulus|setuju|putus|tetap|tangguh|tunda|wajib|mesti|pastikan|aktif|terus|arah|laksana|naik|sah|muktamad|confirm|defer)'
     r'[a-z]*'
     r'|kuat\s*kuasa[a-z]*'
     r'|masuk\s+(?:phase|fasa)\s+[a-z0-9]+'
@@ -321,6 +360,14 @@ def _verify_deadline(deadline: str, cited_line_text: str, chair_deadline: Option
     if _has_hallucinated_numbers(dl, combined_source):
         return "Tidak dinyatakan"
 
+    # 1b. Reject standalone time-only strings ('Jam 9.14 malam') when source line has no future deadline cue
+    if _TIME_ONLY_DL_PAT.match(dl) and not re.search(
+        r'\b(?:sebelum|menjelang|selewat-lewatnya|akan|esok|lusa|hari\s+ini|dijadualkan)\b',
+        cited_line_text or "",
+        re.IGNORECASE,
+    ):
+        return "Tidak dinyatakan"
+
     # 2. Check meaningful deadline tokens (days, months, time words, etc.)
     norm_dl = _normalize_for_quote_match(dl)
     dl_tokens = [t for t in norm_dl.split() if t not in _DEADLINE_STOPWORDS]
@@ -373,31 +420,102 @@ def _get_adjacent_same_speaker_context(
     return " ".join(p for p in parts if p)
 
 
+def _parse_calendar_dates_in_text(text: str, default_year: Optional[int] = None) -> List[datetime.date]:
+    """Extract all valid calendar dates (DD Month [YYYY] or Month DD[, YYYY]) from text."""
+    if not text:
+        return []
+    out: List[datetime.date] = []
+    for m in _GROUNDED_DATE_DM_PAT.finditer(text):
+        day_i = int(m.group(1))
+        mon_i = _MONTH_TO_NUM.get(m.group(2).lower())
+        yr_i = int(m.group(3)) if m.group(3) else default_year
+        if mon_i and yr_i:
+            try:
+                out.append(datetime.date(yr_i, mon_i, day_i))
+            except ValueError:
+                pass
+    for m in _GROUNDED_DATE_MD_PAT.finditer(text):
+        mon_i = _MONTH_TO_NUM.get(m.group(1).lower())
+        day_i = int(m.group(2))
+        yr_i = int(m.group(3)) if m.group(3) else default_year
+        if mon_i and yr_i:
+            try:
+                out.append(datetime.date(yr_i, mon_i, day_i))
+            except ValueError:
+                pass
+    return out
+
+
+def _extract_meeting_date_from_indexed_lines(indexed_lines: Dict[str, Dict[str, Any]]) -> Optional[datetime.date]:
+    """Extract the meeting date from opening turns (L001-L003) if explicitly stated."""
+    if not indexed_lines:
+        return None
+    for lid in ("L001", "L002", "L003"):
+        entry = indexed_lines.get(lid)
+        if not entry:
+            continue
+        dates = _parse_calendar_dates_in_text(str(entry.get("text") or ""), default_year=None)
+        if dates:
+            return dates[0]
+    return None
+
+
 def _is_completed_past_action_or_answered_question(
     quote: str,
     line_id: str,
     indexed_lines: Dict[str, Dict[str, Any]],
 ) -> bool:
     """
-    Reject Section 4 candidates whose cited quote describes already-completed past work
-    (e.g., 'sudah menukar', 'telah disiapkan') without a future commitment,
+    Reject Section 4 candidates whose cited quote or line describes already-completed past work
+    (e.g., 'sudah menukar', 'telah pun selesai dijalankan', 'telah diperbetulkan', 'pagi tadi',
+    'bulan lalu', or a date strictly earlier than the meeting date) without a future commitment,
     or is a question (especially one answered in the next turn).
     """
     q = (quote or "").strip()
     if not q:
         return False
-    # 1. Completed past action without future commitment
+    entry = indexed_lines.get(line_id)
+    full_line = str(entry.get("text") or "").strip() if entry else ""
+    check_text = full_line or q
+
+    # Never reject a turn if it carries an explicit future commitment verb alongside a calendar date >= meeting_date
+    # (e.g., 'saya sendiri akan menyediakan Laporan insiden 19 Disember sebelum 24 Disember 2026').
+    meeting_date = _extract_meeting_date_from_indexed_lines(indexed_lines)
+    cand_dates = _parse_calendar_dates_in_text(check_text, default_year=meeting_date.year if meeting_date else None) if meeting_date else []
+    has_future_date_and_verb = bool(
+        meeting_date
+        and cand_dates
+        and any(d >= meeting_date for d in cand_dates)
+        and _FUTURE_COMMITMENT_PAT.search(check_text)
+    )
+    if has_future_date_and_verb:
+        return False
+
+    # 1. Completed past action without future commitment (check both quote and full line)
     if _PAST_COMPLETED_PAT.search(q) and not _FUTURE_COMMITMENT_PAT.search(q):
         return True
-    # 2. Pure question (ends with '?' or starts with interrogative word)
+    if full_line and _PAST_COMPLETED_PAT.search(full_line) and not _FUTURE_COMMITMENT_PAT.search(full_line):
+        return True
+
+    # 2. Past-time anchors ('minggu lepas', 'bulan lalu', 'pagi tadi', 'semalam') without future commitment
+    if _PAST_TIME_ANCHOR_PAT.search(q) and not _FUTURE_COMMITMENT_PAT.search(q):
+        return True
+    if full_line and _PAST_TIME_ANCHOR_PAT.search(full_line) and not _FUTURE_COMMITMENT_PAT.search(full_line):
+        return True
+
+    # 2b. Past incident chronology ('Pada jam 9.14 malam, sistem pemantauan mengeluarkan amaran...')
+    if (_PAST_CHRONOLOGY_PAT.search(q) or (full_line and _PAST_CHRONOLOGY_PAT.search(full_line))) and not _CHRONO_FUTURE_CUE_PAT.search(check_text):
+        return True
+
+    # 3. Calendar date strictly earlier than meeting date without future commitment or future target date
+    if meeting_date and cand_dates and all(d < meeting_date for d in cand_dates) and not _FUTURE_COMMITMENT_PAT.search(check_text):
+        return True
+
+    # 4. Pure question (ends with '?' or starts with interrogative word)
     if q.endswith("?") or _QUESTION_START_PAT.match(q):
         return True
-    # Also check if the full cited line itself is purely a question
-    entry = indexed_lines.get(line_id)
-    if entry:
-        full_line = str(entry.get("text") or "").strip()
-        if full_line.endswith("?") and not _FUTURE_COMMITMENT_PAT.search(q):
-            return True
+    if full_line and full_line.endswith("?") and not _FUTURE_COMMITMENT_PAT.search(q):
+        return True
     return False
 
 
@@ -553,6 +671,9 @@ _CAL_DATE_DAY_FIRST_PAT = re.compile(
 _FLOOR_HANDOFF_PAT = re.compile(
     r'\b(?:sila\s+(?:bentang(?:kan)?|kongsikan|mulakan\s+pembentangan|teruskan\s+pembentangan)|'
     r'boleh\s+(?:bentang(?:kan)?|kongsikan)\s+sekarang|'
+    r'bentang(?:kan)?\s+(?:slaid|slide|paparan|skrin|laporan)[^.!?\n]{0,40}\bsekarang|'
+    r'kongsikan\s+[^.!?\n]{0,40}\b(?:di\s+skrin|pada\s+skrin|skrin|sekarang)|'
+    r'boleh\s+(?:share|kongsi(?:kan)?)\s+(?:skrin|screen|slaid|slide)|'
     r'dipersilakan\s+(?:untuk\s+)?(?:membentang(?:kan)?|berkongsi)|'
     r'over\s+to\s+you|the\s+floor\s+is\s+yours)\b',
     re.IGNORECASE,
@@ -594,7 +715,7 @@ _MONTH_TO_NUM: Dict[str, int] = {
 _WEEKDAY_DATE_PAT = re.compile(
     r'\b(pada\s+)?(?:hari\s+)?'
     r'(Isnin|Selasa|Rabu|Khamis|Jumaat|Sabtu|Ahad|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)'
-    r',?\s+(\d{1,2})\s+([A-Za-z]+)(?:\s+(\d{4}))?\b',
+    r'(?:,\s*|\s*&\s*|\s+)(\d{1,2})\s+([A-Za-z]+)(?:\s+(\d{4}))?\b',
     re.IGNORECASE,
 )
 
@@ -709,10 +830,10 @@ def sanitize_ungrounded_dates(text: str, transcript_text: str, replace_with: str
 
 
 _PIC_REASSIGN_PATTERNS = [
-    # "serahkan tugas PIC kepada Puan Nadia" / "hand over to ..." / "reassign to ..."
+    # "serahkan tugas PIC [audit] kepada Puan Nadia" / "hand over to ..." / "reassign to ..."
     re.compile(
-        r"(?:serahkan\s+(?:tugas\s+)?(?:pic|tanggungjawab)?\s*kepada|"
-        r"tukar\s+pic\s+kepada|gantikan\s+dengan|dilantik\s+sebagai\s+pic\s+baharu|"
+        r"(?:serahkan\s+(?:tugas\s+)?(?:pic|tanggungjawab)?(?:\s+[a-zA-Z0-9\-]+){0,3}\s*kepada|"
+        r"tukar\s+pic(?:\s+daripada\s+[^,.]+?)?\s+kepada|gantikan\s+dengan|dilantik\s+sebagai\s+pic\s+baharu|"
         r"ambil\s+alih\s+(?:tugas\s+)?daripada|reassign(?:ed)?\s+(?:pic\s+)?to|"
         r"hand(?:ed)?\s+over\s+(?:to|pic\s+to)|take\s+over\s+from)",
         re.IGNORECASE,
@@ -728,9 +849,9 @@ def filter_superseded_pic_actions(actions: List[Any], transcript_text: str) -> L
     """
     Deterministically drop action rows assigned to a PIC who was explicitly
     superseded/reassigned later in the transcript (BM & EN), provided the new
-    PIC already has an action row in `actions`.
+    PIC already has an action row in `actions`, or reassign if no separate row exists yet.
     """
-    if not actions or not transcript_text or len(actions) < 2:
+    if not actions or not transcript_text:
         return actions
 
     lines = [ln.strip() for ln in transcript_text.splitlines() if ln.strip()]
@@ -756,13 +877,24 @@ def filter_superseded_pic_actions(actions: List[Any], transcript_text: str) -> L
                 if nm.lower() not in speaker_raw.lower():
                     new_pic_names.add(nm.lower())
 
-        # Case 2: "ambil alih daripada X" / "take over from X"
-        from_m = re.search(r"(?:daripada|from)\s+((?:Dato'?|Dr\.?|Tuan|Puan|Encik|Cik|Mr\.?|Ms\.?)\s+[A-Z][a-z]+)", body, re.IGNORECASE)
+        # Case 1b: "tukar PIC kepada X" / "gantikan dengan X"
+        to_m = re.search(
+            r"(?i:tukar\s+pic\s+(?:daripada\s+[^,.]+?\s+)?kepada|gantikan\s+dengan|serahkan\s+(?:tugas\s+)?(?:pic|tanggungjawab)?(?:\s+[a-zA-Z0-9\-]+){0,3}\s*kepada)\s+"
+            r"((?:Dato'?|Datin|Tan\s+Sri|Dr\.?|Prof\.?|Tuan|Puan|Encik|Cik|Mr\.?|Mrs\.?|Ms\.?)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)",
+            body,
+        )
+        if to_m:
+            new_pic_names.add(to_m.group(1).strip().lower())
+            if speaker_raw and to_m.group(1).strip().lower() not in speaker_raw.lower() and "daripada" not in low:
+                superseded_names.add(re.sub(r"\([^)]*\)", "", speaker_raw).strip().lower())
+
+        # Case 2: "ambil alih daripada X" / "take over from X" / "tukar PIC daripada X"
+        from_m = re.search(r"(?:daripada|from)\s+((?:Dato'?|Datin|Tan\s+Sri|Dr\.?|Prof\.?|Tuan|Puan|Encik|Cik|Mr\.?|Mrs\.?|Ms\.?)\s+[A-Z][a-z]+)", body, re.IGNORECASE)
         if from_m:
             superseded_names.add(from_m.group(1).strip().lower())
 
         # Case 3: "X dilantik sebagai PIC baharu"
-        new_m = re.search(r"((?:Dato'?|Dr\.?|Tuan|Puan|Encik|Cik|Mr\.?|Ms\.?)\s+[A-Z][a-z]+)\s+dilantik\s+sebagai\s+pic\s+baharu", body, re.IGNORECASE)
+        new_m = re.search(r"((?:Dato'?|Datin|Tan\s+Sri|Dr\.?|Prof\.?|Tuan|Puan|Encik|Cik|Mr\.?|Mrs\.?|Ms\.?)\s+[A-Z][a-z]+)\s+dilantik\s+sebagai\s+pic\s+baharu", body, re.IGNORECASE)
         if new_m:
             new_pic_names.add(new_m.group(1).strip().lower())
 
@@ -858,13 +990,17 @@ def _is_in_meeting_floor_cue(
 ) -> bool:
     """
     Return True if the cited turn is an immediate in-meeting floor handoff
-    (e.g. 'sila bentangkan status kewangan semasa') fulfilled within the next 1-2 turns.
+    (e.g. 'sila bentangkan status kewangan semasa', 'bentangkan slaid sekarang', 'kongsikan di skrin')
+    fulfilled within the next 1-2 turns or explicitly marked immediate ('sekarang', 'di skrin').
     """
     if not line_text or not _FLOOR_HANDOFF_PAT.search(line_text):
         return False
     # If the floor instruction itself specifies a future calendar date/day deadline, it may be a post-meeting task
     if extract_explicit_calendar_date(line_text):
         return False
+    # Immediate live cues ('sekarang', 'di skrin', 'pada skrin', 'share screen', 'sila bentangkan') are always floor handoffs
+    if re.search(r'\b(?:sekarang|di\s+skrin|pada\s+skrin|share\s+screen|sila\s+bentang(?:kan)?)\b', line_text, re.IGNORECASE):
+        return True
     m = re.match(r'^L(\d+)$', line_id or "")
     if not m:
         return True
@@ -978,6 +1114,14 @@ def ground_minutes_output(
                     counts["rejected_numbers"] += 1
                     logger.debug("Grounding dropped decision (hallucinated number on %s): %s", line_id, teks[:80])
                     continue
+                if _ADJOURNMENT_PAT.search(teks) or _ADJOURNMENT_PAT.search(line_text):
+                    counts["rejected_non_decision"] += 1
+                    logger.debug("Grounding dropped adjournment line from Section 3 on %s: %s", line_id, teks[:80])
+                    continue
+                if _SEC3_TRUNCATED_FRAG_PAT.match(teks) or re.search(r'\bRM\s*\.?$', teks, re.IGNORECASE):
+                    counts["rejected_non_decision"] += 1
+                    logger.debug("Grounding dropped truncated mid-clause Section 3 fragment on %s: %s", line_id, teks[:80])
+                    continue
                 if not (has_decision_stem(teks) or has_decision_stem(line_text)):
                     counts["rejected_non_decision"] += 1
                     logger.debug("Grounding dropped non-decision status/metric on %s: %s", line_id, teks[:80])
@@ -1052,15 +1196,83 @@ def ground_minutes_output(
                     logger.debug("Grounding dropped action (hallucinated number on %s): %s", line_id, what[:80])
                     continue
                 adj_context = _get_adjacent_same_speaker_context(line_id, indexed_lines)
+                line_spk_raw = str(line_entry.get("speaker") or "").strip()
+                line_spk_clean = re.sub(r'\(.*?\)', '', line_spk_raw).strip()
+                line_spk_low = line_spk_clean.lower()
+                # Unassigned PIC protection: if the cited line or adjacent turn explicitly states owner is undecided, force 'Tidak dinyatakan'
+                if _UNDECIDED_PIC_PAT.search(line_text) or _UNDECIDED_PIC_PAT.search(adj_context):
+                    who = "Tidak dinyatakan"
+                else:
+                    # Delegation accuracy: match comma-optional '[Nama B] [,] sila/tolong/mohon/pastikan/ambil tanggungjawab'
+                    # or 'serahkan ... kepada [Nama B]' / 'tukar PIC kepada [Nama B]' against known attendees.
+                    m_del_to = re.search(
+                        r'(?i:(?:saya\s+)?serahkan\s+(?:tugas\s+)?(?:pic\s+)?(?:\w+\s+){0,2}kepada|(?:kita\s+)?tukar\s+pic\s+kepada)\s+'
+                        r'((?:Dato\'?|Datin|Tan\s+Sri|Dr\.?|Prof\.?|Tuan|Puan|Encik|Cik|Mr\.?|Mrs\.?|Ms\.?)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)',
+                        line_text,
+                    )
+                    if not m_del_to:
+                        m_del_to = re.search(
+                            r'\b((?:Dato\'?|Datin|Tan\s+Sri|Dr\.?|Prof\.?|Tuan|Puan|Encik|Cik|Mr\.?|Mrs\.?|Ms\.?)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s*,?\s*'
+                            r'(?i:sila|tolong|mohon|pastikan|ambil\s+tanggungjawab|(?:kamu|awak|anda)\s+(?:ambil\s+tanggungjawab|urus(?:kan)?|sedia(?:kan)?|bangun(?:kan)?|buat|siap(?:kan)?|handle|pegang|kendali(?:kan)?|selaras(?:kan)?|semak|hantar|tulis|rangka))\b',
+                            line_text,
+                        )
+                    if m_del_to:
+                        del_person = m_del_to.group(1).strip()
+                        if del_person.lower() not in line_spk_low:
+                            who = del_person
+                    else:
+                        # Also match bare first-name delegation ('Farah sila edarkan...', 'Jason, kamu ambil tanggungjawab...') against known speakers
+                        known_spks = {
+                            str((v or {}).get("speaker") or "").strip()
+                            for v in indexed_lines.values()
+                            if (v or {}).get("speaker")
+                        }
+                        title_stop_g = {"encik", "puan", "cik", "tuan", "dr", "prof", "datuk", "dato", "tan", "sri"}
+                        for k_spk in known_spks:
+                            k_clean = re.sub(r'\(.*?\)', '', k_spk).strip()
+                            if not k_clean or k_clean.lower() == line_spk_low:
+                                continue
+                            k_toks = [t for t in k_clean.split() if len(t) >= 3 and t.lower().rstrip('.') not in title_stop_g]
+                            for k_tok in k_toks:
+                                if re.search(
+                                    r'\b(?:(?:Encik|Puan|Cik|Tuan|Dr\.?|Prof\.?)\s+)?' + re.escape(k_tok) +
+                                    r'\s*,?\s*(?:sila|tolong|mohon|pastikan|ambil\s+tanggungjawab|(?:kamu|awak|anda)\s+(?:ambil\s+tanggungjawab|urus(?:kan)?|sedia(?:kan)?|bangun(?:kan)?|buat|siap(?:kan)?|handle|pegang|kendali(?:kan)?|selaras(?:kan)?|semak|hantar|tulis|rangka))\b',
+                                    line_text,
+                                    re.IGNORECASE,
+                                ):
+                                    who = k_spk
+                                    break
+                            else:
+                                continue
+                            break
                 grounded_where = _ground_optional_5w1h_field(where, adj_context)
                 grounded_how = _ground_optional_5w1h_field(how, adj_context)
                 grounded_why = _ground_optional_5w1h_field(why, adj_context)
                 composed_tindakan = compose_5w1h_action_sentence(what, grounded_where, grounded_how, grounded_why)
+                # Speaker-accurate 'saya' replacement in Section 4 using the actual speaker of the cited [L###] line
+                if line_spk_clean and re.search(r'\bsaya\b', composed_tindakan, re.IGNORECASE):
+                    composed_tindakan = re.sub(
+                        r'\b(kepada|daripada|dengan|untuk)\s+saya\b',
+                        rf'\1 {line_spk_clean}',
+                        composed_tindakan,
+                        flags=re.IGNORECASE,
+                    )
                 verified_deadline = _verify_deadline(when, line_text, chair_deadline)
                 if verified_deadline == "Tidak dinyatakan":
                     backfilled_cal = extract_explicit_calendar_date(line_text)
                     if backfilled_cal:
-                        verified_deadline = backfilled_cal
+                        # Only backfill if date is not strictly earlier than meeting date
+                        m_dt = _extract_meeting_date_from_indexed_lines(indexed_lines)
+                        bf_dates = _parse_calendar_dates_in_text(backfilled_cal, default_year=m_dt.year if m_dt else None)
+                        if not (m_dt and bf_dates and bf_dates[0] < m_dt):
+                            verified_deadline = backfilled_cal
+                if verified_deadline != "Tidak dinyatakan":
+                    verified_deadline = sanitize_ungrounded_weekdays(verified_deadline, full_source_lower)
+                # Reject bare floor-handoff tasks ('Bentangkan slaid...', 'Kongsikan dapatan...') when no future target date exists
+                if _BARE_FLOOR_TASK_PAT.match(composed_tindakan) and verified_deadline == "Tidak dinyatakan":
+                    counts["rejected_past_work"] += 1
+                    logger.debug("Grounding dropped bare floor-handoff task on %s: %s", line_id, composed_tindakan[:80])
+                    continue
                 if (
                     when
                     and when.lower() not in {"tidak dinyatakan", "-", "n/a", "tiada", "none"}

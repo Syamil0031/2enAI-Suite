@@ -335,16 +335,22 @@ def build_meeting_pdf(
         "Tiada keputusan rasmi yang jelas direkodkan dalam transkrip."
     ]
     
-    # Section 4: Tindakan Susulan
+    # Section 4: Tindakan Susulan (filter out empty/whitespace-only tasks so no blank ghost row ever renders)
     raw_actions = d.get("tindakan_susulan") or action_items or []
     formatted_actions = []
-    for idx, act in enumerate(raw_actions, 1):
-        bil = str(act.get("bil") or f"{idx:02d}")
-        tindakan = act.get("tindakan") or act.get("task") or "Tindakan susulan yang telah dipersetujui"
-        tindakan = clean_doc_action_task(str(tindakan))
-        pihak = act.get("pihak_berkaitan") or act.get("assignee") or "Pihak berkaitan / Urus setia"
-        sasaran = act.get("sasaran_status") or act.get("deadline") or act.get("status") or "Segera / TBD"
-        sasaran = clean_doc_action_deadline(str(sasaran))
+    for act in raw_actions:
+        if not isinstance(act, dict):
+            continue
+        raw_t = str(act.get("tindakan") or act.get("task") or "").strip()
+        if not raw_t:
+            continue
+        tindakan = clean_doc_action_task(raw_t).strip()
+        if not tindakan:
+            continue
+        bil = f"{len(formatted_actions) + 1:02d}"
+        pihak = str(act.get("pihak_berkaitan") or act.get("assignee") or "").strip() or "Tidak dinyatakan"
+        sasaran = str(act.get("sasaran_status") or act.get("deadline") or act.get("status") or "").strip() or "Tidak dinyatakan"
+        sasaran = clean_doc_action_deadline(sasaran)
         formatted_actions.append({
             "bil": bil,
             "tindakan": tindakan,
@@ -419,6 +425,8 @@ def build_meeting_pdf(
         for sub_idx, sub in enumerate(subpoints, 1):
             num_prefix = f"2.{top_idx}.{sub_idx}"
             clean_sub = clean_doc_subpoint_text(str(sub), num_prefix)
+            if "$" in clean_sub:
+                clean_sub = re.sub(r'\\?\${1,2}\s*(?!\d+(?:[.,]\d+)?(?:\s|$))([^$\n]{1,60}?)\s*\\?\${1,2}', lambda m: m.group(1).strip(), clean_sub)
             story.append(Paragraph(f"<b>{num_prefix}</b> {escape_xml(clean_sub)}", body_point))
         story.append(Spacer(1, 4))
         
@@ -457,7 +465,7 @@ def build_meeting_pdf(
                 Paragraph(escape_xml(act["sasaran"]), table_cell_style),
             ])
             
-        action_table = Table(action_table_rows, colWidths=[30, 235, 125, 115], repeatRows=1, splitByRow=1)
+        action_table = Table(action_table_rows, colWidths=[30, 235, 125, 115], repeatRows=1, splitByRow=1, splitInRow=0)
         action_style_cmds = [
             ('BACKGROUND', (0, 0), (-1, 0), HEADER_BG),
             ('GRID', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
@@ -483,13 +491,16 @@ def build_meeting_pdf(
         
     story.append(Spacer(1, 8))
     
-    # 8. Section 5: Penutup & 9. Perkara Untuk Pengesahan Sebelum Edaran Rasmi (kept together to prevent lonely 3-line page 2)
+    # 8. Section 5: Penutup (kept together so heading is never orphaned from closing sentence)
     story.append(KeepTogether([
         Paragraph("5. PENUTUP", section_h1),
         Paragraph(escape_xml(penutup_text), body_point),
-        Spacer(1, 10),
+    ]))
+    story.append(Spacer(1, 10))
+    # 9. Perkara Untuk Pengesahan Sebelum Edaran Rasmi
+    story.append(KeepTogether([
         Paragraph("PERKARA UNTUK PENGESAHAN SEBELUM EDARAN RASMI", section_h1),
-        Paragraph(escape_xml(pengesahan_text), closing_check_style)
+        Paragraph(escape_xml(pengesahan_text), closing_check_style),
     ]))
     
     # Build document with isolated title-aware canvas

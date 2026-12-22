@@ -220,12 +220,17 @@ def resolve_named_assignee_in_text(
                 + _CASUAL_ACTION_VERB_PAT + r'\b',
                 re.IGNORECASE,
             )
-            # Vocative comma/colon delegation ('[Nama B], sila sediakan...', '[Nama B], tolong pastikan...')
-            # and cross-sentence imperative delegation within the same turn ('... [Nama B]. Sila sediakan...')
+            # Vocative delegation with optional honorific/comma/colon or second-person 'kamu/awak/anda'
+            # ('Puan Intan sila rancang...', '[Nama B], sediakan...', 'Baik Jason, kamu ambil tanggungjawab...')
             pat_vocative_comma = re.compile(
                 r'\b(?:(?:encik|puan|cik|tuan|dr\.?|prof\.?)\s+)?' + re.escape(tok) +
-                r'(?:\s*\([^)]*\))?\s*[,:]\s*(?:(?:sila|tolong|mohon|please|kindly|pula|juga|kena|boleh)\s+)?'
-                + _CASUAL_ACTION_VERB_PAT + r'\b',
+                r'(?:\s*\([^)]*\))?(?:'
+                r'\s*[,:]\s*(?:(?:sila|tolong|mohon|please|kindly|ambil\s+tanggungjawab(?:\s+untuk)?|pula|juga|kena|boleh)\s+)?'
+                + _CASUAL_ACTION_VERB_PAT + r'\b'
+                r'|\s*,?\s*(?:sila|tolong|mohon|please|kindly)\s+[a-zA-Z]{3,}\b'
+                r'|\s*,?\s*(?:kamu|awak|anda)\s+(?:ambil\s+tanggungjawab|urus(?:kan)?|sedia(?:kan)?|bangun(?:kan)?|buat|siap(?:kan)?|handle|pegang|kendali(?:kan)?|selaras(?:kan)?|semak|hantar|tulis|rangka)\b'
+                r'|\s+ambil\s+tanggungjawab\b'
+                r'|\s+pastikan\b)',
                 re.IGNORECASE,
             )
             pat_cross_sent = re.compile(

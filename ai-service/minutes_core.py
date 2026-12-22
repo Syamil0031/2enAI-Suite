@@ -143,6 +143,13 @@ _COMMON_BM_TYPOS = (
     (re.compile(r'\bkebijakan\b', re.IGNORECASE), _case_preserve_repl('dasar')),
     (re.compile(r'\btata\s+letak\b', re.IGNORECASE), _case_preserve_repl('susun atur')),
     (re.compile(r'\bdisederhanakan\b', re.IGNORECASE), _case_preserve_repl('dipermudah')),
+    (re.compile(r'\bmenyederhanakan\b', re.IGNORECASE), _case_preserve_repl('mempermudah')),
+    (re.compile(r'\bdiperkirakan\b', re.IGNORECASE), _case_preserve_repl('dijangkakan')),
+    (re.compile(r'\bkesetujuan\b', re.IGNORECASE), lambda m: 'Persetujuan' if m.group(0)[0].isupper() else 'persetujuan'),
+    (re.compile(r'\bmengperbetulkan\b', re.IGNORECASE), _case_preserve_repl('memperbetulkan')),
+    (re.compile(r'\bsedikan\b', re.IGNORECASE), _case_preserve_repl('sediakan')),
+    (re.compile(r'\bdimahami\b', re.IGNORECASE), _case_preserve_repl('difahami')),
+    (re.compile(r'\bdipuktamadkan\b', re.IGNORECASE), _case_preserve_repl('dimuktamadkan')),
     (re.compile(r'\bpukul(?=\s+\d{1,2}(?:[.:]\d{2})?\b)', re.IGNORECASE), _case_preserve_repl('jam')),
     (
         re.compile(
@@ -155,8 +162,15 @@ _COMMON_BM_TYPOS = (
 )
 
 
+_LATEX_INLINE_CORE_RE = re.compile(r'\\?\${1,2}\s*(?!\d+(?:[.,]\d+)?(?:\s|$))([^$\n]{1,60}?)\s*\\?\${1,2}')
+_LATEX_PAREN_CORE_RE = re.compile(r'\\\(\s*([^()\n]{1,40}?)\s*\\\)')
+
+
 def clean_common_bm_typos(text: str) -> str:
-    """Normalizes common 3B model Bahasa Melayu typos and garbled phrases."""
+    """Normalizes common 3B model Bahasa Melayu typos, garbled phrases, and inline LaTeX wrappers."""
+    if "$" in text or r"\(" in text:
+        text = _LATEX_INLINE_CORE_RE.sub(lambda m: m.group(1).strip().replace(r"\%", "%"), text)
+        text = _LATEX_PAREN_CORE_RE.sub(lambda m: m.group(1).strip().replace(r"\%", "%"), text)
     for pat, repl in _COMMON_BM_TYPOS:
         text = pat.sub(repl, text)
     return text
@@ -363,7 +377,8 @@ _DANGLING_HEADING_PREPS = {
     "sepanjang", "dalam", "tempoh", "pada", "bagi", "untuk", "dengan", "kepada",
     "daripada", "dari", "di", "ke", "yang", "dan", "atau", "serta", "tentang",
     "mengenai", "berkenaan", "terhadap", "oleh", "seperti", "melalui", "secara",
-    "antara", "tanpa", "selama",
+    "antara", "tanpa", "selama", "perlu", "sekurang-kurangnya", "rm",
+    "telah", "akan", "sedang", "boleh", "hari", "mempunyai",
 }
 _DANGLING_HEADING_QUANTIFIERS = {
     "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "lapan", "sembilan",
@@ -438,6 +453,18 @@ def normalize_meeting_title_string(raw_title: Optional[str], prepend_mesyuarat: 
         s,
         flags=re.IGNORECASE,
     ).strip()
+    s = re.sub(
+        r'^(?:ekstrak\s+(?:fakta\s+)?mesyuarat\b\s*[:\-–—]?\s+|(?:sesi\s+mesyuarat|minit\s+mesyuarat)\b\s*[:\-–—]\s*)(?=\S)',
+        '',
+        s,
+        flags=re.IGNORECASE,
+    ).strip()
+    s = re.sub(
+        r'\s*\(\s*(?:seks(?:i|y|iy)?en|section|bahagian|part)\s*\d+\s*\)',
+        '',
+        s,
+        flags=re.IGNORECASE,
+    ).strip()
     s = collapse_consecutive_duplicate_words(s)
     if prepend_mesyuarat and s and not re.match(r'^(?:mesyuarat|minit|sesi|bengkel)\b', s, re.IGNORECASE):
         s = f"MESYUARAT {s}"
@@ -474,10 +501,17 @@ def sanitize_meeting_title(t: Optional[str]) -> str:
     if not t:
         return ""
     s = collapse_consecutive_duplicate_words(t.strip())
-    # 1. Leading leak: strip 'SEKSYEN 2:' / 'SEKSIYEN 2:' / 'SECTION 2:' / 'PERKARA UTAMA PERBINCANGAN:' prefix, keeping title after it
+    # 1. Leading leak: strip 'SEKSYEN 2:' / 'SEKSIYEN 2:' / 'SECTION 2:' / 'PERKARA UTAMA PERBINCANGAN:' / 'EKSTRAK FAKTA MESYUARAT:' prefix, keeping title after it
+    s = re.sub(
+        r'\s*\(\s*(?:SEKS(?:I|Y|IY)?EN|SECTION|BAHAGIAN|PART)\s*\d+\s*\)',
+        '',
+        s,
+        flags=re.IGNORECASE,
+    ).strip()
     s = re.sub(
         r'^(?:(?:SEKS(?:I|Y|IY)?EN|SECTION)\s*\d+\s*[:\-–—]?\s*|PERKARA\s+UTAMA\s+(?:YANG\s+)?(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|'
-        r'PERKARA\s+(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*)+',
+        r'PERKARA\s+(?:PERBINCANGAN|(?:DI)?BINCANGKAN)\s*[:\-–—]?\s*|TAJUK\s+MESYUARAT\s*[:\-–—]?\s*|'
+        r'EKSTRAK\s+(?:FAKTA\s+)?MESYUARAT\b\s*[:\-–—]?\s+|SESI\s+MESYUARAT\b\s*[:\-–—]\s*|MINIT\s+MESYUARAT\b\s*[:\-–—]\s*)+',
         '',
         s,
         flags=re.IGNORECASE,
@@ -705,14 +739,15 @@ _PASSIVE_TO_ACTIVE_BM_VERBS = {
 
 
 def split_sentences(text: str) -> List[str]:
-    """Splits text into sentences while preserving honorific abbreviations (Dr., Prof., En., etc.) and decimals."""
+    """Splits text into sentences while preserving honorific abbreviations (Dr., Prof., En., etc.) and numeric/time dots (8.00, RM 0.50, 99.9)."""
     if not text:
         return []
+    masked = re.sub(r'\b(\d+)\.(\d+)\b', lambda m: f"{m.group(1)}\x00NUMDOT\x00{m.group(2)}", text.strip())
     parts = re.split(
         r'(?<!\bDr)(?<!\bProf)(?<!\bIr)(?<!\bTs)(?<!\bHj)(?<!\bHjh)(?<!\bEn)(?<!\bPn)(?<!\bTn)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\d)(?<=[.!?])\s+',
-        text.strip(),
+        masked,
     )
-    return [p.strip() for p in parts if p and p.strip()]
+    return [p.replace('\x00NUMDOT\x00', '.').strip() for p in parts if p and p.strip()]
 
 
 def is_question_or_transition_sentence(sent: str) -> bool:

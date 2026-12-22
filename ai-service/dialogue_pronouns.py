@@ -116,8 +116,12 @@ def clean_spoken_dialogue_for_minutes(text: str) -> str:
             r'(?:sangat|amat)\s+(?:baik|bagus|membantu|jelas|menarik|tepat)|'
             r'(?:saya\s+(?:amat\s+|sangat\s+)?)?setuju|'
             r'selamat\s+(?:pagi|petang|tengah\s+hari|malam)|'
+            r'waalaikumussalam(?:\s+warahmatullahi\s+wabarakatuh)?|'
             r'assalamualaikum(?:\s+warahmatullahi\s+wabarakatuh|\s+dan\s+salam\s+sejahtera)?|'
             r'salam\s+sejahtera|good\s+(?:morning|afternoon|evening)|hai|hello|'
+            r'sekejap\s+ya|oh\s+(?:kalau\s+macam\s+tu|baik(?:lah)?|ya|okey|okay|macam\s+tu)|oh|'
+            r'soalan\s+yang\s+(?:(?:sangat|amat)\s+)?(?:baik|bagus|menarik|tepat)|'
+            r'ya\s+betul|'
             r'aduh|alamak|wah|idea\s+mantap|mantap|'
             r'good\s+job(?:\s+(?:everyone|all|team|semua))?|well\s+done(?:\s+(?:everyone|all|team|semua))?|'
             r'thanks\s+(?:sebab|for)\s+(?:join(?:ing)?|coming|attending)|'
@@ -128,7 +132,7 @@ def clean_spoken_dialogue_for_minutes(text: str) -> str:
             flags=re.IGNORECASE,
         ).strip()
         s = re.sub(
-            r'^(?:(?:boleh|ya|ok(?:ey|ay)?)(?:\s+(?:tuan|puan|encik|cik|dr\.?|ir\.?|ts\.?|prof\.?|semua)(?:\s+[A-Z][a-zA-Z]+)?)?[.,!]+\s*)+',
+            r'^(?:(?:boleh|ya|ok(?:ey|ay)?|tu)(?:\s+(?:tuan|puan|encik|cik|dr\.?|ir\.?|ts\.?|prof\.?|semua)(?:\s+[A-Z][a-zA-Z]+)?)?[.,!]+\s*)+',
             '',
             s,
             flags=re.IGNORECASE,
@@ -156,8 +160,16 @@ def clean_spoken_dialogue_for_minutes(text: str) -> str:
     s = re.sub(r'\b(petang|pagi|malam|hari|minggu|bulan)\s+ni\b', r'\1 ini', s, flags=re.IGNORECASE)
     s = re.sub(r'\b(benda|isu|kes|perkara|projek|sistem|modul|bahagian|masa|minggu|bulan)\s+tu\b', r'\1 itu', s, flags=re.IGNORECASE)
     s = re.sub(r'\bdah\s+(boleh|siap|selesai|hantar|buat|ada|jalan|naik|masuk|settle|lulus|confirm)\b', r'sudah \1', s, flags=re.IGNORECASE)
-    s = re.sub(r'\bkau\b', 'pasukan', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bbuat\s+(mesyuarat|sesi|bengkel|perbincangan|taklimat|semakan)\b', r'mengadakan \1', s, flags=re.IGNORECASE)
+    s = re.sub(r'\bkat\b', 'di', s, flags=re.IGNORECASE)
+    s = re.sub(r'\b(?:kau|kamu)\b', 'pasukan', s, flags=re.IGNORECASE)
     s = re.sub(r'\baku\b', 'pasukan', s, flags=re.IGNORECASE)
+    # Strip trailing vocative ', ya [Honorific] [Nama]'
+    s = re.sub(
+        r',?\s+ya\s+(?:(?:tuan|puan|encik|cik|dr\.?|ir\.?|ts\.?|hj\.?|hjh\.?|prof\.?|datuk|dato\'?)\s+)?[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?(?=[.!?]?\s*$)',
+        '',
+        s,
+    )
     s = re.sub(r'\s+', ' ', s).strip()
     if s and (s != orig_s or (orig_s and orig_s[0].isupper())):
         s = re.sub(r'^([^A-Za-z]*)([a-z])', lambda m: m.group(1) + m.group(2).upper(), s, count=1)
