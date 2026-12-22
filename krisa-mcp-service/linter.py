@@ -54,6 +54,17 @@ PLACEHOLDER_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
 
 # Deterministic local Indonesian / non-DBP -> DBP Malaysia terminology map
 INDONESIAN_TO_DBP_MAP: Dict[str, str] = {
+    "perangkat lunak": "perisian",
+    "tahap impak sedang": "tahap impak sederhana",
+    "impak sedang": "impak sederhana",
+    "kebarangkalian sedang": "kebarangkalian sederhana",
+    "peraturan berlaku": "peraturan berkuat kuasa",
+    "pihak berwenang": "pihak berkuasa",
+    "bertanggung jawab": "bertanggungjawab",
+    "pengambilan keputusan": "membuat keputusan",
+    "sumber daya": "sumber",
+    "alur kerja": "aliran kerja",
+    "kerangka waktu": "tempoh masa",
     "resmi": "rasmi",
     "kebijakan": "dasar",
     "kantor": "pejabat",
@@ -65,7 +76,7 @@ INDONESIAN_TO_DBP_MAP: Dict[str, str] = {
     "kualitas": "kualiti",
     "efektif": "berkesan",
     "pengelolaan": "pengurusan",
-    "kerangka waktu": "tempoh masa",
+    "mengelola": "mengurus",
     "perencanaan": "perancangan",
     "peninjauan": "semakan",
     "penerapan": "pelaksanaan",
@@ -77,15 +88,203 @@ INDONESIAN_TO_DBP_MAP: Dict[str, str] = {
     "keamanan": "keselamatan",
     "unduh": "muat turun",
     "unggah": "muat naik",
+    "mencakupkan": "merangkumi",
     "mencakup": "merangkumi",
     "kegiatan": "aktiviti",
     "pengawasan": "pemantauan",
+    "otomatis": "automatik",
+    "diperkirakan": "dianggarkan",
+    "perkiraan": "anggaran",
+    "pengembangan": "pembangunan",
+    "dikembangkan": "dibangunkan",
+    "dikerjakan": "dilaksanakan",
+    "pengerjaan": "pelaksanaan",
+    "dilaksanasakan": "dilaksanakan",
+    "keberlanjutan": "kesinambungan",
+    "kompnen": "komponen",
+    "lainnya": "lain",
+    "pengembalian": "pemulangan",
+    "perawatan": "penyelenggaraan",
+    "arsitektur": "arkitektur",
+    "kode": "kod",
+    "metode": "kaedah",
+    "komentar": "komen",
+    "keakuratan": "ketepatan",
+    "bagian": "bahagian",
+    "kontak": "hubungan",
+    "penanganan": "pengendalian",
+    "mengevaluasi": "menilai",
+    "non-fungsional": "bukan fungsian",
+    "komplit": "lengkap",
+    "sejalan": "selari",
+    "dimulai": "dimulakan",
+    "diuktik": "disahkan",
+    "keparikan": "keterukan",
+    "faktor hambatan": "faktor penghalang",
+    "hambatan": "halangan",
 }
+
+OFFICIAL_ACRONYM_CORRECTIONS: Tuple[Tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"\bData\s+Dictionary\s+Standard\s+Approach\b", re.IGNORECASE),
+        "Data Dictionary Sektor Awam",
+    ),
+    (
+        re.compile(r"\bSistem\s+Maklumat\s+Rakyat\b", re.IGNORECASE),
+        "Human Resource Management Information System (HRMIS)",
+    ),
+    (
+        re.compile(r"\bujian\s+pemboleh\s+ubah\b", re.IGNORECASE),
+        "Ujian Penerimaan Sementara",
+    ),
+    (
+        re.compile(r"\bSistem\s+Maklumat\s+Kod(?:e)?\s+Bajet\b", re.IGNORECASE),
+        "Integrated Government Financial and Management Accounting System (iGFMAS)",
+    ),
+)
+
+_DATE_PREPOSITION_RE = re.compile(
+    r"\b(di)\s+(\d{1,2}\s+(?:Januari|Februari|Mac|April|Mei|Jun|Julai|Ogos|September|Oktober|November|Disember))\b",
+    re.IGNORECASE,
+)
 
 _LOCAL_ID_WORD_RE = re.compile(
     r"\b(" + "|".join(re.escape(k) for k in sorted(INDONESIAN_TO_DBP_MAP.keys(), key=len, reverse=True)) + r")\b",
     re.IGNORECASE,
 )
+_DUP_DAN_WORD_RE = re.compile(r"\b([A-Za-zÀ-ÿ]{3,})\s+dan\s+\1\b", re.IGNORECASE)
+_DUP_CONSEC_WORD_RE = re.compile(r"\b([A-Za-zÀ-ÿ]{2,})\s+\1\b", re.IGNORECASE)
+
+_MALAY_NUM_WORDS: Tuple[Tuple[str, str], ...] = (
+    ("empat puluh", "40"),
+    ("tiga puluh", "30"),
+    ("dua puluh", "20"),
+    ("lima puluh", "50"),
+    ("lapan belas", "18"),
+    ("dua belas", "12"),
+    ("sebelas", "11"),
+    ("sepuluh", "10"),
+    ("sembilan", "9"),
+    ("lapan", "8"),
+    ("tujuh", "7"),
+    ("enam", "6"),
+    ("lima", "5"),
+    ("empat", "4"),
+    ("tiga", "3"),
+    ("dua", "2"),
+    ("satu", "1"),
+)
+_CURRENCY_CLAIM_RE = re.compile(
+    r"\bRM\s*(\d+(?:[.,]\d+)?)(?:\s*(juta|ribu|bilion|million|k|m))?\b",
+    re.IGNORECASE,
+)
+_HEADCOUNT_CLAIM_RE = re.compile(r"\b(\d+)\s+orang\b", re.IGNORECASE)
+_PERCENT_CLAIM_RE = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(%|peratus\b)", re.IGNORECASE)
+_DURATION_CLAIM_RE = re.compile(r"\b(\d+)\s+bulan\b", re.IGNORECASE)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_META_SOURCE_LEAK_RE = re.compile(
+    r"(?:tidak\s+disebut\s+secara\s+eksplisit|tidak\s+dinyatakan\s+dalam\s+sumber|"
+    r"\bdalam\s+sumber\b|\bdalam\s+transkrip\b|\bberdasarkan\s+transkrip\b|"
+    r"tidak\s+ditemui\s+dalam\s+lampiran|not\s+mentioned\s+in\s+the\s+source)",
+    re.IGNORECASE,
+)
+
+
+def strip_meta_source_lines(text: str) -> str:
+    """Drop sentences/bullets that leak meta-references to the prompt/source/transcript."""
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(raw) if s.strip()]
+    kept = [s for s in sentences if not _META_SOURCE_LEAK_RE.search(s)]
+    return " ".join(kept).strip()
+
+
+def _normalize_source_for_grounding(source_text: str) -> str:
+    """Lowercase source and append digit equivalents for Malay number words."""
+    s = re.sub(r"\s+", " ", str(source_text or "").lower()).strip()
+    extras: List[str] = []
+    for word, digit in _MALAY_NUM_WORDS:
+        if word in s:
+            extras.append(s.replace(word, digit))
+    return s + (" " + " ".join(extras) if extras else "")
+
+
+def check_source_grounding(text: str, source_text: str) -> List[str]:
+    """
+    Deterministic numeric/currency/headcount grounding check against attached source_text.
+    Returns a deduplicated list of concise violation strings (empty if grounded or no source_text).
+    """
+    if not text or not source_text or not str(source_text).strip():
+        return []
+
+    norm_src = _normalize_source_for_grounding(source_text)
+    compact_src = re.sub(r"\s+", "", norm_src.replace(",", ""))
+    warnings: List[str] = []
+    seen: Set[str] = set()
+
+    def _add(msg: str) -> None:
+        if msg not in seen:
+            seen.add(msg)
+            warnings.append(msg)
+
+    # 1. Currency amounts (RM ...)
+    for m in _CURRENCY_CLAIM_RE.finditer(text):
+        raw = m.group(0).strip()
+        num = m.group(1).replace(",", "")
+        unit = (m.group(2) or "").lower()
+        target_compact = f"rm{num}{unit}"
+        if target_compact not in compact_src:
+            _add(f"Ungrounded currency '{raw}' not found in attached source")
+
+    # 2. Explicit headcounts (<N> orang)
+    for m in _HEADCOUNT_CLAIM_RE.finditer(text):
+        raw = m.group(0).strip()
+        num = m.group(1)
+        if not any(f"{num} {u}" in norm_src for u in ("orang", "ahli", "personel", "kakitangan", "pegawai")):
+            _add(f"Ungrounded headcount '{raw}' not found in attached source")
+
+    # 3. Percentages (<N>% / <N> peratus)
+    for m in _PERCENT_CLAIM_RE.finditer(text):
+        raw = m.group(0).strip()
+        num = m.group(1).replace(",", "")
+        if f"{num}%" not in compact_src and f"{num} peratus" not in norm_src and f"{num}peratus" not in compact_src:
+            _add(f"Ungrounded percentage '{raw}' not found in attached source")
+
+    # 4. Month durations (<N> bulan)
+    for m in _DURATION_CLAIM_RE.finditer(text):
+        raw = m.group(0).strip()
+        num = m.group(1)
+        if f"{num} bulan" not in norm_src and f"{num}bulan" not in compact_src:
+            _add(f"Ungrounded duration '{raw}' not found in attached source")
+
+    return warnings
+
+
+def filter_ungrounded_text(text: str, source_text: str) -> Tuple[str, List[str]]:
+    """
+    Hard deterministic grounding filter: drops any sentence containing ungrounded
+    currency, headcount, percentage, or month-duration claims not present in source_text.
+    Returns (filtered_text, list_of_dropped_reasons).
+    """
+    raw = str(text or "").strip()
+    if not raw or not source_text or not str(source_text).strip():
+        return raw, []
+
+    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(raw) if s.strip()]
+    if not sentences:
+        return "", []
+
+    kept: List[str] = []
+    dropped: List[str] = []
+    for sent in sentences:
+        violations = check_source_grounding(sent, source_text)
+        if violations:
+            dropped.extend(violations)
+        else:
+            kept.append(sent)
+
+    return " ".join(kept).strip(), dropped
 
 
 def _match_case(source: str, target: str) -> str:
@@ -97,15 +296,35 @@ def _match_case(source: str, target: str) -> str:
     return target
 
 
+def normalize_official_acronyms(text: str) -> Tuple[str, List[Dict[str, str]]]:
+    """Deterministically fix known mis-expansions of Malaysian government acronyms."""
+    if not text or not isinstance(text, str):
+        return text or "", []
+    fixes: List[Dict[str, str]] = []
+    out = text
+    for pat, replacement in OFFICIAL_ACRONYM_CORRECTIONS:
+        def _repl_acr(match: re.Match[str], _rep: str = replacement) -> str:
+            orig = match.group(0)
+            fixes.append({"from": orig, "to": _rep})
+            return _rep
+        out = pat.sub(_repl_acr, out)
+    return out, fixes
+
+
 def auto_normalize_dbp(text: str) -> Tuple[str, List[Dict[str, str]]]:
     """
     Deterministically replace Indonesian / non-DBP terms with official DBP Malaysia equivalents
-    using case-preserving word-boundary regexes.
+    using case-preserving word-boundary regexes, fix mis-expanded government acronyms,
+    and normalize Malay date prepositions ('di 22 Disember' -> 'pada 22 Disember').
     Returns (normalized_text, list_of_applied_fixes).
     """
     if not text or not isinstance(text, str):
         return text or "", []
     fixes: List[Dict[str, str]] = []
+
+    # 1. Fix known mis-expansions of official Malaysian government acronyms first
+    normalized, acr_fixes = normalize_official_acronyms(text)
+    fixes.extend(acr_fixes)
 
     def _repl(match: re.Match[str]) -> str:
         orig = match.group(1)
@@ -113,7 +332,31 @@ def auto_normalize_dbp(text: str) -> Tuple[str, List[Dict[str, str]]]:
         fixes.append({"from": orig, "to": replacement})
         return replacement
 
-    normalized = _LOCAL_ID_WORD_RE.sub(_repl, text)
+    normalized = _LOCAL_ID_WORD_RE.sub(_repl, normalized)
+
+    def _repl_date_prep(match: re.Match[str]) -> str:
+        orig_prep = match.group(1)
+        date_part = match.group(2)
+        new_prep = _match_case(orig_prep, "pada")
+        fixes.append({"from": match.group(0), "to": f"{new_prep} {date_part}"})
+        return f"{new_prep} {date_part}"
+
+    normalized = _DATE_PREPOSITION_RE.sub(_repl_date_prep, normalized)
+
+    def _repl_dup_dan(match: re.Match[str]) -> str:
+        orig = match.group(0)
+        word = match.group(1)
+        fixes.append({"from": orig, "to": word})
+        return word
+
+    def _repl_dup_word(match: re.Match[str]) -> str:
+        orig = match.group(0)
+        word = match.group(1)
+        fixes.append({"from": orig, "to": word})
+        return word
+
+    normalized = _DUP_DAN_WORD_RE.sub(_repl_dup_dan, normalized)
+    normalized = _DUP_CONSEC_WORD_RE.sub(_repl_dup_word, normalized)
     return normalized, fixes
 
 

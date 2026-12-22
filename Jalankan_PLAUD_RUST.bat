@@ -22,7 +22,7 @@ if errorlevel 1 (
 )
 
 :: 1. Semak Servis UniServer (Apache & MySQL)
-echo [1/9] Memeriksa UniServer (Apache ^& MySQL)...
+echo [1/10] Memeriksa UniServer (Apache ^& MySQL)...
 tasklist /FI "IMAGENAME eq httpd_z.exe" 2>nul | find /I "httpd_z.exe" >nul
 if "%ERRORLEVEL%"=="0" (
     echo       [OK] Apache sedang aktif.
@@ -39,7 +39,7 @@ if "%ERRORLEVEL%"=="0" (
 
 :: 2. Sediakan Folder Storan & LibreChat Uploads
 echo.
-echo [2/8] Menyemak folder storan dokumen ^& LibreChat uploads...
+echo [2/10] Menyemak folder storan dokumen ^& LibreChat uploads...
 if not exist "%PROJECT_DIR%backend\uploads\audio" mkdir "%PROJECT_DIR%backend\uploads\audio"
 if not exist "%PROJECT_DIR%backend\uploads\pdf" mkdir "%PROJECT_DIR%backend\uploads\pdf"
 if not exist "%PROJECT_DIR%backend\uploads\docs" mkdir "%PROJECT_DIR%backend\uploads\docs"
@@ -57,7 +57,7 @@ echo       [OK] Pangkalan data 'plaud_db' sedia.
 
 :: 3. Semak & Lancarkan Ollama (Qwen 3)
 echo.
-echo [3/9] Memeriksa servis Ollama [LLM Qwen 3]...
+echo [3/10] Memeriksa servis Ollama [LLM Qwen 3]...
 if not defined CUDA_VISIBLE_DEVICES set "CUDA_VISIBLE_DEVICES=0"
 set "OLLAMA_CONTEXT_LENGTH=4096"
 set "OLLAMA_NUM_CTX=4096"
@@ -87,7 +87,7 @@ echo       [OK] Servis Ollama dimulakan [NVIDIA GPU 4GB-Safe: OLLAMA_NUM_CTX=409
 
 :: 4. Semak & Lancarkan AI Microservice [VERSI RUST] (Port 8000)
 echo.
-echo [4/9] Memeriksa AI Microservice [VERSI RUST - FastAPI ^& 6 Rust PyO3 Crates]...
+echo [4/10] Memeriksa AI Microservice [VERSI RUST - FastAPI ^& 6 Rust PyO3 Crates]...
 curl.exe -fsS -m 5 http://127.0.0.1:8000/health 2>nul | find /I "rust-anything" >nul
 if "%ERRORLEVEL%"=="0" (
     echo       [OK] Already running: AI Microservice [VERSI RUST] aktif pada port 8000.
@@ -120,9 +120,48 @@ goto WAIT_FOR_AI
 
 :AI_DONE
 
-:: 5. Semak & Lancarkan LibreChat (Port 3080 & Docker)
+:: 5. Semak & Lancarkan KRISA MCP Microservice (Port 8003, CPU-Only) SEBELUM LibreChat
 echo.
-echo [5/9] Memeriksa LibreChat [Port 3080]...
+echo [5/10] Memeriksa KRISA MCP Microservice [Port 8003, CPU-Only]...
+curl.exe -fsS -m 5 http://127.0.0.1:8003/health >nul 2>&1
+if "%ERRORLEVEL%"=="0" (
+    echo       [OK] Already running: KRISA MCP Microservice aktif pada port 8003.
+    goto KRISA_MCP_DONE
+)
+
+if not exist "%PROJECT_DIR%krisa-mcp-service\.venv\Scripts\python.exe" (
+    echo       [PERINGATAN] Fail krisa-mcp-service\.venv\Scripts\python.exe tidak ditemui.
+    goto KRISA_MCP_DONE
+)
+
+:: Health check gagal/tamat masa: bersihkan sebarang soket zombie ^& proses anak pada port 8003
+echo       [INFO] Membersihkan sebarang proses basi / soket zombie pada port 8003...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$pids = @(Get-NetTCPConnection -LocalPort 8003 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique); $procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue; $targets = New-Object System.Collections.Generic.HashSet[int]; foreach ($p in $pids) { if ($p -gt 0) { [void]$targets.Add([int]$p); foreach ($c in $procs) { if ($c.ParentProcessId -eq $p) { [void]$targets.Add([int]$c.ProcessId) } } } }; foreach ($c in $procs) { if ($c.Name -match '^pythonw?\.exe$' -and [string]$c.CommandLine -match 'uvicorn' -and [string]$c.CommandLine -match 'krisa-mcp-service|server:app|--port\s+8003') { [void]$targets.Add([int]$c.ProcessId); foreach ($ch in $procs) { if ($ch.ParentProcessId -eq $c.ProcessId) { [void]$targets.Add([int]$ch.ProcessId) } } } }; foreach ($t in $targets) { Stop-Process -Id $t -Force -ErrorAction SilentlyContinue }; if ($targets.Count -gt 0) { Start-Sleep -Seconds 2 }"
+
+echo       Memulakan KRISA MCP Microservice [Port 8003] di tetingkap latar belakang...
+start "PLAUD NOTE [VERSI RUST] - KRISA MCP [8003]" /min cmd /k "cd /d "%PROJECT_DIR%krisa-mcp-service" && "%PROJECT_DIR%krisa-mcp-service\.venv\Scripts\python.exe" -m uvicorn server:app --host 0.0.0.0 --port 8003"
+
+echo       Menunggu KRISA MCP Microservice bersedia sebelum LibreChat bermula [maksimum 20 saat]...
+set "KRISA_RETRY=0"
+:WAIT_FOR_KRISA_MCP
+ping 127.0.0.1 -n 3 >nul 2>&1
+curl.exe -fsS -m 5 http://127.0.0.1:8003/health >nul 2>&1
+if "%ERRORLEVEL%"=="0" (
+    echo       [OK] KRISA MCP Microservice sedia digunakan pada port 8003.
+    goto KRISA_MCP_DONE
+)
+set /a "KRISA_RETRY+=1"
+if %KRISA_RETRY% GEQ 10 (
+    echo       [PERINGATAN] KRISA MCP Microservice mengambil masa. Sila semak tetingkap KRISA MCP [8003].
+    goto KRISA_MCP_DONE
+)
+goto WAIT_FOR_KRISA_MCP
+
+:KRISA_MCP_DONE
+
+:: 6. Semak & Lancarkan LibreChat (Port 3080 & Docker)
+echo.
+echo [6/10] Memeriksa LibreChat [Port 3080]...
 curl.exe -s -m 2 http://localhost:3080 >nul 2>&1
 if "%ERRORLEVEL%"=="0" (
     echo       [OK] LibreChat telah sedia pada http://localhost:3080.
@@ -197,7 +236,7 @@ goto WAIT_FOR_LIBRE
 
 :: 6. Semak & Lancarkan Nextcloud Local (Port 8088 & Docker)
 echo.
-echo [6/9] Memeriksa Nextcloud Local [Port 8088]...
+echo [6/10] Memeriksa Nextcloud Local [Port 8088]...
 curl.exe -s -m 5 http://localhost:8088/status.php 2>nul | find /I "installed" >nul
 if "%ERRORLEVEL%"=="0" (
     echo       [OK] Nextcloud Local telah sedia pada http://localhost:8088.
@@ -234,7 +273,7 @@ goto WAIT_FOR_NC
 
 :: 7. Semak & Lancarkan Nextcloud RAG Microservice (Port 8001)
 echo.
-echo [7/8] Memeriksa Nextcloud RAG Microservice [Port 8001]...
+echo [7/10] Memeriksa Nextcloud RAG Microservice [Port 8001]...
 curl.exe -fsS -m 6 http://127.0.0.1:8001/health >nul 2>&1
 if "%ERRORLEVEL%"=="0" (
     echo       [OK] Already running: Nextcloud RAG Microservice aktif pada port 8001.
@@ -274,7 +313,7 @@ goto WAIT_FOR_RAG
 
 :: 8. Semak & Lancarkan ASR Stack (PostgreSQL, MinIO, Temporal, asr-api :8081, asr-tools :8082)
 echo.
-echo [8/9] Memeriksa ASR Stack [Postgres, MinIO, Temporal, asr-api :8081, asr-tools :8082]...
+echo [8/10] Memeriksa ASR Stack [Postgres, MinIO, Temporal, asr-api :8081, asr-tools :8082]...
 
 :: 8a. PostgreSQL & MinIO (Docker Compose)
 if not exist "%PROJECT_DIR%services\docker-compose.yml" goto ASR_DOCKER_DONE
@@ -369,7 +408,7 @@ echo       [PERINGATAN] asr-tools worker masih sedang memuatkan model GPU di lat
 
 :: 9. Semak & Lancarkan Draw.io & Thesis MCP Server (Port 8004)
 echo.
-echo [9/9] Memeriksa Draw.io ^& Thesis MCP Server [Port 8004]...
+echo [9/10] Memeriksa Draw.io ^& Thesis MCP Server [Port 8004]...
 netstat -ano | findstr ":8004 " | findstr "LISTENING" >nul 2>&1
 if not errorlevel 1 (
     echo       [OK] Already running: Draw.io MCP Server aktif pada port 8004.
@@ -405,45 +444,6 @@ if %DRAWIO_RETRY% GEQ 7 (
 goto WAIT_FOR_DRAWIO_MCP
 
 :DRAWIO_MCP_DONE
-
-:: 10. Semak & Lancarkan KRISA MCP Microservice (Port 8003, CPU-Only)
-echo.
-echo [10/10] Memeriksa KRISA MCP Microservice [Port 8003, CPU-Only]...
-curl.exe -fsS -m 5 http://localhost:8003/health >nul 2>&1
-if "%ERRORLEVEL%"=="0" (
-    echo       [OK] Already running: KRISA MCP Microservice aktif pada port 8003.
-    goto KRISA_MCP_DONE
-)
-
-if not exist "%PROJECT_DIR%krisa-mcp-service\.venv\Scripts\uvicorn.exe" (
-    echo       [PERINGATAN] Fail krisa-mcp-service\.venv\Scripts\uvicorn.exe tidak ditemui.
-    goto KRISA_MCP_DONE
-)
-
-:: Health check gagal/tamat masa: bersihkan sebarang soket zombie ^& proses anak pada port 8003
-echo       [INFO] Membersihkan sebarang proses basi / soket zombie pada port 8003...
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$pids = @(Get-NetTCPConnection -LocalPort 8003 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique); $procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue; $targets = New-Object System.Collections.Generic.HashSet[int]; foreach ($p in $pids) { if ($p -gt 0) { [void]$targets.Add([int]$p); foreach ($c in $procs) { if ($c.ParentProcessId -eq $p) { [void]$targets.Add([int]$c.ProcessId) } } } }; foreach ($c in $procs) { if ($c.Name -match '^pythonw?\.exe$' -and [string]$c.CommandLine -match 'uvicorn' -and [string]$c.CommandLine -match 'krisa-mcp-service|server:app|--port\s+8003') { [void]$targets.Add([int]$c.ProcessId); foreach ($ch in $procs) { if ($ch.ParentProcessId -eq $c.ProcessId) { [void]$targets.Add([int]$ch.ProcessId) } } } }; foreach ($t in $targets) { Stop-Process -Id $t -Force -ErrorAction SilentlyContinue }; if ($targets.Count -gt 0) { Start-Sleep -Seconds 2 }"
-
-echo       Memulakan KRISA MCP Microservice [Port 8003] di tetingkap latar belakang...
-start "PLAUD NOTE [VERSI RUST] - KRISA MCP [8003]" /min cmd /k "cd /d "%PROJECT_DIR%krisa-mcp-service" && "%PROJECT_DIR%krisa-mcp-service\.venv\Scripts\uvicorn.exe" server:app --host 0.0.0.0 --port 8003"
-
-echo       Menunggu KRISA MCP Microservice bersedia [maksimum 20 saat]...
-set "KRISA_RETRY=0"
-:WAIT_FOR_KRISA_MCP
-ping 127.0.0.1 -n 3 >nul 2>&1
-curl.exe -fsS -m 5 http://localhost:8003/health >nul 2>&1
-if "%ERRORLEVEL%"=="0" (
-    echo       [OK] KRISA MCP Microservice sedia digunakan pada port 8003.
-    goto KRISA_MCP_DONE
-)
-set /a "KRISA_RETRY+=1"
-if %KRISA_RETRY% GEQ 10 (
-    echo       [PERINGATAN] KRISA MCP Microservice mengambil masa. Sila semak tetingkap KRISA MCP [8003].
-    goto KRISA_MCP_DONE
-)
-goto WAIT_FOR_KRISA_MCP
-
-:KRISA_MCP_DONE
 
 :: Buka LibreChat Dalam Pelayar Web Secara Automatik
 echo.

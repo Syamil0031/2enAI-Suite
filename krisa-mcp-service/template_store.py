@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from docx import Document
 from docx.oxml.ns import qn
@@ -77,6 +77,10 @@ class KrisaSession:
     doc_date: str = ""
     available_sections: List[str] = field(default_factory=list)
     last_target_section: str = ""
+    filled_sections: Set[str] = field(default_factory=set)
+    export_block_count: int = 0
+    source_text: str = ""
+    grounding_warnings: List[str] = field(default_factory=list)
 
 
 def _normalize_doc_date(doc_date: str = "") -> str:
@@ -127,6 +131,7 @@ class KrisaTemplateStore:
             ensure_sample_templates(self.templates_dir, overwrite=False)
         self._sessions: Dict[str, KrisaSession] = {}
         self.latest_doc_id: Optional[str] = None
+        self.latest_source_text: str = ""
 
     def _discover_official_templates(self) -> Dict[str, Path]:
         """Auto-discover D01..D18 .docx files in templates/official/."""
@@ -264,6 +269,7 @@ class KrisaTemplateStore:
             agency_name=clean_agency,
             doc_date=clean_date,
             available_sections=available_sections,
+            source_text=self.latest_source_text,
         )
         self._sessions[doc_id] = session
         self.latest_doc_id = doc_id
@@ -283,7 +289,17 @@ class KrisaTemplateStore:
         return session
 
     def make_export_path(self, session: KrisaSession, ext: str = ".docx") -> Path:
-        safe_title = re.sub(r"[^A-Za-z0-9_\-]+", "_", session.doc_title).strip("_")[:48] or "KRISA_Doc"
+        raw_title = str(session.doc_title or "").strip()
+        # Strip any leading duplicate template_code prefix (e.g. "D01 - ...", "D01_...", "D01 ...")
+        code_pat = re.compile(
+            rf"^\s*{re.escape(session.template_code)}(?:\s*[-–—:_]+\s*|\s+)",
+            re.IGNORECASE,
+        )
+        dedup_title = code_pat.sub("", raw_title).strip()
+        if dedup_title.upper() == session.template_code.upper():
+            dedup_title = ""
+        safe_title = re.sub(r"[^A-Za-z0-9_\-]+", "_", dedup_title)
+        safe_title = re.sub(r"[_\-]+", "_", safe_title).strip("_")[:48] or "KRISA_Doc"
         filename = f"{session.template_code}_{safe_title}_{session.doc_id[-6:]}{ext}"
         dest = (self.exports_dir / filename).resolve()
         if self.exports_dir not in dest.parents:

@@ -29,8 +29,9 @@ from template_store import KrisaTemplateStore
 
 @pytest.fixture(autouse=True)
 def _default_skip_pdf_in_unit_tests(monkeypatch: pytest.MonkeyPatch):
-    """Skip slow Word COM PDF conversion in unit tests unless explicitly enabled."""
+    """Skip slow Word COM PDF conversion and relax min-section guard in legacy single-section unit tests."""
     monkeypatch.setenv("KRISA_SKIP_PDF_EXPORT", "1")
+    monkeypatch.setenv("KRISA_MIN_SECTIONS", "1")
 
 
 @pytest.fixture()
@@ -55,7 +56,7 @@ def isolated_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> KrisaTemp
 
 
 def test_full_8_tool_lifecycle_and_export(isolated_store: KrisaTemplateStore):
-    assert len(krisa_server.KRISA_TOOL_FUNCTIONS) == 8
+    assert len(krisa_server.KRISA_TOOL_FUNCTIONS) == 11
 
     # 1. list_krisa_templates
     tpl_res = krisa_server.list_krisa_templates()
@@ -909,3 +910,1056 @@ def test_krisa_export_structured_payload_and_docx_only_default(tmp_path: Path, m
     r_docx = client.get(f"/api/v1/krisa/files/{exp['docx_filename']}")
     assert r_docx.status_code == 200
     assert "wordprocessingml.document" in r_docx.headers["content-type"]
+
+
+# ---------------------------------------------------------------------------
+# 6. Express Mode: read_recent_attachment (Formats, VTT Stripping, Security)
+# ---------------------------------------------------------------------------
+
+
+def test_read_recent_attachment_vtt_stripping_and_formats(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Verify read_recent_attachment extracts VTT (stripped), TXT, JSON, DOCX, picks most recent, and truncates."""
+    import time
+
+    uploads_root = tmp_path / "uploads"
+    user_dir = uploads_root / "user_abc123"
+    user_dir.mkdir(parents=True)
+    monkeypatch.setenv("LIBRECHAT_UPLOADS_DIR", str(uploads_root))
+
+    # 1. Create older .txt, .json, .docx, unsupported .wav, and newest .vtt
+    txt_file = user_dir / "1111__notes.txt"
+    txt_file.write_text("Nota mesyuarat sistem MyAset.\n\n\nBaris kedua.", encoding="utf-8")
+
+    json_file = user_dir / "2222__spec.json"
+    json_file.write_text('{"projek": "MyAset 2.0", "modul": ["Pendaftaran", "Pelupusan"]}', encoding="utf-8")
+
+    docx_file = user_dir / "3333__brief.docx"
+    d = Document()
+    d.add_paragraph("Ringkasan Eksekutif MyAset 2.0")
+    t = d.add_table(rows=2, cols=2)
+    t.rows[0].cells[0].text = "Modul"
+    t.rows[0].cells[1].text = "Status"
+    t.rows[1].cells[0].text = "Pendaftaran"
+    t.rows[1].cells[1].text = "Selesai"
+    d.save(str(docx_file))
+
+    vtt_file = user_dir / "4444__KRISA_DUMMY.vtt"
+    vtt_file.write_text(
+        "\ufeffWEBVTT\nKind: captions\nLanguage: ms\n\n"
+        "NOTE komentar dalaman yang mesti dibuang\n\n"
+        "1\n00:00:00.000 --> 00:00:12.500\n"
+        "<v Puan Hajah Rohani> Selamat pagi semua untuk projek <b>MyAset 2.0</b>.</v>\n\n"
+        "2\n00:00:12.500 --> 00:00:25.000\n"
+        "<v Encik Hafiz> Skop projek merangkumi empat modul utama.</v>\n",
+        encoding="utf-8",
+    )
+
+    # Unsupported audio file with newer mtime must be ignored
+    wav_file = user_dir / "5555__audio.wav"
+    wav_file.write_bytes(b"RIFF....WAVE")
+
+    now = time.time()
+    os.utime(txt_file, (now - 40, now - 40))
+    os.utime(json_file, (now - 30, now - 30))
+    os.utime(docx_file, (now - 20, now - 20))
+    os.utime(vtt_file, (now - 10, now - 10))
+    os.utime(wav_file, (now, now))
+
+    # Default 'recent' picks the newest supported file (KRISA_DUMMY.vtt, ignoring .wav)
+    res_vtt = krisa_server.read_recent_attachment()
+    assert res_vtt["ok"] is True
+    assert res_vtt["file_name"] == "KRISA_DUMMY.vtt"
+    assert res_vtt["extension"] == ".vtt"
+    assert res_vtt["truncated"] is False
+    assert "WEBVTT" not in res_vtt["content"]
+    assert "00:00:00.000" not in res_vtt["content"]
+    assert "komentar dalaman" not in res_vtt["content"]
+    assert "<b>" not in res_vtt["content"]
+    assert "Puan Hajah Rohani: Selamat pagi semua untuk projek MyAset 2.0." in res_vtt["content"]
+    assert "Encik Hafiz: Skop projek merangkumi empat modul utama." in res_vtt["content"]
+
+    # Named lookup for .json (exact clean name)
+    res_json = krisa_server.read_recent_attachment(file_name="spec.json")
+    assert res_json["ok"] is True
+    assert res_json["file_name"] == "spec.json"
+    assert '"projek":"MyAset 2.0"' in res_json["content"]
+
+    # Named lookup for .docx (substring match)
+    res_docx = krisa_server.read_recent_attachment(file_name="brief")
+    assert res_docx["ok"] is True
+    assert res_docx["file_name"] == "brief.docx"
+    assert "Ringkasan Eksekutif MyAset 2.0" in res_docx["content"]
+    assert "Pendaftaran | Selesai" in res_docx["content"]
+
+    # Named lookup for .txt + max_chars truncation (clamped floor 200)
+    long_txt = user_dir / "6666__long.txt"
+    long_txt.write_text("A" * 1500, encoding="utf-8")
+    res_trunc = krisa_server.read_recent_attachment(file_name="long.txt", max_chars=500)
+    assert res_trunc["ok"] is True
+    assert res_trunc["truncated"] is True
+    assert res_trunc["char_count"] == 500
+    assert len(res_trunc["content"]) == 500
+
+    # Default max_chars=4000 truncates >4000-char file safely for qwen3:4b 4096-ctx
+    big_txt = user_dir / "7777__big.txt"
+    big_txt.write_text("B" * 6000, encoding="utf-8")
+    res_def_trunc = krisa_server.read_recent_attachment(file_name="big.txt")
+    assert res_def_trunc["ok"] is True
+    assert res_def_trunc["truncated"] is True
+    assert res_def_trunc["char_count"] == 4000
+    assert len(res_def_trunc["content"]) == 4000
+
+    # Explicit max_chars=6000 is honored (up to 12000 ceiling)
+    res_exp_trunc = krisa_server.read_recent_attachment(file_name="big.txt", max_chars=6000)
+    assert res_exp_trunc["ok"] is True
+    assert res_exp_trunc["truncated"] is False
+    assert res_exp_trunc["char_count"] == 6000
+
+    # Missing file returns available_files hint
+    res_miss = krisa_server.read_recent_attachment(file_name="does_not_exist.vtt")
+    assert res_miss["ok"] is False
+    assert "KRISA_DUMMY.vtt" in res_miss.get("available_files", [])
+
+
+def test_read_recent_attachment_security_blocks_traversal_and_symlinks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Verify strict realpath boundary checks block ../, absolute paths, and escaping symlinks."""
+    uploads_root = tmp_path / "uploads"
+    uploads_root.mkdir()
+    outside_secret = tmp_path / "secret.txt"
+    outside_secret.write_text("TOP SECRET OUTSIDE ROOT", encoding="utf-8")
+    monkeypatch.setenv("LIBRECHAT_UPLOADS_DIR", str(uploads_root))
+
+    # 1. Traversal & absolute path strings must be rejected immediately
+    for bad_name in (
+        "../secret.txt",
+        "..\\secret.txt",
+        "/etc/passwd",
+        r"C:\Windows\win.ini",
+        "sub/file.vtt",
+        "good.vtt\x00.txt",
+    ):
+        res = krisa_server.read_recent_attachment(file_name=bad_name)
+        assert res["ok"] is False, f"Expected traversal block for {bad_name!r}"
+        assert "blocked" in res["error"].lower() or "invalid" in res["error"].lower()
+
+    # 2. Direct realpath containment helper must reject outside paths
+    assert krisa_server._is_within_root(str(outside_secret), str(uploads_root)) is False
+
+    # 3. Symlink inside uploads pointing outside must be ignored/blocked (if OS permits creating symlinks)
+    symlink_path = uploads_root / "escape.txt"
+    try:
+        os.symlink(str(outside_secret), str(symlink_path))
+    except (OSError, NotImplementedError):
+        return  # Windows without Developer Mode / SeCreateSymbolicLinkPrivilege
+    res_sym = krisa_server.read_recent_attachment(file_name="recent")
+    assert res_sym["ok"] is False
+    assert "TOP SECRET" not in str(res_sym)
+
+
+def test_template_picker_express_mode_contract():
+    """Verify ai-service/static/template-picker.js & a2ui-canvas.js Express Mode, live select sync, and dynamic steps."""
+    js_path = AI_SERVICE_DIR / "static" / "template-picker.js"
+    src = js_path.read_text(encoding="utf-8")
+    assert "expressSubmitting" in src
+    assert "HTMLTextAreaElement.prototype" in src
+    assert "via read_recent_attachment" not in src
+    assert "selectEl && selectEl.value" in src
+    assert "extractKrisaCode" in src
+    assert "generate_krisa_from_attachment" in src
+    assert "[EXPRESS MODE] Process the attached file and generate the document using the active template" in src
+    assert "isAgent3Active()" in src
+    assert "e.shiftKey || e.ctrlKey" in src
+    assert "e.isComposing" in src
+
+    canvas_src = (AI_SERVICE_DIR / "static" / "a2ui-canvas.js").read_text(encoding="utf-8")
+    assert "isInsideChatMessageThread" in canvas_src
+    assert "generate_krisa_from_attachment" in canvas_src
+    assert "fill_krisa_sections" in canvas_src
+    assert "resolveDynamicKrisaTurnState" in canvas_src
+    assert "recordObservedKrisaTool" in canvas_src
+    assert "KRISA_TOOL_STEP_MAP" in canvas_src
+    assert "if (exportDone && !isRunning)" in canvas_src
+    assert "[role='dialog']" in canvas_src
+    assert "[data-radix-popper-content-wrapper]" in canvas_src
+    assert "[data-testid*='sidebar']" in canvas_src
+
+
+def test_d01_batch_fill_min_sections_agency_split_and_example_table_strip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify fill_krisa_sections, default min-3-section export guard, agency/parent split, and JDN Contoh table stripping on D01."""
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+    # Unset KRISA_MIN_SECTIONS to verify production default (3 sections minimum)
+    monkeypatch.delenv("KRISA_MIN_SECTIONS", raising=False)
+
+    init_res = krisa_server.init_krisa_doc(
+        template_code="D01",
+        doc_title="Pelan Pembangunan Sistem MyAset 2.0",
+        project_name="MyAset 2.0",
+        version="1.0",
+        agency_name="Bahagian Pengurusan Maklumat, Kementerian Digital",
+    )
+    doc_id = init_res["doc_id"]
+
+    # 1. Single paragraph fill must be BLOCKED by production min-3-section guard
+    krisa_server.add_paragraph(
+        doc_id=doc_id,
+        text="Pelan ini merangkumi pembangunan Sistem Pengurusan Aset dan Inventori Bersepadu MyAset 2.0.",
+        target_section="Skop Projek",
+    )
+    blocked_exp = krisa_server.export_krisa_doc(doc_id)
+    assert blocked_exp["exported"] is False
+    assert blocked_exp["blocked"] is True
+    assert blocked_exp["reason"] == "INSUFFICIENT_SECTIONS_FILLED"
+    assert blocked_exp["filled_count"] == 1
+    assert blocked_exp["required_min"] == 3
+    assert len(blocked_exp["missing_sections"]) > 0
+
+    # 2. Single batch call to fill_krisa_sections populates remaining key sections + risk table
+    batch_res = krisa_server.fill_krisa_sections(
+        doc_id=doc_id,
+        sections=[
+            {
+                "target_section": "Skop Projek",
+                "bullets": [
+                    "Pendaftaran Aset",
+                    "Peminjaman Aset",
+                    "Penyelenggaraan",
+                    "Laporan Eksekutif",
+                ],
+            },
+            {
+                "target_section": "Pengurusan Risiko",
+                "text": "Risiko utama projek ialah kelewatan kelulusan integrasi agensi luar dengan kebarangkalian sederhana dan impak besar.",
+                "table": {
+                    "caption": "Daftar Risiko Utama Projek MyAset 2.0",
+                    "headers": ["Risiko", "Kebarangkalian", "Impak", "Mitigasi"],
+                    "rows": [
+                        [
+                            "Kelewatan kelulusan integrasi agensi luar",
+                            "Sederhana",
+                            "Besar",
+                            "Sesi walkthrough awal bersama pasukan teknikal agensi terlibat",
+                        ]
+                    ],
+                },
+            },
+            {
+                "target_section": "Peruntukan Kos",
+                "text": "Peruntukan keseluruhan projek kekal RM 1.8 juta.",
+            },
+            {
+                "target_section": "Jadual Perancangan",
+                "text": "Tempoh pelaksanaan keseluruhan projek adalah selama dua belas bulan.",
+            },
+        ],
+    )
+    assert batch_res["ok"] is True
+    assert batch_res["sections_processed"] == 4
+    assert batch_res["paragraphs_added"] >= 7
+    assert batch_res["tables_added"] == 1
+    assert len(batch_res["filled_sections"]) >= 3
+
+    # 3. Export now succeeds cleanly
+    exp = krisa_server.export_krisa_doc(doc_id)
+    assert exp["exported"] is True, f"D01 batch export unexpectedly blocked: {exp}"
+    out_path = official_store.resolve_export_file(exp["filename"])
+    assert out_path is not None and out_path.is_file()
+
+    doc = Document(str(out_path))
+
+    # 4. Cover table splits NAMA AGENSI vs NAMA AGENSI INDUK without duplication
+    cover_rows = {
+        (r.cells[0].text or "").strip().lower(): (r.cells[-1].text or "").strip()
+        for r in doc.tables[0].rows
+        if len(r.cells) >= 2
+    }
+    assert cover_rows.get("nama agensi") == "Bahagian Pengurusan Maklumat"
+    assert cover_rows.get("nama agensi induk") == "Kementerian Digital"
+
+    # 5. All source facts present & leftover JDN Contoh / KKM / MAMPU example tables stripped
+    all_text = "\n".join(p.text for p in doc.paragraphs)
+    all_tbl_text = "\n".join(
+        c.text for tbl in doc.tables for row in tbl.rows for c in row.cells
+    )
+    assert "RM 1.8 juta" in all_text
+    assert "dua belas bulan" in all_text
+    assert "Pendaftaran Aset" in all_text
+    assert "Kelewatan kelulusan integrasi agensi luar" in all_tbl_text
+    assert "Contoh Peranan dan Fungsi" not in all_text
+    assert "Contoh Borang Penilaian Risiko" not in all_text
+    assert "Contoh Pakej Kerja Personel" not in all_text
+    assert "Bahagian Pengurusan Perubahan" not in all_tbl_text
+    assert "MAMPU" not in all_tbl_text
+
+
+def test_export_krisa_doc_anti_loop_valve_allows_second_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify export_krisa_doc blocks under-filled export at most once, then allows 2nd attempt with warning."""
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+    monkeypatch.delenv("KRISA_MIN_SECTIONS", raising=False)
+
+    doc_id = krisa_server.init_krisa_doc(
+        template_code="D01",
+        doc_title="Ujian Anti-Loop D01",
+        project_name="MyAset 2.0",
+    )["doc_id"]
+    krisa_server.add_paragraph(
+        doc_id=doc_id,
+        text="Skop ringkas projek MyAset 2.0.",
+        target_section="Skop Projek",
+    )
+
+    # 1st attempt: blocked once with INSUFFICIENT_SECTIONS_FILLED
+    first = krisa_server.export_krisa_doc(doc_id)
+    assert first["exported"] is False
+    assert first["blocked"] is True
+    assert first["reason"] == "INSUFFICIENT_SECTIONS_FILLED"
+
+    # 2nd attempt without additional fills: anti-loop valve allows export with warning
+    second = krisa_server.export_krisa_doc(doc_id)
+    assert second["exported"] is True
+    assert second["blocked"] is False
+    assert "min_sections_warning" in second
+    assert "1/3" in second["min_sections_warning"]
+
+
+# ---------------------------------------------------------------------------
+# 7. Deterministic Source Grounding, Expanded DBP & Multi-Paragraph Boilerplate
+# ---------------------------------------------------------------------------
+
+
+def test_source_grounding_guard_catches_hallucinations_and_allows_grounded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify read_recent_attachment -> init_krisa_doc -> fill_krisa_sections flags ungrounded RM/headcount/%."""
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    src_vtt = uploads / "9999__KRISA_DUMMY_2.vtt"
+    src_vtt.write_text(
+        "WEBVTT\n\n00:00:00.000 --> 00:00:10.000\n"
+        "<v Encik Hafiz> Peruntukan keseluruhan projek kekal RM 1.8 juta dengan tempoh dua belas bulan "
+        "dan sasaran peningkatan kecekapan empat puluh peratus.\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("LIBRECHAT_UPLOADS_DIR", str(uploads))
+
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+
+    att = krisa_server.read_recent_attachment()
+    assert att["ok"] is True
+
+    doc_id = krisa_server.init_krisa_doc("D01", "Ujian Grounding D01", project_name="MyAset 2.0")["doc_id"]
+
+    # Grounded facts (RM 1.8 juta, 40% matching "empat puluh peratus") -> zero warnings
+    ok_res = krisa_server.fill_krisa_sections(
+        doc_id=doc_id,
+        sections=[
+            {
+                "target_section": "Peruntukan Kos",
+                "text": "Peruntukan projek ialah RM 1.8 juta dengan sasaran peningkatan 40%.",
+            }
+        ],
+    )
+    assert "grounding_warnings" not in ok_res
+
+    # Hallucinated facts (RM 2.5 juta, 5 orang, 75%) -> flagged immediately
+    bad_res = krisa_server.fill_krisa_sections(
+        doc_id=doc_id,
+        sections=[
+            {
+                "target_section": "Skop Projek",
+                "text": "Kos dianggarkan RM 2.5 juta melibatkan 5 orang pembangun untuk sasaran 75%.",
+            }
+        ],
+    )
+    gw = bad_res.get("grounding_warnings") or []
+    assert any("RM 2.5 juta" in w for w in gw)
+    assert any("5 orang" in w for w in gw)
+    assert any("75%" in w for w in gw)
+    assert "grounding_hint" in bad_res
+
+    val_res = krisa_server.validate_krisa_doc(doc_id)
+    assert any("RM 2.5 juta" in w for w in val_res.get("grounding_warnings", []))
+
+
+def test_expanded_dbp_normalization_and_word_deduplication():
+    """Verify expanded Indonesian->DBP rules, typo fixes, and duplicate word collapsing."""
+    from linter import auto_normalize_dbp
+
+    raw = (
+        "Pengembangan perangkat lunak ini diperkirakan berjalan secara otomatis bagi menjamin "
+        "keberlanjutan sistem sistem yang mengawal dan mengawal Kompnen teras mengikut peraturan berlaku "
+        "dengan kebarangkalian sedang dan impak sedang."
+    )
+    norm, fixes = auto_normalize_dbp(raw)
+    assert "Pembangunan perisian" in norm
+    assert "dianggarkan" in norm
+    assert "automatik" in norm
+    assert "kesinambungan" in norm
+    assert "sistem sistem" not in norm
+    assert "mengawal dan mengawal" not in norm
+    assert "Komponen teras" in norm
+    assert "peraturan berkuat kuasa" in norm
+    assert "kebarangkalian sederhana" in norm
+    assert "impak sederhana" in norm
+    assert len(fixes) >= 10
+
+    raw2 = (
+        "Sistem ini dikembangkan untuk mengelola alur kerja sumber daya yang dikerjakan dan "
+        "dilaksanasakan oleh pihak berwenang yang bertanggung jawab berdasarkan perkiraan pengerjaan "
+        "yang mencakupkan semua modul."
+    )
+    norm2, _ = auto_normalize_dbp(raw2)
+    for bad in ("dikembangkan", "mengelola", "alur kerja", "sumber daya", "dikerjakan", "dilaksanasakan", "pihak berwenang", "bertanggung jawab", "perkiraan", "pengerjaan", "mencakupkan"):
+        assert bad not in norm2.lower(), f"Failed to normalize {bad!r} in {norm2!r}"
+    assert "dibangunkan" in norm2
+    assert "mengurus" in norm2
+    assert "aliran kerja" in norm2
+    assert "pihak berkuasa" in norm2
+    assert "bertanggungjawab" in norm2
+
+
+def test_d01_multi_paragraph_boilerplate_stripped_under_risiko_and_andaian(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify multi-paragraph JDN boilerplate under Andaian and Risiko is completely stripped on fill."""
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+
+    doc_id = krisa_server.init_krisa_doc("D01", "Ujian Boilerplate D01", project_name="MyAset 2.0")["doc_id"]
+    krisa_server.fill_krisa_sections(
+        doc_id=doc_id,
+        sections=[
+            {
+                "target_section": "Andaian, Kebergantungan dan Kekangan",
+                "text": "Projek bergantung kepada kelulusan integrasi agensi luar melalui platform MyGDX.",
+            },
+            {
+                "target_section": "Risiko",
+                "text": "Risiko utama ialah kelewatan kelulusan integrasi agensi luar dengan kebarangkalian sederhana dan impak besar.",
+            },
+        ],
+    )
+    exp = krisa_server.export_krisa_doc(doc_id)
+    assert exp["exported"] is True
+    out_path = official_store.resolve_export_file(exp["filename"])
+    assert out_path is not None
+
+    doc = Document(str(out_path))
+    full_text = "\n".join(p.text.strip() for p in doc.paragraphs if p.text.strip())
+    assert "Projek bergantung kepada kelulusan integrasi agensi luar melalui platform MyGDX." in full_text
+    assert "Risiko utama ialah kelewatan kelulusan integrasi agensi luar" in full_text
+    assert "Andaian, kebergantungan dan kekangan dalam pembangunan perisian perlu dikenal pasti" not in full_text
+    assert "Risiko boleh dikategorikan kepada 3 kategori berikut" not in full_text
+
+
+def test_generate_krisa_from_attachment_hard_grounding_filter_and_retry_dedup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify 1-shot generate_krisa_from_attachment drops hallucinated claims and fill_krisa_sections replaces without duplicates."""
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    src_vtt = uploads / "8888__KRISA_DUMMY_2.vtt"
+    src_vtt.write_text(
+        "WEBVTT\n\n00:00:00.000 --> 00:00:10.000\n"
+        "<v Encik Hafiz> Projek MyAset 2.0 di bawah Bahagian Pengurusan Maklumat, Kementerian Digital "
+        "melibatkan empat modul iaitu Pendaftaran Aset, Peminjaman Aset, Penyelenggaraan, dan Laporan Eksekutif. "
+        "Peruntukan kekal RM 1.8 juta dengan tempoh dua belas bulan.\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("LIBRECHAT_UPLOADS_DIR", str(uploads))
+
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+
+    # Mock Ollama returning a mix of grounded facts and hallucinated numbers
+    monkeypatch.setattr(
+        krisa_server,
+        "_call_ollama_krisa_extract",
+        lambda **kwargs: {
+            "doc_title": "Pelan Pembangunan Sistem MyAset 2.0",
+            "project_name": "MyAset 2.0",
+            "agency_name": "Bahagian Pengurusan Maklumat, Kementerian Digital",
+            "version": "1.0",
+            "sections": [
+                {
+                    "target_section": "Skop Projek",
+                    "paragraphs": [
+                        "Projek MyAset 2.0 melibatkan empat modul utama. Pasukan terdiri daripada 12 orang pembangun."
+                    ],
+                    "bullets": ["Pendaftaran Aset", "Peminjaman Aset"],
+                },
+                {
+                    "target_section": "Peruntukan Kos",
+                    "paragraphs": [
+                        "Peruntukan keseluruhan projek kekal RM 1.8 juta. Kos tambahan RM 2.5 juta diperlukan."
+                    ],
+                },
+                {
+                    "target_section": "Jadual Perancangan",
+                    "paragraphs": [
+                        "Tempoh pelaksanaan projek ialah 12 bulan. Fasa lanjutan mengambil masa 18 bulan."
+                    ],
+                    "table": {
+                        "caption": "Ringkasan Tempoh",
+                        "headers": ["Perkara", "Tempoh"],
+                        "rows": [
+                            ["Pelaksanaan MyAset 2.0", "12 bulan"],
+                            ["Fasa Rekaan", "18 bulan"],
+                        ],
+                    },
+                },
+            ],
+        },
+    )
+
+    exp = krisa_server.generate_krisa_from_attachment(template_code="D01")
+    assert exp["exported"] is True, f"1-shot export failed: {exp}"
+    assert exp["source_file"] == "KRISA_DUMMY_2.vtt"
+    dropped = exp.get("dropped_ungrounded_claims") or []
+    assert any("12 orang" in d for d in dropped)
+    assert any("RM 2.5 juta" in d for d in dropped)
+    assert any("18 bulan" in d for d in dropped)
+
+    out_path = official_store.resolve_export_file(exp["filename"])
+    assert out_path is not None and out_path.is_file()
+    doc = Document(str(out_path))
+    full_text = "\n".join(p.text for p in doc.paragraphs)
+    all_tbl_text = "\n".join(c.text for tbl in doc.tables for row in tbl.rows for c in row.cells)
+
+    # Grounded facts preserved; hallucinated sentences/rows hard-filtered out
+    assert "RM 1.8 juta" in full_text
+    assert "12 bulan" in full_text
+    assert "RM 2.5 juta" not in full_text
+    assert "12 orang" not in full_text
+    assert "18 bulan" not in full_text
+    assert "18 bulan" not in all_tbl_text
+    assert "12 bulan" in all_tbl_text
+
+    # Verify fill_krisa_sections retry replaces existing AI paragraphs instead of appending duplicates
+    doc_id = exp["doc_id"]
+    for _ in range(3):
+        krisa_server.fill_krisa_sections(
+            doc_id=doc_id,
+            sections=[{"target_section": "Peruntukan Kos", "text": "Peruntukan keseluruhan projek kekal RM 1.8 juta."}],
+        )
+    sess = official_store.get_session(doc_id)
+    reopened = Document(str(sess.working_path))
+    occurrences = sum(1 for p in reopened.paragraphs if "Peruntukan keseluruhan projek kekal RM 1.8 juta." in p.text)
+    assert occurrences == 1, f"Expected 1 paragraph after 3 retries, got {occurrences}"
+
+
+def test_meta_source_stripper_final_dbp_and_subsection_remap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify meta-source line stripping, final 4 DBP terms (incl. dedup), and parent->sub-section remapping."""
+    from linter import auto_normalize_dbp, strip_meta_source_lines
+
+    # 1. Meta-source stripper removes meta-source leaks while preserving factual lines
+    assert strip_meta_source_lines("Masa penyelenggaraan: tidak disebut secara eksplisit dalam SUMBER.") == ""
+    mixed = (
+        "Peruntukan projek kekal RM 1.8 juta. "
+        "Butiran jadual tidak dinyatakan dalam sumber. "
+        "Skop melibatkan empat modul utama."
+    )
+    cleaned = strip_meta_source_lines(mixed)
+    assert "RM 1.8 juta" in cleaned
+    assert "empat modul utama" in cleaned
+    assert "sumber" not in cleaned.lower()
+
+    # 2. Final 4 DBP terms + dedup guard for 'penyelenggaraan dan perawatan' -> 'penyelenggaraan'
+    dbp_in = (
+        "Modul pengembalian aset dan urusan lainnya membantu pengambilan keputusan "
+        "serta penyelenggaraan dan perawatan sistem."
+    )
+    dbp_out, _ = auto_normalize_dbp(dbp_in)
+    assert "pemulangan" in dbp_out
+    assert "lain" in dbp_out and "lainnya" not in dbp_out
+    assert "membuat keputusan" in dbp_out
+    assert "perawatan" not in dbp_out
+    assert "penyelenggaraan dan penyelenggaraan" not in dbp_out
+    assert "penyelenggaraan" in dbp_out
+
+    # 3. Parent -> sub-section remap inside generate_krisa_from_attachment on official D01
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    (uploads / "7777__KRISA_DUMMY_2.vtt").write_text(
+        "WEBVTT\n\n00:00:00.000 --> 00:00:10.000\n"
+        "<v Puan Hajah Rohani> Peruntukan RM 1.8 juta bagi tempoh 12 bulan.\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("LIBRECHAT_UPLOADS_DIR", str(uploads))
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+
+    monkeypatch.setattr(
+        krisa_server,
+        "_call_ollama_krisa_extract",
+        lambda **kwargs: {
+            "doc_title": "Pelan Pembangunan Sistem MyAset 2.0",
+            "project_name": "MyAset 2.0",
+            "agency_name": "Bahagian Pengurusan Maklumat, Kementerian Digital",
+            "version": "1.0",
+            "sections": [
+                {
+                    "target_section": "PROSES PENGURUSAN",
+                    "paragraphs": ["Masa penyelenggaraan: tidak disebut secara eksplisit dalam SUMBER."],
+                    "table": {
+                        "caption": "Struktur Pasukan dan Peranan",
+                        "headers": ["Nama", "Peranan"],
+                        "rows": [["Puan Hajah Rohani", "Pengurus Projek"]],
+                    },
+                },
+                {
+                    "target_section": "PAKEJ KERJA, JADUAL DAN PERUNTUKAN",
+                    "paragraphs": [
+                        "Peruntukan keseluruhan projek kekal RM 1.8 juta.",
+                        "Tempoh pelaksanaan projek ialah 12 bulan.",
+                    ],
+                },
+            ],
+        },
+    )
+
+    exp = krisa_server.generate_krisa_from_attachment(template_code="D01")
+    assert exp["exported"] is True
+    filled = set(exp["filled_sections"])
+    assert "Peranan dan Tanggungjawab" in filled
+    assert "Peruntukan Kos" in filled
+    assert "Jadual Perancangan" in filled
+
+    out_path = official_store.resolve_export_file(exp["filename"])
+    assert out_path is not None
+    doc = Document(str(out_path))
+    full_text = "\n".join(p.text for p in doc.paragraphs)
+    assert "tidak disebut secara eksplisit" not in full_text
+    assert "SUMBER" not in full_text
+
+
+# ---------------------------------------------------------------------------
+# 8. Master Fix: D01-D18 Production-Readiness Regression Tests
+# ---------------------------------------------------------------------------
+
+
+def test_select_relevant_source_for_template_preserves_d17_and_d18_tail():
+    """Verify template-aware context selector never clips D17 phone/helpdesk or D18 savings/audit tail."""
+    vtt_path = KRISA_DIR.parent / "KRISA_DUMMY.vtt"
+    assert vtt_path.is_file(), f"Missing sample VTT at {vtt_path}"
+    stripped = krisa_server._strip_vtt_noise(vtt_path.read_text(encoding="utf-8"))
+    # Pad middle so total length exceeds 5200 chars and triggers selective extraction
+    lines = stripped.splitlines()
+    padded = "\n".join(lines[:4] + [f"Perbincangan tambahan agenda {i}: penyelarasan modul teknikal." for i in range(60)] + lines[4:])
+    assert len(padded) > 5200
+
+    sel_d17 = krisa_server.select_relevant_source_for_template(padded, "D17", max_prompt_chars=5200)
+    assert len(sel_d17) <= 5200
+    assert "03-8888 1234" in sel_d17
+    assert "Encik Faizal" in sel_d17
+    assert "MyAset 2.0" in sel_d17
+
+    sel_d18 = krisa_server.select_relevant_source_for_template(padded, "D18", max_prompt_chars=5200)
+    assert len(sel_d18) <= 5200
+    assert "30 peratus" in sel_d18
+    assert "audit aset negara" in sel_d18
+    assert "MyAset 2.0" in sel_d18
+
+
+def test_d14_and_d16_cover_5col_pindaan_table_and_d14_section_matching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify D14 cover replacement, D14/D16 5-col Pindaan Dokumen alignment, and D14 in-place section matching."""
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+
+    # 1. D14 cover, 5-column table, and in-place section matching
+    init14 = krisa_server.init_krisa_doc(
+        template_code="D14",
+        doc_title="D14 - Dokumen Laporan Ujian Penerimaan (UAT/PAT)",
+        project_name="MyAset 2.0",
+        version="1.0",
+        agency_name="Bahagian Pengurusan Maklumat, Kementerian Digital",
+        doc_date="22/12/2026",
+    )
+    doc_id_14 = init14["doc_id"]
+    secs_14 = init14["available_sections"]
+    assert "UJIAN YANG DIJALANKAN" in secs_14
+    assert "PENGUKURAN HASIL UJIAN" in secs_14
+    assert "LESSON LEARNED" in secs_14
+
+    krisa_server.fill_krisa_sections(
+        doc_id=doc_id_14,
+        sections=[
+            {
+                "target_section": "UJIAN YANG DIJALANKAN",
+                "text": "Sesi UAT dan PAT dijalankan selama dua minggu bersama pengguna akhir.",
+            },
+            {
+                "target_section": "PENGUKURAN HASIL UJIAN",
+                "text": "Dua isu Major berkaitan pengiraan susut nilai aset telah diselesaikan sepenuhnya.",
+            },
+        ],
+    )
+    exp14 = krisa_server.export_krisa_doc(doc_id_14)
+    assert exp14["exported"] is True, f"D14 export failed: {exp14}"
+    # Filename deduplication check (no D14_D14_...)
+    assert exp14["filename"].startswith("D14_Dokumen_Laporan_Ujian_Penerimaan")
+    assert not exp14["filename"].startswith("D14_D14")
+
+    doc14 = Document(str(official_store.resolve_export_file(exp14["filename"])))
+    paras14 = [p.text.strip() for p in doc14.paragraphs if p.text.strip()]
+
+    # Cover placeholder replaced
+    assert "MyAset 2.0" in paras14
+    assert not any("sertakan nama modul" in p.lower() for p in paras14)
+
+    # D14 content placed under its own headings (NOT dumped after LESSON LEARNED)
+    idx_ujian = paras14.index("UJIAN YANG DIJALANKAN")
+    idx_ujian_body = paras14.index("Sesi UAT dan PAT dijalankan selama dua minggu bersama pengguna akhir.")
+    idx_pengukuran = paras14.index("PENGUKURAN HASIL UJIAN")
+    idx_pengukuran_body = paras14.index("Dua isu Major berkaitan pengiraan susut nilai aset telah diselesaikan sepenuhnya.")
+    idx_lesson = paras14.index("LESSON LEARNED")
+    assert idx_ujian < idx_ujian_body < idx_pengukuran < idx_pengukuran_body < idx_lesson
+
+    # D14 5-column Pindaan Dokumen table column alignment
+    pindaan14 = next(
+        t for t in doc14.tables
+        if len(t.columns) == 5 and "seksyen" in t.rows[0].cells[1].text.lower()
+    )
+    row1 = [c.text.strip() for c in pindaan14.rows[1].cells]
+    assert row1 == [
+        "1.0",
+        "Keseluruhan",
+        "Penyediaan draf awal dokumen",
+        "22/12/2026",
+        "Bahagian Pengurusan Maklumat",
+    ]
+
+    # 2. D16 5-column Pindaan Dokumen table column alignment
+    init16 = krisa_server.init_krisa_doc(
+        template_code="D16",
+        doc_title="D16 - Dokumen Laporan Penamatan Ujian",
+        project_name="MyAset 2.0",
+        version="1.0",
+        agency_name="Bahagian Pengurusan Maklumat, Kementerian Digital",
+        doc_date="22/12/2026",
+    )
+    krisa_server.add_paragraph(
+        doc_id=init16["doc_id"],
+        text="Tiada lagi isu Critical atau Major yang tertunggak.",
+        target_section="HASIL UJIAN",
+    )
+    exp16 = krisa_server.export_krisa_doc(init16["doc_id"])
+    assert exp16["exported"] is True
+    doc16 = Document(str(official_store.resolve_export_file(exp16["filename"])))
+    pindaan16 = next(
+        t for t in doc16.tables
+        if len(t.columns) == 5 and "seksyen" in t.rows[0].cells[1].text.lower()
+    )
+    row1_16 = [c.text.strip() for c in pindaan16.rows[1].cells]
+    assert row1_16 == [
+        "1.0",
+        "Keseluruhan",
+        "Penyediaan draf awal dokumen",
+        "22/12/2026",
+        "Bahagian Pengurusan Maklumat",
+    ]
+
+
+def test_frontmatter_prioritization_and_example_block_stripping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify core body sections come first across D05/D06/D10/D12, admin sections excluded, and examples stripped."""
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+
+    frontmatter_set = {"definisi dan akronim", "akronim", "definisi", "sumber rujukan", "glosari", "keterangan dokumen"}
+    admin_set = {
+        "semakan dan pengesahan dokumen", "kawalan dokumen", "pindaan dokumen",
+        "kandungan", "senarai gambarajah", "senarai jadual", "lampiran", "penerimaan sistem",
+    }
+
+    for code in ("D05", "D06", "D10", "D12", "D16", "D18"):
+        master_path, _, _ = official_store.get_master_template_path(code)
+        raw_secs = krisa_server.extract_available_sections(Document(str(master_path)))
+        ordered = krisa_server.prioritize_sections_for_extraction(raw_secs)
+        assert ordered, f"{code} returned no prioritized sections"
+        assert ordered[0].lower() not in frontmatter_set, f"{code} front-matter appeared first: {ordered[:4]}"
+        assert not (set(s.lower() for s in ordered) & admin_set), f"{code} leaked admin section: {ordered}"
+
+    # D10: <Nyatakan ...> stripped when PIAWAIAN KOD SUMBER is populated
+    d10_id = krisa_server.init_krisa_doc("D10", "Dokumentasi Kod Sumber MyAset 2.0", project_name="MyAset 2.0")["doc_id"]
+    krisa_server.fill_krisa_sections(
+        doc_id=d10_id,
+        sections=[
+            {"target_section": "SKOP DOKUMEN", "text": "Skop merangkumi kod sumber Angular, FastAPI Python, dan Java Spring Boot."},
+            {"target_section": "PIAWAIAN KOD SUMBER", "text": "Empat ruang indentation, panjang baris maksimum 80 aksara, dan 20 peratus komen dalam baris."},
+        ],
+    )
+    exp10 = krisa_server.export_krisa_doc(d10_id)
+    assert exp10["exported"] is True
+    doc10_text = "\n".join(p.text for p in Document(str(official_store.resolve_export_file(exp10["filename"]))).paragraphs)
+    assert "<Nyatakan" not in doc10_text
+    assert "80 aksara" in doc10_text
+
+    # D12: 'Tempahan bilik mesyuarat' stripped when Item ujian is populated, and Penetapan Tahap Severity exposed
+    init12 = krisa_server.init_krisa_doc("D12", "Pelan Induk Pengujian MyAset 2.0", project_name="MyAset 2.0")
+    assert "Penetapan Tahap Severity" in init12["available_sections"]
+    krisa_server.fill_krisa_sections(
+        doc_id=init12["doc_id"],
+        sections=[
+            {"target_section": "Item ujian", "text": "Empat modul utama MyAset 2.0 termasuk Pendaftaran dan Peminjaman Aset."},
+            {"target_section": "Penetapan Tahap Severity", "text": "Tahap 1 Critical atau blocker, Tahap 2 Major, dan Tahap 3 Minor."},
+        ],
+    )
+    exp12 = krisa_server.export_krisa_doc(init12["doc_id"])
+    assert exp12["exported"] is True
+    doc12_text = "\n".join(p.text for p in Document(str(official_store.resolve_export_file(exp12["filename"]))).paragraphs)
+    assert "Tempahan bilik mesyuarat" not in doc12_text
+    assert "Tahap 1 Critical" in doc12_text
+
+    # D17: 'diedarkan pada disket' stripped when Log Masuk Sistem is populated
+    d17_id = krisa_server.init_krisa_doc("D17", "Manual Pengguna MyAset 2.0", project_name="MyAset 2.0")["doc_id"]
+    krisa_server.add_paragraph(
+        doc_id=d17_id,
+        text="Pengguna log masuk melalui Single Sign-On rasmi agensi.",
+        target_section="Log Masuk Sistem",
+    )
+    exp17 = krisa_server.export_krisa_doc(d17_id)
+    assert exp17["exported"] is True
+    doc17_text = "\n".join(p.text for p in Document(str(official_store.resolve_export_file(exp17["filename"]))).paragraphs)
+    assert "diedarkan pada disket" not in doc17_text.lower()
+    assert "Single Sign-On" in doc17_text
+
+
+def test_empty_placeholder_table_removal_preserves_protected_tables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify empty placeholder tables are stripped under populated sections (D01, D11) while protected tables stay."""
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+
+    # D11: populating Serahan removes its empty 5x4 placeholder table ('1.' + blank cells), keeps Semakan/Pengesahan
+    d11_id = krisa_server.init_krisa_doc("D11", "Laporan Ujian Sistem MyAset 2.0", project_name="MyAset 2.0")["doc_id"]
+    krisa_server.fill_krisa_sections(
+        doc_id=d11_id,
+        sections=[
+            {
+                "target_section": "Serahan",
+                "text": "Sebanyak 250 kes ujian dijalankan dan lulus 100 peratus pada ujian semula.",
+                "table": {
+                    "caption": "Ringkasan Ujian Sistem",
+                    "headers": ["Modul", "Status"],
+                    "rows": [["Pendaftaran Aset", "Lulus 100%"]],
+                },
+            }
+        ],
+    )
+    exp11 = krisa_server.export_krisa_doc(d11_id)
+    assert exp11["exported"] is True
+    doc11 = Document(str(official_store.resolve_export_file(exp11["filename"])))
+    tbl_texts_11 = [" ".join(c.text.strip() for r in t.rows for c in r.cells) for t in doc11.tables]
+    assert any("Disemak Oleh" in t for t in tbl_texts_11)
+    assert any("Disahkan Oleh" in t for t in tbl_texts_11)
+    assert any("Pendaftaran Aset" in t for t in tbl_texts_11)
+    assert not any("Status Pengujian (Lulus/Gagal)" in t and "Pendaftaran Aset" not in t for t in tbl_texts_11)
+
+    # D01: populating Pakej Kerja removes empty placeholder table, keeps Kawalan Dokumen & Semakan/Pengesahan
+    d01_id = krisa_server.init_krisa_doc("D01", "Pelan Pembangunan Sistem MyAset 2.0", project_name="MyAset 2.0")["doc_id"]
+    krisa_server.add_paragraph(
+        doc_id=d01_id,
+        text="Pakej kerja merangkumi empat modul utama sistem MyAset 2.0.",
+        target_section="Pakej Kerja",
+    )
+    exp01 = krisa_server.export_krisa_doc(d01_id)
+    assert exp01["exported"] is True
+    doc01 = Document(str(official_store.resolve_export_file(exp01["filename"])))
+    tbl_texts_01 = [" ".join(c.text.strip() for r in t.rows for c in r.cells) for t in doc01.tables]
+    assert any("Disemak Oleh" in t for t in tbl_texts_01)
+    assert any("Disahkan Oleh" in t for t in tbl_texts_01)
+    assert any("Ringkasan Pindaan" in t for t in tbl_texts_01)
+
+    # D18: PENERIMAAN SISTEM signature table remains intact
+    d18_id = krisa_server.init_krisa_doc("D18", "Laporan Serahan Sistem MyAset 2.0", project_name="MyAset 2.0")["doc_id"]
+    krisa_server.add_paragraph(
+        doc_id=d18_id,
+        text="Penjimatan kos penyelenggaraan sebanyak 30 peratus setahun.",
+        target_section="PENJIMATAN",
+    )
+    exp18 = krisa_server.export_krisa_doc(d18_id)
+    assert exp18["exported"] is True
+    doc18 = Document(str(official_store.resolve_export_file(exp18["filename"])))
+    tbl_texts_18 = [" ".join(c.text.strip() for r in t.rows for c in r.cells) for t in doc18.tables]
+    assert any("TANDATANGAN" in t.upper() for t in tbl_texts_18)
+
+
+def test_filename_dedup_acronym_glossary_and_new_dbp_rules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify filename deduplication, official acronym corrections, 15 new DBP terms, and date preposition fix."""
+    from linter import auto_normalize_dbp
+
+    # 1. Filename deduplication
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+
+    init01 = krisa_server.init_krisa_doc(
+        "D01",
+        "D01 - Dokumen Pelan Pembangunan Sistem (PPS)",
+        project_name="MyAset 2.0",
+    )
+    krisa_server.add_paragraph(init01["doc_id"], "Skop projek MyAset 2.0.", target_section="Skop Projek")
+    exp01 = krisa_server.export_krisa_doc(init01["doc_id"])
+    assert exp01["exported"] is True
+    assert exp01["filename"].startswith("D01_Dokumen_Pelan_Pembangunan_Sistem_PPS_")
+    assert not exp01["filename"].startswith("D01_D01")
+
+    # 2. Official acronym mis-expansion corrections
+    acr_in = (
+        "Pemetaan mengikut Data Dictionary Standard Approach, integrasi Sistem Maklumat Rakyat "
+        "dan Sistem Maklumat Kode Bajet, serta ujian pemboleh ubah."
+    )
+    acr_out, _ = auto_normalize_dbp(acr_in)
+    assert "Data Dictionary Sektor Awam" in acr_out
+    assert "Human Resource Management Information System (HRMIS)" in acr_out
+    assert "Integrated Government Financial and Management Accounting System (iGFMAS)" in acr_out
+    assert "Ujian Penerimaan Sementara" in acr_out
+
+    # 3. All 15 new DBP normalizations + date preposition fix
+    dbp_in = (
+        "Arsitektur dan kode mengikut metode rasmi dengan komentar, keakuratan, bagian, kontak, "
+        "penanganan ralat, mengevaluasi keperluan non-fungsional secara komplit, sejalan dengan "
+        "jadual yang dimulai di 22 Disember 2026 dan diuktik berdasarkan tahap keparikan."
+    )
+    dbp_out, _ = auto_normalize_dbp(dbp_in)
+    expected_terms = (
+        "Arkitektur", "kod", "kaedah", "komen", "ketepatan", "bahagian", "hubungan",
+        "pengendalian", "menilai", "bukan fungsian", "lengkap", "selari",
+        "dimulakan", "pada 22 Disember 2026", "disahkan", "keterukan",
+    )
+    for term in expected_terms:
+        assert term in dbp_out, f"Missing expected DBP term {term!r} in: {dbp_out!r}"
+    assert "di 22 Disember 2026" not in dbp_out
+
+
+def test_d14_keterangan_dokumen_frontmatter_stop_guard_and_hambatan_dbp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify filling Keterangan Dokumen in D14 stops before admin tables/labels and normalizes faktor hambatan."""
+    from linter import auto_normalize_dbp
+
+    # 1. DBP additions: faktor hambatan -> faktor penghalang, hambatan -> halangan
+    out_dbp, _ = auto_normalize_dbp("Faktor hambatan utama serta hambatan teknikal telah dikenal pasti.")
+    assert "Faktor penghalang utama" in out_dbp
+    assert "halangan teknikal" in out_dbp
+    assert "hambatan" not in out_dbp.lower()
+
+    # 2. D14 Keterangan Dokumen front-matter stop-guard
+    official_store = KrisaTemplateStore(
+        templates_dir=KRISA_DIR / "templates",
+        sessions_dir=tmp_path / "sessions",
+        exports_dir=tmp_path / "exports",
+    )
+    monkeypatch.setattr(krisa_server, "store", official_store)
+    monkeypatch.setenv("RSI_SERVICE_URL", "http://127.0.0.1:19999")
+
+    init14 = krisa_server.init_krisa_doc(
+        template_code="D14",
+        doc_title="D14 - Dokumen Laporan Ujian Penerimaan (UAT/PAT)",
+        project_name="MyAset 2.0",
+        version="1.0",
+        agency_name="Bahagian Pengurusan Maklumat, Kementerian Digital",
+        doc_date="22/12/2026",
+    )
+    doc_id = init14["doc_id"]
+    ket_text = "Dokumen ini merekodkan keputusan rasmi UAT dan PAT bagi sistem MyAset 2.0."
+    ujian_text = "Sesi UAT dan PAT dijalankan selama dua minggu bersama pengguna akhir."
+
+    krisa_server.fill_krisa_sections(
+        doc_id=doc_id,
+        sections=[
+            {"target_section": "Keterangan Dokumen", "text": ket_text},
+            {"target_section": "UJIAN YANG DIJALANKAN", "text": ujian_text},
+        ],
+    )
+    exp = krisa_server.export_krisa_doc(doc_id)
+    assert exp["exported"] is True, f"D14 export failed: {exp}"
+
+    doc14 = Document(str(official_store.resolve_export_file(exp["filename"])))
+    paras = [p.text.strip() for p in doc14.paragraphs if p.text.strip()]
+    paras_low = [p.lower() for p in paras]
+
+    # All 6 administrative front-matter labels must be preserved intact
+    for label in (
+        "dokumen disemak oleh",
+        "dokumen disahkan oleh",
+        "pindaan dokumen",
+        "kandungan",
+        "senarai gambarajah",
+        "senarai jadual",
+    ):
+        assert label in paras_low, f"Front-matter label {label!r} was stripped!"
+
+    # Keterangan Dokumen text must appear immediately after Keterangan Dokumen and BEFORE DOKUMEN DISEMAK OLEH / Pindaan Dokumen
+    idx_ket_hdr = paras_low.index("keterangan dokumen")
+    idx_ket_body = paras.index(ket_text)
+    idx_disemak = paras_low.index("dokumen disemak oleh")
+    idx_pindaan = paras_low.index("pindaan dokumen")
+    idx_ujian = paras_low.index("ujian yang dijalankan")
+    idx_ujian_body = paras.index(ujian_text)
+
+    assert idx_ket_hdr < idx_ket_body < idx_disemak < idx_pindaan < idx_ujian < idx_ujian_body

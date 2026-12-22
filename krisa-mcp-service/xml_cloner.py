@@ -52,6 +52,8 @@ _SKIP_AVAILABLE_SECTIONS = frozenset(
         "lampiran",
         "semakan dan pengesahan dokumen",
         "kawalan dokumen",
+        "pindaan dokumen",
+        "penerimaan sistem",
     }
 )
 
@@ -342,6 +344,11 @@ def _renumber_table_captions(body, style_map: Dict[str, str]) -> int:
     return count
 
 
+def _normalize_heading_text(text: str) -> str:
+    """Normalize heading text: strip leading/trailing whitespace, tabs, and NBSP, and collapse internal spaces."""
+    return re.sub(r"[\s\u00a0]+", " ", str(text or "")).strip()
+
+
 def _get_paragraph_text(p_el) -> str:
     return "".join(t.text or "" for t in p_el.findall(f".//{qn('w:t')}")).strip()
 
@@ -367,6 +374,78 @@ def _is_section_heading_style(style_name: str) -> bool:
         return True
     sl = s.lower()
     return sl.startswith("heading ") or bool(re.match(r"^style\d+$", sl))
+
+
+_LP_NON_HEADING_PREFIXES: Tuple[str, ...] = (
+    "seksyen ini",
+    "sub seksyen ini",
+    "perenggan ini",
+    "bahagian ini",
+    "contoh",
+    "sila rujuk",
+    "nyatakan",
+    "modul ",
+    "skala ",
+    "risiko ",
+    "kekangan adalah",
+    "skop ujian adalah",
+)
+
+_LP_SENTENCE_WORDS = frozenset(
+    {"adalah", "ialah", "merupakan", "menerangkan", "menyatakan", "boleh", "akan", "telah"}
+)
+
+
+def _is_section_heading_paragraph(p_el, style_map: Dict[str, str]) -> bool:
+    """
+    Detect whether a paragraph element is a real KRISA section heading.
+    Handles standard Heading 1-3 / Style1..9 as well as List Paragraph numbered headings
+    used by official JDN templates (e.g. ALL-CAPS main headings in D14 and sub-headings like
+    'Penetapan Tahap Severity' in D12).
+    """
+    style_name = _get_p_style_name(p_el, style_map)
+    if _is_section_heading_style(style_name):
+        return True
+    if style_name != "List Paragraph":
+        return False
+
+    raw_text = "".join(t.text or "" for t in p_el.findall(f".//{qn('w:t')}"))
+    if "\n" in raw_text or "<" in raw_text or ">" in raw_text:
+        return False
+    norm = _normalize_heading_text(raw_text)
+    if not norm or len(norm) < 3 or len(norm) > 80:
+        return False
+    if norm[-1] in ".:?!":
+        return False
+    low = norm.lower()
+    if any(low.startswith(pref) for pref in _LP_NON_HEADING_PREFIXES):
+        return False
+
+    p_pr = p_el.find(qn("w:pPr"))
+    has_num_pr = p_pr is not None and p_pr.find(qn("w:numPr")) is not None
+    if not has_num_pr:
+        return False
+
+    # D14 main headings: numbered ALL-CAPS List Paragraph (e.g. 'UJIAN YANG DIJALANKAN')
+    if norm.isupper() and any(ch.isalpha() for ch in norm):
+        return True
+
+    # Exclude D10 example bullets ('Nama sistem yang terlibat', or bullets followed by '<Nyatakan...>')
+    if low.endswith("yang terlibat"):
+        return False
+    nxt = p_el.getnext()
+    if nxt is not None and nxt.tag == qn("w:p"):
+        nxt_low = _get_paragraph_text(nxt).lower()
+        if "<nyatakan" in nxt_low or "<isytiharkan" in nxt_low:
+            return False
+
+    # D12/D16/D18 numbered sub-headings (e.g. 'Penetapan Tahap Severity', 'Isu-isu FAT yang dilaporkan')
+    words = norm.split()
+    if 1 <= len(words) <= 5 and not (set(w.lower() for w in words) & _LP_SENTENCE_WORDS):
+        if any(w[:1].isupper() for w in words):
+            return True
+
+    return False
 
 
 def _replace_paragraph_text_preserving_format(p_el, new_text: str) -> None:
@@ -412,10 +491,9 @@ def extract_available_sections(doc: Document) -> List[str]:
     for child in doc.element.body:
         if child.tag != qn("w:p"):
             continue
-        style_name = _get_p_style_name(child, style_map)
-        if not _is_section_heading_style(style_name):
+        if not _is_section_heading_paragraph(child, style_map):
             continue
-        text = _get_paragraph_text(child)
+        text = _normalize_heading_text(_get_paragraph_text(child))
         if not text:
             continue
         low = text.lower()
@@ -426,12 +504,31 @@ def extract_available_sections(doc: Document) -> List[str]:
     return sections
 
 
+def _split_agency_and_parent(agency_name: str, parent_agency: str = "") -> Tuple[str, str]:
+    """
+    Split 'Division, Parent Ministry' into (NAMA AGENSI, NAMA AGENSI INDUK)
+    so cover metadata does not duplicate both fields when a comma-separated hierarchy is passed.
+    """
+    clean_agency = str(agency_name or "2en Apps Sdn Bhd").strip() or "2en Apps Sdn Bhd"
+    clean_parent = str(parent_agency or "").strip()
+    if clean_parent:
+        return clean_agency, clean_parent
+    if "," in clean_agency:
+        left, right = clean_agency.rsplit(",", 1)
+        left_s = left.strip()
+        right_s = right.strip()
+        if left_s and right_s:
+            return left_s, right_s
+    return clean_agency, clean_agency
+
+
 def fill_official_cover_and_control(
     doc: Document,
     system_name: str,
     agency_name: str,
     doc_date: str,
     version: str,
+    parent_agency: str = "",
 ) -> None:
     """
     Fill official JDN cover page fields (NAMA SISTEM, cover metadata table)
@@ -439,7 +536,7 @@ def fill_official_cover_and_control(
     """
     body = doc.element.body
     clean_sys = str(system_name or "").strip()
-    clean_agency = str(agency_name or "2en Apps Sdn Bhd").strip() or "2en Apps Sdn Bhd"
+    sub_agency, main_agency = _split_agency_and_parent(agency_name, parent_agency)
     clean_date = str(doc_date or "").strip()
     clean_ver = str(version or "1.0").strip() or "1.0"
 
@@ -448,16 +545,19 @@ def fill_official_cover_and_control(
         if child.tag != qn("w:p"):
             continue
         txt = _get_paragraph_text(child)
-        low = txt.lower()
-        if low == "nama sistem" and clean_sys:
+        norm_low = _normalize_heading_text(txt).lower()
+        if (
+            norm_low == "nama sistem"
+            or norm_low.startswith("nama sistem (sertakan nama modul")
+        ) and clean_sys:
             _replace_paragraph_text_preserving_format(child, clean_sys)
-        elif low.startswith("(sertakan nama modul"):
+        elif norm_low.startswith("(sertakan nama modul"):
             _safe_remove_or_clear_paragraph(body, child)
 
     # 2. Cover metadata table (NAMA AGENSI, NAMA AGENSI INDUK, TARIKH DOKUMEN, VERSI DOKUMEN)
     cover_map = {
-        "nama agensi": clean_agency,
-        "nama agensi induk": clean_agency,
+        "nama agensi": sub_agency,
+        "nama agensi induk": main_agency,
         "tarikh dokumen": clean_date,
         "versi dokumen": clean_ver,
     }
@@ -507,18 +607,31 @@ def fill_official_cover_and_control(
             if p_pr.find(qn("w:pageBreakBefore")) is None:
                 _insert_ooxml_child_ordered(p_pr, OxmlElement("w:pageBreakBefore"), _PPR_ORDER)
 
-    # 3. Kawalan Dokumen table (No. Versi | Tarikh | Ringkasan Pindaan | Penyedia)
+    # 3. Kawalan Dokumen (4-col) / Pindaan Dokumen (5-col in D14 & D16) — mapped by header name
     for tbl in doc.tables:
         if len(tbl.rows) < 2 or len(tbl.columns) < 4:
             continue
-        hdr_texts = [(c.text or "").strip().lower() for c in tbl.rows[0].cells]
-        if any("versi" in h for h in hdr_texts) and any("pindaan" in h or "tarikh" in h for h in hdr_texts):
+        hdr_texts = [_normalize_heading_text(c.text or "").lower() for c in tbl.rows[0].cells]
+        if any("versi" in h for h in hdr_texts) and any(
+            "pindaan" in h or "perubahan" in h or "tarikh" in h for h in hdr_texts
+        ):
             for row in tbl.rows[1:]:
                 row_vals = [(c.text or "").strip() for c in row.cells]
                 if all(not v for v in row_vals):
-                    fill_vals = [clean_ver, clean_date, "Penyediaan draf awal dokumen", clean_agency]
-                    for idx, val in enumerate(fill_vals[: len(row.cells)]):
-                        _set_cell_text_preserving_existing_format(row.cells[idx]._tc, val)
+                    for idx, hdr in enumerate(hdr_texts[: len(row.cells)]):
+                        val = ""
+                        if "versi" in hdr:
+                            val = clean_ver
+                        elif "seksyen" in hdr:
+                            val = "Keseluruhan"
+                        elif "perubahan" in hdr or "pindaan" in hdr:
+                            val = "Penyediaan draf awal dokumen"
+                        elif "tarikh" in hdr:
+                            val = clean_date
+                        elif "penyedia" in hdr or "catatan" in hdr:
+                            val = sub_agency
+                        if val:
+                            _set_cell_text_preserving_existing_format(row.cells[idx]._tc, val)
                     break
             break
 
@@ -533,17 +646,16 @@ def _find_lampiran_el(body):
 
 def _find_section_heading_el(body, style_map: Dict[str, str], target_section: str):
     """Fuzzy/case-insensitive match for target_section against document headings."""
-    clean = str(target_section or "").strip().lower()
+    clean = _normalize_heading_text(target_section).lower()
     if not clean:
         return None
     headings: List[Tuple[str, object]] = []
     for child in body:
         if child.tag != qn("w:p"):
             continue
-        style_name = _get_p_style_name(child, style_map)
-        if not _is_section_heading_style(style_name):
+        if not _is_section_heading_paragraph(child, style_map):
             continue
-        txt = _get_paragraph_text(child)
+        txt = _normalize_heading_text(_get_paragraph_text(child))
         if txt:
             headings.append((txt.lower(), child))
 
@@ -571,8 +683,74 @@ def _find_section_heading_el(body, style_map: Dict[str, str], target_section: st
     return None
 
 
+_AI_PARAGRAPH_STYLES = frozenset({"KRISA_Body", "KRISA_Bullet", "KRISA_Note", "KRISA_Caption"})
+
+_PROTECTED_FRONTMATTER_LABELS = frozenset(
+    {
+        "butiran dokumen",
+        "dokumen disediakan oleh",
+        "dokumen disemak oleh",
+        "dokumen disahkan oleh",
+        "semakan dokumen",
+        "pengesahan dokumen",
+        "semakan dan pengesahan dokumen",
+        "kawalan dokumen",
+        "pindaan dokumen",
+        "kandungan",
+        "senarai gambarajah",
+        "senarai jadual",
+        "definisi dan akronim",
+        "sumber rujukan",
+    }
+)
+
+
+def _is_section_boundary_paragraph(p_el, style_map: Dict[str, str]) -> bool:
+    """Return True if p_el marks the boundary of a section (heading, LAMPIRAN, or front-matter label)."""
+    if _is_section_heading_paragraph(p_el, style_map):
+        return True
+    txt_low = _normalize_heading_text(_get_paragraph_text(p_el)).lower()
+    return txt_low == "lampiran" or txt_low in _PROTECTED_FRONTMATTER_LABELS
+
+
+_PLACEHOLDER_CELL_RE = re.compile(
+    r"^(?:\d+[.)]?|[ivxlcdm]+[.)]?|[a-z][.)]|[-–—_.…]+|<[^>]+>|jumlah|peratus|total|%|ya\s*/\s*tidak)$",
+    re.IGNORECASE,
+)
+
+
+def _is_empty_placeholder_table(tbl_el, style_map: Dict[str, str]) -> bool:
+    """
+    Return True if `tbl_el` is a pre-existing empty JDN placeholder table (data rows contain only
+    blanks, numbering like '1.'/'2.', or 'Jumlah'/'Peratus' labels with empty value cells).
+    Strictly excludes AI-cloned tables and protected cover/signature/control tables.
+    """
+    if _is_ai_cloned_table_el(tbl_el, style_map) or _is_protected_frontmatter_table(tbl_el):
+        return False
+    rows = tbl_el.findall(qn("w:tr"))
+    if not rows:
+        return True
+    data_rows = rows[1:] if len(rows) > 1 else rows
+    for tr in data_rows:
+        cell_texts = [
+            _normalize_heading_text("".join(t.text or "" for t in tc.findall(f".//{qn('w:t')}")))
+            for tc in tr.findall(qn("w:tc"))
+        ]
+        for ct in cell_texts:
+            if not ct:
+                continue
+            if not _PLACEHOLDER_CELL_RE.match(ct):
+                return False
+    return True
+
+
 def _strip_jdn_boilerplate_under_heading(body, heading_el, style_map: Dict[str, str]) -> int:
-    """Remove JDN instruction boilerplate paragraphs directly under a matched heading."""
+    """
+    Remove all pre-existing JDN instructional/template paragraphs and empty placeholder tables
+    directly under a matched heading (up to the next heading, LAMPIRAN, or sectPr), while
+    preserving previously inserted AI content (KRISA_* styles), AI-cloned tables, and
+    protected XML/tables (sectPr/drawing/page break, cover/signature/control tables).
+    """
     removed = 0
     children = list(body)
     try:
@@ -580,21 +758,31 @@ def _strip_jdn_boilerplate_under_heading(body, heading_el, style_map: Dict[str, 
     except ValueError:
         return 0
     for el in children[start_idx:]:
-        if el.tag == qn("w:tbl") or el.tag == qn("w:sectPr"):
+        if el.tag == qn("w:sectPr"):
             break
+        if el.tag == qn("w:tbl"):
+            if _is_protected_frontmatter_table(el):
+                break
+            if _is_empty_placeholder_table(el, style_map):
+                if el.getparent() is body:
+                    body.remove(el)
+                    removed += 1
+            continue
         if el.tag == qn("w:p"):
             style_name = _get_p_style_name(el, style_map)
-            if _is_section_heading_style(style_name):
+            txt = _normalize_heading_text(_get_paragraph_text(el))
+            if _is_section_boundary_paragraph(el, style_map):
                 break
-            low = _get_paragraph_text(el).lower()
-            if any(low.startswith(pref) for pref in JDN_BOILERPLATE_PREFIXES):
+            if style_name in _AI_PARAGRAPH_STYLES:
+                continue
+            if txt:
                 _safe_remove_or_clear_paragraph(body, el)
                 removed += 1
     return removed
 
 
 def _find_section_insertion_anchor(body, style_map: Dict[str, str], heading_el):
-    """Return the last content element under heading_el (before next heading/LAMPIRAN/sectPr)."""
+    """Return the last content element under heading_el (before next heading, protected table, front-matter label, LAMPIRAN, or sectPr)."""
     children = list(body)
     try:
         start_idx = children.index(heading_el) + 1
@@ -605,13 +793,14 @@ def _find_section_insertion_anchor(body, style_map: Dict[str, str], heading_el):
         if el.tag == qn("w:sectPr"):
             break
         if el.tag == qn("w:p"):
-            style_name = _get_p_style_name(el, style_map)
-            txt = _get_paragraph_text(el)
-            if _is_section_heading_style(style_name) or txt.lower() == "lampiran":
+            txt = _normalize_heading_text(_get_paragraph_text(el))
+            if _is_section_boundary_paragraph(el, style_map):
                 break
             if txt:
                 anchor = el
         elif el.tag == qn("w:tbl"):
+            if _is_protected_frontmatter_table(el):
+                break
             anchor = el
     return anchor
 
@@ -631,6 +820,66 @@ def _make_styled_p_el(doc: Document, text: str, style_name: str):
     r_el.append(t_el)
     p_el.append(r_el)
     return p_el
+
+
+def _clear_existing_ai_paragraphs_under_heading(body, heading_el, style_map: Dict[str, str]) -> int:
+    """Remove previously inserted AI paragraphs (KRISA_Body/Bullet/Note) under a heading to prevent retry repetition."""
+    removed = 0
+    children = list(body)
+    try:
+        start_idx = children.index(heading_el) + 1
+    except ValueError:
+        return 0
+    for el in children[start_idx:]:
+        if el.tag == qn("w:sectPr"):
+            break
+        if el.tag == qn("w:tbl") and _is_protected_frontmatter_table(el):
+            break
+        if el.tag == qn("w:p"):
+            style_name = _get_p_style_name(el, style_map)
+            if _is_section_boundary_paragraph(el, style_map):
+                break
+            if style_name in ("KRISA_Body", "KRISA_Bullet", "KRISA_Note"):
+                _safe_remove_or_clear_paragraph(body, el)
+                removed += 1
+    return removed
+
+
+def _has_duplicate_paragraph_under_heading(body, heading_el, style_map: Dict[str, str], norm_text: str) -> bool:
+    """Check if an identical normalized paragraph already exists directly under heading_el."""
+    children = list(body)
+    try:
+        start_idx = children.index(heading_el) + 1
+    except ValueError:
+        return False
+    for el in children[start_idx:]:
+        if el.tag == qn("w:sectPr"):
+            break
+        if el.tag == qn("w:tbl") and _is_protected_frontmatter_table(el):
+            break
+        if el.tag == qn("w:p"):
+            txt = _normalize_heading_text(_get_paragraph_text(el))
+            if _is_section_boundary_paragraph(el, style_map):
+                break
+            if txt.lower() == norm_text:
+                return True
+    return False
+
+
+def clear_section_ai_paragraphs(doc_path: str | Path, target_section: str) -> int:
+    """Clear previously inserted AI paragraphs under target_section before replacing section content."""
+    if not str(target_section or "").strip():
+        return 0
+    doc = Document(str(doc_path))
+    body = doc.element.body
+    style_map = _resolve_style_map(doc)
+    heading_el = _find_section_heading_el(body, style_map, target_section)
+    if heading_el is None:
+        return 0
+    removed = _clear_existing_ai_paragraphs_under_heading(body, heading_el, style_map)
+    if removed > 0:
+        doc.save(str(doc_path))
+    return removed
 
 
 def _insert_elements_in_section(
@@ -653,7 +902,7 @@ def _insert_elements_in_section(
         for el in elements:
             anchor.addnext(el)
             anchor = el
-        return _get_paragraph_text(heading_el)
+        return _normalize_heading_text(_get_paragraph_text(heading_el))
 
     lampiran_el = _find_lampiran_el(body)
     if lampiran_el is not None:
@@ -928,6 +1177,21 @@ def add_styled_paragraph(
 
     style_name = STYLE_ROLE_MAP[role]
     doc = Document(str(doc_path))
+    body = doc.element.body
+    style_map = _resolve_style_map(doc)
+    if target_section:
+        heading_el = _find_section_heading_el(body, style_map, target_section)
+        if heading_el is not None:
+            norm_clean = re.sub(r"\s+", " ", clean_text).strip().lower()
+            if _has_duplicate_paragraph_under_heading(body, heading_el, style_map, norm_clean):
+                return {
+                    "added": "paragraph",
+                    "skipped_duplicate": True,
+                    "style": style_name,
+                    "chars": len(clean_text),
+                    "matched_section": _normalize_heading_text(_get_paragraph_text(heading_el)),
+                    "auto_fixes": auto_fixes,
+                }
     p_el = _make_styled_p_el(doc, clean_text, style_name)
     matched = _insert_elements_in_section(doc, [p_el], target_section=target_section)
     doc.save(str(doc_path))
@@ -1193,13 +1457,58 @@ def clone_and_insert_figure(
     }
 
 
+_JDN_EXAMPLE_PARA_RE = re.compile(r"^\s*contoh\s+\S+", re.IGNORECASE)
+_JDN_SAMPLE_TABLE_MARKERS = (
+    "bahagian pengurusan perubahan",
+    "kkm",
+    "mampu",
+)
+
+
+def _is_ai_cloned_table_el(tbl_el, style_map: Dict[str, str]) -> bool:
+    for p_el in tbl_el.findall(f".//{qn('w:p')}"):
+        st = _get_p_style_name(p_el, style_map)
+        if st in ("KRISA_TableHeader", "KRISA_TableText"):
+            return True
+    return False
+
+
+def _is_protected_frontmatter_table(tbl_el) -> bool:
+    """Return True for cover metadata, Semakan/Pengesahan, Kawalan/Pindaan Dokumen, and signature tables."""
+    txt = " ".join(
+        (t.text or "") for t in tbl_el.findall(f".//{qn('w:t')}")
+    ).lower()
+    return any(
+        kw in txt
+        for kw in (
+            "nama agensi",
+            "tarikh dokumen",
+            "disediakan oleh",
+            "disemak oleh",
+            "disahkan oleh",
+            "dokumen disemak",
+            "dokumen disahkan",
+            "semakan dokumen",
+            "pengesahan dokumen",
+            "kawalan dokumen",
+            "ringkasan pindaan",
+            "senarai perubahan",
+            "pindaan dokumen",
+            "no. versi",
+            "tandatangan",
+            "penerimaan sistem",
+        )
+    )
+
+
 def strip_prototype_blocks(doc_path: str | Path, output_path: Optional[str | Path] = None) -> Path:
     """
-    Strip the master template's example table and example figure prototypes
-    before final export.
+    Strip the master template's example table/figure prototypes and leftover JDN
+    'Contoh ...' example tables (e.g. KKM / MAMPU sample tables) before final export.
     """
     doc = Document(str(doc_path))
     body = doc.element.body
+    style_map = _resolve_style_map(doc)
 
     for proto_caption in (PROTO_TABLE_CAPTION, PROTO_FIGURE_CAPTION):
         proto_tbl, proto_cap = _find_prototype_block(body, proto_caption)
@@ -1212,6 +1521,44 @@ def strip_prototype_blocks(doc_path: str | Path, output_path: Optional[str | Pat
     for p in list(doc.paragraphs):
         if PROTO_FIGURE_MARKER in (p.text or ""):
             p._element.getparent().remove(p._element)
+
+    # Strip leftover official JDN 'Contoh ...' example paragraphs and their adjacent non-AI example tables
+    children = list(body)
+    to_remove_tbls = set()
+    to_remove_paras = []
+    for idx, el in enumerate(children):
+        if el.tag == qn("w:p"):
+            st = _get_p_style_name(el, style_map)
+            if st in ("KRISA_Body", "KRISA_Bullet", "KRISA_Note", "KRISA_Caption"):
+                continue
+            txt = _get_paragraph_text(el)
+            if txt and _JDN_EXAMPLE_PARA_RE.match(txt) and len(txt) <= 120:
+                # Look ahead past empty paragraphs for an immediately following JDN example table
+                next_tbl = None
+                for nxt in children[idx + 1 :]:
+                    if nxt.tag == qn("w:tbl"):
+                        if not _is_ai_cloned_table_el(nxt, style_map) and not _is_protected_frontmatter_table(nxt):
+                            next_tbl = nxt
+                        break
+                    if nxt.tag == qn("w:p"):
+                        if _get_paragraph_text(nxt):
+                            break
+                        continue
+                    break
+                if next_tbl is not None:
+                    to_remove_paras.append(el)
+                    to_remove_tbls.add(next_tbl)
+        elif el.tag == qn("w:tbl"):
+            if not _is_ai_cloned_table_el(el, style_map) and not _is_protected_frontmatter_table(el):
+                tbl_txt = " ".join((t.text or "") for t in el.findall(f".//{qn('w:t')}")).lower()
+                if any(m in tbl_txt for m in _JDN_SAMPLE_TABLE_MARKERS):
+                    to_remove_tbls.add(el)
+
+    for p_el in to_remove_paras:
+        _safe_remove_or_clear_paragraph(body, p_el)
+    for tbl_el in to_remove_tbls:
+        if tbl_el.getparent() is body:
+            body.remove(tbl_el)
 
     dest = Path(output_path) if output_path else Path(doc_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1289,7 +1636,8 @@ def verify_docx_xml_integrity(
     # Check 4: Zero orphaned NAMA SISTEM on official cover pages
     if is_official:
         for p_el in body.findall(qn("w:p"))[:20]:
-            if _get_paragraph_text(p_el).lower() == "nama sistem":
+            norm_p = _normalize_heading_text(_get_paragraph_text(p_el)).lower()
+            if norm_p == "nama sistem" or norm_p.startswith("nama sistem (sertakan nama modul"):
                 errors.append("Placeholder muka hadapan 'NAMA SISTEM' belum diganti.")
                 break
 

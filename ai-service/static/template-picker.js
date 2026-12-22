@@ -45,6 +45,12 @@
     const state = {
       templates: [],
       activeTemplateId: "default",
+      activeMeta: {
+        template_id: "default",
+        label: "Default Template",
+        engine_type: "jinja2",
+        krisa_code: "",
+      },
       loaded: false,
       loading: false,
       userEmail: "",
@@ -58,6 +64,9 @@
     let statusEl = null;
     let previewBtnEl = null;
     let modalEl = null;
+    let expressSubmitting = false;
+
+    const ATTACHMENT_EXT_RE = /\.(vtt|txt|json|docx|pdf)\b/i;
 
     function getLang() {
       try {
@@ -547,8 +556,11 @@
       selectEl = document.createElement("select");
       selectEl.className = "plaud-tp-select";
       selectEl.addEventListener("change", function () {
-        saveActiveSelection(selectEl.value);
+        const nextId = String(selectEl.value || "default");
+        state.activeTemplateId = nextId;
+        state.activeMeta = getActiveTemplateMeta();
         updateEngineBadge();
+        saveActiveSelection(nextId);
       });
 
       engineBadgeEl = document.createElement("span");
@@ -579,6 +591,231 @@
       }
     }
 
+    // -----------------------------------------------------------------------
+    // Express Mode (Zero-Prompt Attachment Generation) — Strictly Agent 3 Only
+    // -----------------------------------------------------------------------
+
+    function extractKrisaCode(templateId, label) {
+      const mId = String(templateId || "").match(/krisa_(d\d{2})/i);
+      if (mId) return mId[1].toUpperCase();
+      const mLbl = String(label || "").match(/\b(D\d{2})\b/i);
+      if (mLbl) return mLbl[1].toUpperCase();
+      return "";
+    }
+
+    function getActiveTemplateMeta() {
+      // Always prefer the live <select> DOM value as source of truth so switching templates never needs a refresh
+      const liveId =
+        selectEl && selectEl.value ? String(selectEl.value) : String(state.activeTemplateId || "default");
+      state.activeTemplateId = liveId;
+
+      const tpl = state.templates.find(function (x) {
+        return x.id === liveId;
+      });
+      if (tpl) {
+        const cleanLabel = String(tpl.name || tpl.id || "Default Template").trim();
+        const engineType = String(tpl.engine_type || "jinja2").toLowerCase();
+        const meta = {
+          template_id: String(tpl.id || liveId),
+          label: cleanLabel,
+          engine_type: engineType,
+          krisa_code: extractKrisaCode(tpl.id || liveId, cleanLabel),
+        };
+        state.activeMeta = meta;
+        return meta;
+      }
+
+      let liveLabel = liveId || "Default Template";
+      let optionLooksKrisa = false;
+      if (selectEl && selectEl.selectedOptions && selectEl.selectedOptions[0]) {
+        const rawOpt = String(selectEl.selectedOptions[0].textContent || "").trim();
+        optionLooksKrisa = /^\[KRISA MCP\]/i.test(rawOpt);
+        const cleaned = rawOpt.replace(/^(\[KRISA MCP\]\s*|★\s*)/i, "").trim();
+        if (cleaned) liveLabel = cleaned;
+      }
+      const isKrisa =
+        optionLooksKrisa ||
+        /^krisa_/i.test(liveId) ||
+        (engineBadgeEl && engineBadgeEl.classList.contains("krisa"));
+      const fallbackMeta = {
+        template_id: liveId || "default",
+        label: liveLabel,
+        engine_type: isKrisa ? "krisa_mcp" : "jinja2",
+        krisa_code: extractKrisaCode(liveId, liveLabel),
+      };
+      state.activeMeta = fallbackMeta;
+      return fallbackMeta;
+    }
+
+    function buildExpressPrompt(meta) {
+      const safeLabel = (meta && meta.label) || "Default Template";
+      if (meta && meta.engine_type === "krisa_mcp") {
+        const code = (meta && meta.krisa_code) || "D01";
+        return (
+          '[EXPRESS MODE] Call generate_krisa_from_attachment(template_code="' +
+          code +
+          '") for "' +
+          safeLabel +
+          '" and output ONLY its returned markdown_response verbatim. Do not call any other tool.'
+        );
+      }
+      return (
+        '[EXPRESS MODE] Process the attached file and generate the document using the active template "' +
+        safeLabel +
+        '". Use ONLY facts from the attachment.'
+      );
+    }
+
+    function getComposerElements() {
+      const ta =
+        document.querySelector("main form textarea") ||
+        document.querySelector("form textarea");
+      const form = ta ? ta.closest("form") : null;
+      if (!ta || !form) return { ta: null, form: null, sendBtn: null };
+
+      const candidates = [
+        form.querySelector('button[data-testid="send-button"]'),
+        form.querySelector('button[type="submit"]'),
+        form.querySelector('button[aria-label*="send" i]'),
+        form.querySelector('button[aria-label*="hantar" i]'),
+      ];
+      let sendBtn = null;
+      for (let i = 0; i < candidates.length; i++) {
+        const btn = candidates[i];
+        if (!btn) continue;
+        if (barEl && barEl.contains(btn)) continue;
+        const testId = String(btn.getAttribute("data-testid") || "").toLowerCase();
+        const aria = String(btn.getAttribute("aria-label") || "").toLowerCase();
+        if (testId.indexOf("stop") !== -1 || /\bstop\b/.test(aria)) continue;
+        sendBtn = btn;
+        break;
+      }
+      return { ta: ta, form: form, sendBtn: sendBtn };
+    }
+
+    function hasReadyAttachment(form) {
+      if (!form) return false;
+
+      // 1. Ensure no file upload is still in progress inside the composer
+      const uploadIndicators = form.querySelectorAll(
+        '[role="progressbar"], .animate-spin, [aria-busy="true"], [data-uploading="true"]'
+      );
+      for (let i = 0; i < uploadIndicators.length; i++) {
+        if (barEl && barEl.contains(uploadIndicators[i])) continue;
+        return false;
+      }
+
+      // 2. Check explicit attachment/file-preview chip selectors in LibreChat composer
+      const chipNodes = form.querySelectorAll(
+        '[data-testid="file-preview"], [data-testid*="file-preview" i], [data-testid*="attachment" i], [data-testid*="file-chip" i], [data-testid*="file-item" i], .file-preview'
+      );
+      for (let j = 0; j < chipNodes.length; j++) {
+        if (barEl && barEl.contains(chipNodes[j])) continue;
+        return true;
+      }
+
+      // 3. Check remove-attachment buttons inside the composer form (e.g., LibreChat FileRow remove 'X' button)
+      const removeBtns = form.querySelectorAll(
+        'button[aria-label*="remove" i], button[aria-label*="delete" i], button[aria-label*="buang" i], button[title*="remove" i]'
+      );
+      for (let k = 0; k < removeBtns.length; k++) {
+        const rbtn = removeBtns[k];
+        if (barEl && barEl.contains(rbtn)) continue;
+        if (rbtn.disabled) continue;
+        return true;
+      }
+
+      // 4. Fallback: check non-input elements inside form for staged filename with supported extension
+      const textNodes = form.querySelectorAll("span, div, p, a");
+      for (let m = 0; m < textNodes.length; m++) {
+        const el = textNodes[m];
+        if (barEl && barEl.contains(el)) continue;
+        if (el.children && el.children.length > 0) continue;
+        const txt = String(el.textContent || "").trim();
+        if (txt && txt.length <= 180 && ATTACHMENT_EXT_RE.test(txt)) {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    function canTriggerExpressMode(ta, form) {
+      if (expressSubmitting) return false;
+      if (!isAgent3Active()) return false;
+      if (!state.mounted || !barEl || !document.body.contains(barEl)) return false;
+      if (!ta || !form) return false;
+      // Zero impact on normal prompts: only trigger when textarea is completely empty/whitespace
+      if (String(ta.value || "").trim() !== "") return false;
+      return hasReadyAttachment(form);
+    }
+
+    function setReactTextareaValue(ta, text) {
+      const desc = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        "value"
+      );
+      if (desc && typeof desc.set === "function") {
+        desc.set.call(ta, text);
+      } else {
+        ta.value = text;
+      }
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+
+    function runExpressSubmit(ta, form, sendBtn) {
+      expressSubmitting = true;
+      setTimeout(function () {
+        expressSubmitting = false;
+      }, 400);
+
+      const meta = getActiveTemplateMeta();
+      const promptText = buildExpressPrompt(meta);
+      setReactTextareaValue(ta, promptText);
+      console.debug("[2enAI TemplatePicker] Express Mode triggered", {
+        template_id: meta.template_id,
+        engine_type: meta.engine_type,
+      });
+
+      const flush =
+        typeof window.requestAnimationFrame === "function"
+          ? window.requestAnimationFrame
+          : function (cb) {
+              setTimeout(cb, 0);
+            };
+      flush(function () {
+        setTimeout(function () {
+          const live = getComposerElements();
+          const btn = live.sendBtn || sendBtn;
+          if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") {
+            btn.click();
+          } else if (form && typeof form.requestSubmit === "function") {
+            form.requestSubmit();
+          }
+        }, 0);
+      });
+    }
+
+    document.addEventListener(
+      "click",
+      function (e) {
+        if (expressSubmitting) return;
+        const { ta, form, sendBtn } = getComposerElements();
+        if (!sendBtn) return;
+        if (e.target !== sendBtn && !sendBtn.contains(e.target)) return;
+        if (sendBtn.disabled || sendBtn.getAttribute("aria-disabled") === "true") return;
+        if (!canTriggerExpressMode(ta, form)) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === "function") {
+          e.stopImmediatePropagation();
+        }
+        runExpressSubmit(ta, form, sendBtn);
+      },
+      true
+    );
+
     document.addEventListener(
       "keydown",
       function (e) {
@@ -586,7 +823,23 @@
           e.preventDefault();
           e.stopPropagation();
           closePreviewModal();
+          return;
         }
+        if (expressSubmitting) return;
+        if (e.key !== "Enter") return;
+        if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode === 229) {
+          return;
+        }
+        const { ta, form, sendBtn } = getComposerElements();
+        if (!ta || e.target !== ta) return;
+        if (!canTriggerExpressMode(ta, form)) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === "function") {
+          e.stopImmediatePropagation();
+        }
+        runExpressSubmit(ta, form, sendBtn);
       },
       true
     );

@@ -246,7 +246,7 @@
       inlineActionTranscribeVttDone: "Transcribed audio to VTT",
       inlineActionListFilesRunning: "Checking uploaded meeting files",
       inlineActionListFilesDone: "Checked uploaded meeting files",
-      inlineActionKrisaDocRunning: "Preparing KRISA document",
+      inlineActionKrisaDocRunning: "Preparing KRISA document...",
       inlineActionKrisaDocDone: "Prepared KRISA document",
       // Live Pending Job Hydration
       pendingJobQueued: "Your file is in queue (#{pos}) and will be processed in the background...",
@@ -529,7 +529,7 @@
       inlineActionTranscribeVttDone: "Audio telah ditranskripsi ke VTT",
       inlineActionListFilesRunning: "Menyemak fail mesyuarat yang dimuat naik",
       inlineActionListFilesDone: "Fail mesyuarat telah disemak",
-      inlineActionKrisaDocRunning: "Menyediakan dokumen KRISA",
+      inlineActionKrisaDocRunning: "Menyediakan dokumen KRISA...",
       inlineActionKrisaDocDone: "Dokumen KRISA telah disediakan",
       // Live Pending Job Hydration
       pendingJobQueued: "Fail anda berada dalam giliran (#{pos}) dan akan diproses di latar belakang...",
@@ -8276,9 +8276,201 @@
     updateInlineChatFlows();
   }
 
-  const INLINE_ACTION_RE = /\b(process_meeting_file|transcribe_audio_to_vtt|list_meeting_files|generate_with_template|generate_minutes_with_selected_template|krisa_mcp|list_krisa_templates|init_krisa_doc|add_heading|add_paragraph|clone_and_fill_table|clone_and_insert_figure|validate_krisa_doc|export_krisa_doc)(?:_action[a-zA-Z0-9_-]*)?\b/i;
+  const INLINE_ACTION_RE = /\b(process_meeting_file|transcribe_audio_to_vtt|list_meeting_files|generate_with_template|generate_minutes_with_selected_template|krisa_mcp|generate_krisa_from_attachment|read_recent_attachment|list_krisa_templates|init_krisa_doc|fill_krisa_sections|add_heading|add_paragraph|clone_and_fill_table|clone_and_insert_figure|validate_krisa_doc|export_krisa_doc)(?:_action[a-zA-Z0-9_-]*)?\b/i;
   const INLINE_RUNNING_RE = /\b(running|calling|executing|pending|processing)\b/i;
+  const INLINE_ERROR_RE = /\b(error|failed|blocked|gagal|disekat)\b/i;
   const INLINE_DONE_RE = /\b(used|finished|completed|called|done|ran)\b/i;
+  const krisaTurnTelemetry = new WeakMap();
+
+  const KRISA_TOOL_STEP_MAP = {
+    generate_krisa_from_attachment: {
+      key: "krisa_express",
+      en: "Generating grounded KRISA document from attachment",
+      bm: "Menjana dokumen KRISA berasaskan fail lampiran",
+    },
+    read_recent_attachment: {
+      key: "krisa_read",
+      en: "Reading attached source file",
+      bm: "Membaca fail sumber yang dilampirkan",
+    },
+    list_krisa_templates: {
+      key: "krisa_init",
+      en: "Loading KRISA template structure and metadata",
+      bm: "Memuatkan struktur dan metadata templat KRISA",
+    },
+    init_krisa_doc: {
+      key: "krisa_init",
+      en: "Loading KRISA template structure and metadata",
+      bm: "Memuatkan struktur dan metadata templat KRISA",
+    },
+    fill_krisa_sections: {
+      key: "krisa_draft",
+      en: "Drafting document sections",
+      bm: "Mendraf seksyen dokumen",
+    },
+    add_heading: {
+      key: "krisa_draft",
+      en: "Drafting document sections",
+      bm: "Mendraf seksyen dokumen",
+    },
+    add_paragraph: {
+      key: "krisa_draft",
+      en: "Drafting document sections",
+      bm: "Mendraf seksyen dokumen",
+    },
+    clone_and_fill_table: {
+      key: "krisa_draft",
+      en: "Drafting document sections",
+      bm: "Mendraf seksyen dokumen",
+    },
+    clone_and_insert_figure: {
+      key: "krisa_draft",
+      en: "Drafting document sections",
+      bm: "Mendraf seksyen dokumen",
+    },
+    validate_krisa_doc: {
+      key: "krisa_validate",
+      en: "Validating JDN structure and DBP compliance",
+      bm: "Mengesahkan struktur JDN dan pematuhan DBP",
+    },
+    export_krisa_doc: {
+      key: "krisa_export",
+      en: "Exporting official Word (.docx) document",
+      bm: "Mengeksport dokumen rasmi Word (.docx)",
+    },
+  };
+
+  function getOrCreateKrisaTurnState(turnEl) {
+    if (!turnEl) return null;
+    let st = krisaTurnTelemetry.get(turnEl);
+    if (!st) {
+      st = {
+        stepsByKey: new Map(),
+        order: [],
+        exportDone: false,
+        primaryTextNode: null,
+        primaryEl: null,
+      };
+      krisaTurnTelemetry.set(turnEl, st);
+    }
+    return st;
+  }
+
+  function recordObservedKrisaTool(turnEl, rawText, isRunning) {
+    const st = getOrCreateKrisaTurnState(turnEl);
+    if (!st) return;
+    const m = String(rawText || "").match(INLINE_ACTION_RE);
+    const toolName = m ? m[1].toLowerCase() : "";
+    const stepState = INLINE_ERROR_RE.test(rawText)
+      ? "error"
+      : isRunning
+      ? "running"
+      : "done";
+
+    const def = KRISA_TOOL_STEP_MAP[toolName];
+    if (def) {
+      if (!st.stepsByKey.has(def.key)) {
+        st.order.push(def.key);
+      }
+      st.stepsByKey.set(def.key, {
+        key: def.key,
+        en: def.en,
+        bm: def.bm,
+        state: stepState,
+      });
+      if ((toolName === "export_krisa_doc" || toolName === "generate_krisa_from_attachment") && stepState === "done") {
+        st.exportDone = true;
+      }
+    } else if (toolName === "krisa_mcp" && st.order.length === 0) {
+      // Generic server-level label observed before specific tool name appears
+      st.order.push("krisa_init");
+      st.stepsByKey.set("krisa_init", {
+        key: "krisa_init",
+        en: "Loading KRISA template structure and metadata",
+        bm: "Memuatkan struktur dan metadata templat KRISA",
+        state: stepState,
+      });
+    }
+  }
+
+  function isTurnCurrentlyStreaming(turnEl) {
+    if (!turnEl) return false;
+    // Check if any spinner exists inside this turn outside our own drawer
+    const spinners = turnEl.querySelectorAll(".animate-spin, [aria-busy='true']");
+    for (let i = 0; i < spinners.length; i++) {
+      if (!spinners[i].closest('[data-plaud-inline-flow="true"]')) return true;
+    }
+    // Check if LibreChat's Stop button is active AND this is the latest assistant message turn
+    const stopBtn = document.querySelector(
+      'button[data-testid="stop-button"], button[aria-label*="stop generating" i]'
+    );
+    if (!stopBtn) return false;
+    const chatMain = document.querySelector("main");
+    if (!chatMain) return false;
+    const allTurns = chatMain.querySelectorAll('.message-render, [data-message-id], [data-testid="message-item"], article');
+    if (allTurns.length > 0 && allTurns[allTurns.length - 1] === turnEl) {
+      return true;
+    }
+    return false;
+  }
+
+  function resolveDynamicKrisaTurnState(hostEl) {
+    const turnEl = getMessageTurnContainer(hostEl);
+    const st = turnEl ? krisaTurnTelemetry.get(turnEl) : null;
+    const hasDocxLink = Boolean(
+      turnEl && turnEl.querySelector('a[href*="/api/v1/krisa/files/"][href*=".docx" i]')
+    );
+    const streaming = isTurnCurrentlyStreaming(turnEl);
+
+    const steps = [];
+    let anyStepRunning = false;
+    if (st && st.order.length > 0) {
+      st.order.forEach((k) => {
+        const entry = st.stepsByKey.get(k);
+        if (!entry) return;
+        if (entry.state === "running") anyStepRunning = true;
+        steps.push({ key: entry.key, en: entry.en, bm: entry.bm, state: entry.state });
+      });
+    } else {
+      steps.push({
+        key: "krisa_init",
+        en: "Loading KRISA template structure and metadata",
+        bm: "Memuatkan struktur dan metadata templat KRISA",
+        state: streaming ? "running" : "done",
+      });
+    }
+
+    const exportDone = Boolean((st && st.exportDone) || hasDocxLink);
+    const isRunning = Boolean(anyStepRunning || (streaming && !exportDone));
+
+    // Strict Completion Rule: NEVER append ready step until export_krisa_doc completed or .docx link rendered
+    if (exportDone && !isRunning) {
+      if (!steps.some((s) => s.key === "krisa_export")) {
+        steps.push({
+          key: "krisa_export",
+          en: "Exporting official Word (.docx) document",
+          bm: "Mengeksport dokumen rasmi Word (.docx)",
+          state: "done",
+        });
+      }
+      steps.push({
+        key: "krisa_done",
+        en: "KRISA Word (.docx) document is ready",
+        bm: "Dokumen rasmi Word (.docx) KRISA telah siap",
+        state: "done",
+      });
+    }
+
+    // Keep primary turn header label in sync with live running vs completed state
+    if (st && st.primaryTextNode && st.primaryTextNode.isConnected) {
+      const nextHeader = getInlineActionLabel("krisa_doc", isRunning);
+      if (nextHeader && st.primaryTextNode.nodeValue !== nextHeader) {
+        st.primaryTextNode.nodeValue = nextHeader;
+      }
+    }
+
+    return { steps, isRunning, exportDone };
+  }
   const CONVO_SUMMARIZED_RE = /^\s*conversation\s+summarized\s*$/i;
   const FLOW_CACHE_STORAGE_KEY = "plaud_flow_steps_cache_v1";
   const FLOW_CACHE_MAX_JOBS = 30;
@@ -8375,8 +8567,11 @@
     if (matched === "list_meeting_files") return "list_files";
     if (
       matched === "krisa_mcp" ||
+      matched === "generate_krisa_from_attachment" ||
+      matched === "read_recent_attachment" ||
       matched === "list_krisa_templates" ||
       matched === "init_krisa_doc" ||
+      matched === "fill_krisa_sections" ||
       matched === "add_heading" ||
       matched === "add_paragraph" ||
       matched === "clone_and_fill_table" ||
@@ -8407,45 +8602,11 @@
 
   function getInlineActionFallbackSteps(kind, isRunning = true) {
     if (kind === "krisa_doc") {
-      if (isRunning) {
-        return [
-          {
-            key: "krisa_init",
-            en: "Loading KRISA template structure and metadata",
-            bm: "Memuatkan struktur dan metadata templat KRISA",
-          },
-          {
-            key: "krisa_draft",
-            en: "Drafting document sections and business requirements",
-            bm: "Mendraf seksyen dokumen dan keperluan bisnes",
-          },
-        ];
-      }
       return [
         {
           key: "krisa_init",
           en: "Loading KRISA template structure and metadata",
           bm: "Memuatkan struktur dan metadata templat KRISA",
-        },
-        {
-          key: "krisa_draft",
-          en: "Drafting document sections and business requirements",
-          bm: "Mendraf seksyen dokumen dan keperluan bisnes",
-        },
-        {
-          key: "krisa_validate",
-          en: "Validating JDN structure and DBP Bahasa Melayu compliance",
-          bm: "Mengesahkan struktur JDN dan pematuhan Bahasa Melayu DBP",
-        },
-        {
-          key: "krisa_export",
-          en: "Exporting official Word (.docx) document",
-          bm: "Mengeksport dokumen rasmi Word (.docx)",
-        },
-        {
-          key: "krisa_done",
-          en: "KRISA Word (.docx) document is ready",
-          bm: "Dokumen rasmi Word (.docx) KRISA telah siap",
         },
       ];
     }
@@ -8496,9 +8657,10 @@
       };
     }
     if (kind === "krisa_doc") {
+      const dyn = resolveDynamicKrisaTurnState(hostEl);
       return {
-        id: hostEl?.dataset?.plaudInlineId || "krisa-doc-done",
-        flow_steps: getInlineActionFallbackSteps("krisa_doc", false),
+        id: hostEl?.dataset?.plaudInlineId || "krisa-doc-live",
+        flow_steps: dyn.steps,
       };
     }
 
@@ -8723,7 +8885,12 @@
       let renderSteps = null;
       let renderRunning = isRowRunning;
 
-      if (boundJobId && active && String(active.id) === boundJobId) {
+      if (kind === "krisa_doc") {
+        const dyn = resolveDynamicKrisaTurnState(host);
+        renderSteps = dyn.steps;
+        renderRunning = dyn.isRunning;
+        host.dataset.plaudActionRunning = dyn.isRunning ? "1" : "0";
+      } else if (boundJobId && active && String(active.id) === boundJobId) {
         renderSteps = Array.isArray(active.flow_steps) && active.flow_steps.length > 0
           ? active.flow_steps
           : getInlineActionFallbackSteps(kind, true);
@@ -8770,22 +8937,70 @@
     });
   }
 
+  const INLINE_CHAT_EXCLUDE_SELECTOR = [
+    "nav",
+    "aside",
+    "header",
+    "form",
+    "input",
+    "textarea",
+    "select",
+    "script",
+    "style",
+    "code",
+    "pre",
+    "[role='dialog']",
+    "[role='alertdialog']",
+    "[role='menu']",
+    "[role='menuitem']",
+    "[role='listbox']",
+    "[role='combobox']",
+    "[data-radix-popper-content-wrapper]",
+    "[data-testid*='nav']",
+    "[data-testid*='sidebar']",
+    "[data-testid*='agent-builder']",
+    "#plaud-a2ui-panel",
+    "#plaud-queue-panel",
+    "#plaud-agent3-template-picker",
+    "[data-plaud-inline-flow='true']",
+    ".sr-only",
+    "[data-testid='activity-phase-announcer']",
+    "[aria-hidden='true']",
+    "[data-testid='activity-phase-panel']",
+    "[data-testid='tool-call-group-panel']",
+    "[data-fold-panel]",
+    ".plaud-doc-card",
+    ".plaud-vtt-card",
+    "[data-plaud-doc-card]",
+    "[data-plaud-vtt-card]",
+  ].join(", ");
+
+  const CHAT_MESSAGE_SCOPE_SELECTOR =
+    '.message-render, [data-message-id], [data-testid="message-item"], article, [data-testid="tool-call"], [data-testid="activity-phase-card"], [data-fold-root]';
+
+  function isInsideChatMessageThread(el) {
+    if (!el || typeof el.closest !== "function") return false;
+    if (!el.closest("main")) return false;
+    if (el.closest(INLINE_CHAT_EXCLUDE_SELECTOR)) return false;
+    return Boolean(el.closest(CHAT_MESSAGE_SCOPE_SELECTOR));
+  }
+
   function enhanceInlineToolCalls() {
     if (!document.body) return;
     deduplicateInlineFlowHosts();
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const chatRoot = document.querySelector("main");
+    if (!chatRoot) {
+      updateInlineChatFlows();
+      return;
+    }
+    const walker = document.createTreeWalker(chatRoot, NodeFilter.SHOW_TEXT);
     const matches = [];
     let textNode = walker.nextNode();
     while (textNode) {
       const val = textNode.nodeValue || "";
       if (val.length > 0 && val.length < 240 && INLINE_ACTION_RE.test(val)) {
         const parentEl = textNode.parentElement;
-        if (
-          parentEl &&
-          !parentEl.closest(
-            "#plaud-a2ui-panel, #plaud-queue-panel, [data-plaud-inline-flow='true'], .sr-only, [data-testid='activity-phase-announcer'], [aria-hidden='true'], [data-testid='activity-phase-panel'], [data-testid='tool-call-group-panel'], [data-fold-panel], .plaud-doc-card, .plaud-vtt-card, [data-plaud-doc-card], [data-plaud-vtt-card], script, style, textarea, input, code, pre"
-          )
-        ) {
+        if (parentEl && isInsideChatMessageThread(parentEl)) {
           matches.push({ textNode, parentEl, rawVal: val });
         }
       }
@@ -8804,6 +9019,10 @@
       const kind = detectInlineActionKind(rawVal);
       if (!kind) return;
       const isRunning = INLINE_RUNNING_RE.test(rawVal) || (!INLINE_DONE_RE.test(rawVal) && /_action/i.test(rawVal));
+      const msgTurn = getMessageTurnContainer(parentEl);
+      if (kind === "krisa_doc" && msgTurn) {
+        recordObservedKrisaTool(msgTurn, rawVal, isRunning);
+      }
       const cleanLabel = getInlineActionLabel(kind, isRunning);
       const ownerBtn = parentEl.closest("button");
       const alreadyLabeledInBtn = ownerBtn
@@ -8814,11 +9033,17 @@
         parentEl.setAttribute("aria-hidden", "true");
       } else if (cleanLabel) {
         tNode.nodeValue = cleanLabel;
+        if (kind === "krisa_doc" && msgTurn) {
+          const kState = getOrCreateKrisaTurnState(msgTurn);
+          if (kState && !kState.primaryTextNode) {
+            kState.primaryTextNode = tNode;
+            kState.primaryEl = parentEl;
+          }
+        }
       }
       parentEl.dataset.plaudActionKind = kind;
       parentEl.dataset.plaudActionRunning = isRunning ? "1" : "0";
 
-      const msgTurn = getMessageTurnContainer(parentEl);
       const anchorBlock = findOutermostToolCallBlock(parentEl, msgTurn);
       if (!anchorBlock || !anchorBlock.parentElement) return;
       if (anchorBlock.closest(".plaud-doc-card, .plaud-vtt-card, [data-plaud-doc-card], [data-plaud-vtt-card]")) return;
@@ -8872,7 +9097,7 @@
     });
 
     // Also hide raw "Conversation summarized" dividers inside KRISA turns that already have a Processing steps timeline
-    document.querySelectorAll('[data-plaud-inline-flow="true"][data-plaud-action-kind="krisa_doc"]').forEach((krisaHost) => {
+    chatRoot.querySelectorAll('[data-plaud-inline-flow="true"][data-plaud-action-kind="krisa_doc"]').forEach((krisaHost) => {
       const turn = getMessageTurnContainer(krisaHost);
       if (!turn) return;
       const turnWalker = document.createTreeWalker(turn, NodeFilter.SHOW_TEXT);
