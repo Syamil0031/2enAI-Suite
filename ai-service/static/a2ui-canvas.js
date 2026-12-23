@@ -12302,7 +12302,7 @@
       if (!window.__plaudGovHubLoaded && !document.getElementById("plaud-gov-hub-script")) {
         const script = document.createElement("script");
         script.id = "plaud-gov-hub-script";
-        script.src = `${API_BASE}/static/governance-hub.js?v=20261218b`;
+        script.src = `${API_BASE}/static/governance-hub.js?v=20261223a`;
         script.async = true;
         (document.head || document.documentElement).appendChild(script);
       }

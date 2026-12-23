@@ -266,6 +266,70 @@ class TestAutoRedactPDF(unittest.TestCase):
         )
         self.assertEqual(r_nonpdf.status_code, 400)
 
+    def test_4_table_cell_bank_accounts_wrapped_emails_and_false_positive_guard(self):
+        """Regression test for narrow PDF table cells:
+        - Bank account digits followed by bank name on next line: 114012345678 / (Maybank) & 7012345678 / (CIMB Bank)
+        - Line-wrapped email across 2 lines: ahmad.faisal@contoh- / syarikat.com.my
+        - False-positive guard: normal reference numbers and dates without bank context remain intact.
+        """
+        from pdf_redactor import redact_pdf_file
+
+        doc = fitz.open()
+        page = doc.new_page(width=595, height=842)
+        table_lines = [
+            "DOKUMEN AWAM MESYUARAT 2026",
+            "Tarikh Mesyuarat: 2026-12-23",
+            "No. Rujukan Fail: 202604019999",
+            "No. Akaun Bank",
+            "114012345678",
+            "(Maybank)",
+            "7012345678",
+            "(CIMB Bank)",
+            "E-mel Pegawai",
+            "ahmad.faisal@contoh-",
+            "syarikat.com.my",
+        ]
+        y = 72
+        for line in table_lines:
+            page.insert_text((50, y), line, fontsize=11)
+            y += 20
+        in_pdf = self.tmp_path / "table_regression_in.pdf"
+        out_pdf = self.tmp_path / "table_regression_out.pdf"
+        doc.save(str(in_pdf))
+        doc.close()
+
+        active_rules = {
+            "builtin": {
+                "mykad_ic": True,
+                "bank_account": True,
+                "phone_my": True,
+                "email": True,
+                "address_my": True,
+            },
+            "custom_rules": [],
+        }
+        result = redact_pdf_file(str(in_pdf), str(out_pdf), active_rules)
+        self.assertTrue(result["verified_text_scrubbed"])
+        self.assertGreaterEqual(result["counts_by_rule"].get("bank_account", 0), 2)
+        self.assertGreaterEqual(result["counts_by_rule"].get("email", 0), 1)
+
+        with fitz.open(str(out_pdf)) as verify_doc:
+            scrubbed_text = "\n".join(p.get_text("text") for p in verify_doc)
+
+        # Sensitive table-cell values MUST be permanently removed
+        for secret in (
+            "114012345678",
+            "7012345678",
+            "ahmad.faisal@contoh-",
+            "syarikat.com.my",
+        ):
+            self.assertNotIn(secret, scrubbed_text, f"Sensitive table value '{secret}' leaked!")
+
+        # Safe anchor text, date, and non-bank reference number MUST remain intact
+        self.assertIn("DOKUMEN AWAM MESYUARAT 2026", scrubbed_text)
+        self.assertIn("2026-12-23", scrubbed_text)
+        self.assertIn("202604019999", scrubbed_text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

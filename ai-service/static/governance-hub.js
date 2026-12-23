@@ -2034,8 +2034,7 @@
           prevToggle.className = "plaud-gov-btn plaud-gov-btn-sm";
           prevToggle.textContent = tr("redactPreviewBtn");
           prevToggle.addEventListener("click", function () {
-            state.redactPreviewOpen = !state.redactPreviewOpen;
-            renderPanelBody();
+            openRedactPreviewModal(res);
           });
 
           const dlLink = document.createElement("a");
@@ -2048,14 +2047,6 @@
 
           actRow.append(prevToggle, dlLink);
           resBox.append(badgeRow, actRow);
-
-          if (state.redactPreviewOpen && res.pdf_download_url) {
-            const iframe = document.createElement("iframe");
-            iframe.src = res.pdf_download_url;
-            iframe.style.cssText =
-              "width:100%;height:360px;border:1px solid var(--gov-border);border-radius:8px;background:#ffffff;";
-            resBox.appendChild(iframe);
-          }
 
           toolCard.appendChild(resBox);
         }
@@ -4072,11 +4063,89 @@
       true
     );
 
+    let redactPreviewModalEl = null;
+
+    function closeRedactPreviewModal() {
+      state.redactPreviewOpen = false;
+      if (redactPreviewModalEl) {
+        redactPreviewModalEl.remove();
+        redactPreviewModalEl = null;
+      }
+    }
+
+    function openRedactPreviewModal(res) {
+      if (!res || !res.pdf_download_url) return;
+      state.redactPreviewOpen = true;
+      const baseUrl = String(res.pdf_download_url);
+      const inlineUrl = baseUrl + (baseUrl.indexOf("?") >= 0 ? "&inline=1" : "?inline=1");
+
+      if (!redactPreviewModalEl) {
+        redactPreviewModalEl = document.createElement("div");
+        redactPreviewModalEl.className = "plaud-gov-modal-overlay";
+        redactPreviewModalEl.setAttribute("data-redact-preview-modal", "true");
+        redactPreviewModalEl.addEventListener("click", function (e) {
+          if (e.target === redactPreviewModalEl) closeRedactPreviewModal();
+        });
+        document.body.appendChild(redactPreviewModalEl);
+      }
+      applyThemeClass(redactPreviewModalEl);
+      redactPreviewModalEl.textContent = "";
+
+      const box = document.createElement("div");
+      box.className = "plaud-gov-preview-box";
+      box.style.cssText = "width:min(960px, 94vw);height:min(86vh, 840px);display:flex;flex-direction:column;";
+
+      const hdr = document.createElement("div");
+      hdr.className = "plaud-gov-header";
+      const t = document.createElement("div");
+      t.className = "plaud-gov-title";
+      t.textContent = tr("redactPreviewBtn") + (res.filename ? " — " + res.filename : "");
+
+      const hdrActions = document.createElement("div");
+      hdrActions.style.cssText = "display:flex;align-items:center;gap:8px;";
+
+      const openTabLink = document.createElement("a");
+      openTabLink.className = "plaud-gov-btn plaud-gov-btn-sm";
+      openTabLink.style.textDecoration = "none";
+      openTabLink.href = inlineUrl;
+      openTabLink.target = "_blank";
+      openTabLink.rel = "noopener noreferrer";
+      openTabLink.textContent = tr("openNewTab");
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "plaud-gov-close";
+      closeBtn.setAttribute("aria-label", tr("close"));
+      closeBtn.textContent = "✕";
+      closeBtn.addEventListener("click", closeRedactPreviewModal);
+
+      hdrActions.append(openTabLink, closeBtn);
+      hdr.append(t, hdrActions);
+
+      const frameWrap = document.createElement("div");
+      frameWrap.style.cssText = "flex:1;min-height:0;background:#ffffff;display:flex;";
+
+      const iframe = document.createElement("iframe");
+      iframe.src = inlineUrl;
+      iframe.title = res.filename || "Redacted PDF Preview";
+      iframe.style.cssText = "width:100%;height:100%;border:none;background:#ffffff;";
+      frameWrap.appendChild(iframe);
+
+      box.append(hdr, frameWrap);
+      redactPreviewModalEl.appendChild(box);
+    }
+
     // Escape key dismissal: close Edit modal / PIN modal / Preview modal first, then Governance Hub
     document.addEventListener(
       "keydown",
       function (e) {
         if (e.key !== "Escape") return;
+        if (redactPreviewModalEl || state.redactPreviewOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeRedactPreviewModal();
+          return;
+        }
         if (editModalEl || state.editTemplate) {
           e.preventDefault();
           e.stopPropagation();

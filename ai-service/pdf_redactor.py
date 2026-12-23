@@ -29,6 +29,15 @@ class PDFRedactionError(Exception):
         self.status_code = status_code
 
 
+_BANK_NAME_KW = (
+    r"(?:maybank|cimb|rhb|public\s+bank|hong\s+leong|ambank|bsn|"
+    r"bank\s+islam|bank\s+rakyat|ocbc|uob|hsbc|affin|alliance|muamalat|bimb)"
+)
+_BANK_CONTEXT_KW = rf"(?:akaun|account|acct|bank|{_BANK_NAME_KW})"
+_BANK_ACCOUNT_NUM = r"(?:\d{10,16}|\d{4}[-\s]\d{4}[-\s]\d{4,6})"
+_MYKAD_RE = re.compile(r"^\d{6}-\d{2}-\d{4}$")
+_PHONE_LIKE_RE = re.compile(r"^(?:\+?60|01\d)[-\s.]?\d{7,8}$")
+
 # Built-in Malaysian PII regexes: tuple of (compiled_regex, capture_group_index)
 _BUILTIN_PATTERNS: Dict[str, List[Tuple[re.Pattern, int]]] = {
     "mykad_ic": [
@@ -41,10 +50,17 @@ _BUILTIN_PATTERNS: Dict[str, List[Tuple[re.Pattern, int]]] = {
         ),
     ],
     "bank_account": [
+        # Bank/account keyword BEFORE the account number (same line or adjacent line/header)
         (
             re.compile(
-                r"(?i)(?:akaun|account|acct|maybank|cimb|rhb|public\s+bank|bank\s+islam|bsn|hong\s+leong|ambank|bimb)"
-                r"[^\n\r]{0,35}?\b(\d{10,16}|\d{4}[-\s]\d{4}[-\s]\d{4,6})\b"
+                rf"(?i)\b{_BANK_CONTEXT_KW}\b[\s\S]{{0,80}}?(?<!\d)(?<!\+)({_BANK_ACCOUNT_NUM})(?!\d)"
+            ),
+            1,
+        ),
+        # Bank name AFTER the account number (same line or immediately following line, e.g. 114012345678\n(Maybank))
+        (
+            re.compile(
+                rf"(?i)(?<!\d)(?<!\+)({_BANK_ACCOUNT_NUM})(?!\d)[ \t()/:,-]{{0,15}}(?:\r?\n[ \t()/:,-]{{0,15}})?\b{_BANK_NAME_KW}\b"
             ),
             1,
         ),
@@ -59,7 +75,13 @@ _BUILTIN_PATTERNS: Dict[str, List[Tuple[re.Pattern, int]]] = {
         ),
     ],
     "email": [
-        (re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"), 0),
+        # Supports standard emails and line-wrapped emails in narrow table cells (e.g. ahmad@contoh-\nsyarikat.com.my)
+        (
+            re.compile(
+                r"\b[A-Za-z0-9._%+\-]+@(?:[A-Za-z0-9.\-]|(?<=[@.\-])\s*\r?\n\s*)+\.[A-Za-z]{2,}\b"
+            ),
+            0,
+        ),
     ],
     "address_my": [
         (
@@ -108,8 +130,13 @@ def _find_matches_for_page(
         for pat, grp_idx in pattern_list:
             for m in pat.finditer(page_text):
                 val = (m.group(grp_idx) or "").strip()
-                if val:
-                    matches.append((rule_key, val))
+                if not val:
+                    continue
+                if rule_key == "bank_account" and (
+                    _MYKAD_RE.match(val) or _PHONE_LIKE_RE.match(val)
+                ):
+                    continue
+                matches.append((rule_key, val))
 
     custom_list = active_rules.get("custom_rules") if isinstance(active_rules, dict) else []
     if isinstance(custom_list, list):
@@ -193,19 +220,28 @@ def redact_pdf_file(
                     continue
                 seen_rule_text.add((rule_key, match_text))
 
-                quads = page.search_for(match_text, quads=True)
-                if not quads and ("\n" in match_text or len(match_text) > 40):
-                    # Fallback for multi-line wrapped matches (e.g., addresses)
-                    sub_chunks = [c.strip() for c in re.split(r"[\r\n]+|,\s*", match_text) if c.strip()]
+                if "\n" in match_text or "\r" in match_text:
+                    # Multi-line wrapped match (e.g., wrapped email or address in narrow table cell):
+                    # search and redact every non-empty line segment (flags=0 disables dehyphenation
+                    # so trailing hyphens like "ahmad.faisal@contoh-" match verbatim).
+                    sub_chunks = [c.strip() for c in re.split(r"[\r\n]+", match_text) if c.strip()]
                     quads = []
                     for chunk in sub_chunks:
-                        quads.extend(page.search_for(chunk, quads=True))
+                        quads.extend(page.search_for(chunk, quads=True, flags=0))
+                else:
+                    quads = page.search_for(match_text, quads=True, flags=0)
+                    if not quads and len(match_text) > 40:
+                        # Fallback for long matches (e.g., addresses)
+                        sub_chunks = [c.strip() for c in re.split(r",\s*", match_text) if c.strip()]
+                        quads = []
+                        for chunk in sub_chunks:
+                            quads.extend(page.search_for(chunk, quads=True, flags=0))
                 if not quads:
                     # Fallback word-by-word for unusual PDF kerning/spacing
                     tokens = [t.strip() for t in match_text.split() if len(t.strip()) >= 3]
                     quads = []
                     for tok in tokens:
-                        quads.extend(page.search_for(tok, quads=True))
+                        quads.extend(page.search_for(tok, quads=True, flags=0))
 
                 if quads:
                     for q in quads:
@@ -247,7 +283,12 @@ def redact_pdf_file(
                 remaining_text = "\n".join((p.get_text("text") or "") for p in verify_doc)
                 remaining_low = remaining_text.lower()
                 for s in redacted_strings:
-                    if s.lower() in remaining_low:
+                    parts_to_check = (
+                        [c.strip() for c in re.split(r"[\r\n]+", s) if c.strip()]
+                        if ("\n" in s or "\r" in s)
+                        else [s]
+                    )
+                    if any(part.lower() in remaining_low for part in parts_to_check):
                         verified_scrubbed = False
                         logger.warning("[PDFRedactor] Verification detected residual string after redaction.")
                         break
