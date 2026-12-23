@@ -2026,27 +2026,49 @@
             badgeRow.appendChild(cPill);
           });
 
+          const fileRow = document.createElement("div");
+          fileRow.setAttribute("data-no-filecard", "true");
+          fileRow.style.cssText =
+            "display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--gov-border);border-radius:10px;background:var(--gov-bg-secondary);";
+
+          const fileMeta = document.createElement("div");
+          fileMeta.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1;";
+
+          const pdfBadge = document.createElement("span");
+          pdfBadge.className = "plaud-gov-pill plaud-gov-pill-default";
+          pdfBadge.textContent = "PDF";
+
+          const fileNameEl = document.createElement("span");
+          fileNameEl.style.cssText =
+            "font-size:13px;font-weight:600;color:var(--gov-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+          fileNameEl.textContent = res.filename || "redacted.pdf";
+          fileNameEl.title = res.filename || "redacted.pdf";
+
+          fileMeta.append(pdfBadge, fileNameEl);
+
           const actRow = document.createElement("div");
-          actRow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;";
+          actRow.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;flex-shrink:0;";
 
           const prevToggle = document.createElement("button");
           prevToggle.type = "button";
           prevToggle.className = "plaud-gov-btn plaud-gov-btn-sm";
-          prevToggle.textContent = tr("redactPreviewBtn");
+          prevToggle.textContent = "👁 " + tr("preview");
           prevToggle.addEventListener("click", function () {
             openRedactPreviewModal(res);
           });
 
           const dlLink = document.createElement("a");
           dlLink.className = "plaud-gov-btn plaud-gov-btn-sm plaud-gov-btn-primary";
+          dlLink.setAttribute("data-no-filecard", "true");
           dlLink.style.textDecoration = "none";
           dlLink.href = res.pdf_download_url || "#";
           dlLink.target = "_blank";
           dlLink.rel = "noopener noreferrer";
-          dlLink.textContent = tr("redactDownloadBtn") + " ↗";
+          dlLink.textContent = "⬇ " + tr("download");
 
           actRow.append(prevToggle, dlLink);
-          resBox.append(badgeRow, actRow);
+          fileRow.append(fileMeta, actRow);
+          resBox.append(badgeRow, fileRow);
 
           toolCard.appendChild(resBox);
         }
@@ -4104,13 +4126,14 @@
       const hdrActions = document.createElement("div");
       hdrActions.style.cssText = "display:flex;align-items:center;gap:8px;";
 
-      const openTabLink = document.createElement("a");
-      openTabLink.className = "plaud-gov-btn plaud-gov-btn-sm";
-      openTabLink.style.textDecoration = "none";
-      openTabLink.href = inlineUrl;
-      openTabLink.target = "_blank";
-      openTabLink.rel = "noopener noreferrer";
-      openTabLink.textContent = tr("openNewTab");
+      const openTabBtn = document.createElement("button");
+      openTabBtn.type = "button";
+      openTabBtn.className = "plaud-gov-btn plaud-gov-btn-sm";
+      openTabBtn.setAttribute("data-no-filecard", "true");
+      openTabBtn.textContent = tr("openNewTab");
+      openTabBtn.addEventListener("click", function () {
+        window.open(inlineUrl, "_blank", "noopener,noreferrer");
+      });
 
       const closeBtn = document.createElement("button");
       closeBtn.type = "button";
@@ -4119,7 +4142,7 @@
       closeBtn.textContent = "✕";
       closeBtn.addEventListener("click", closeRedactPreviewModal);
 
-      hdrActions.append(openTabLink, closeBtn);
+      hdrActions.append(openTabBtn, closeBtn);
       hdr.append(t, hdrActions);
 
       const frameWrap = document.createElement("div");

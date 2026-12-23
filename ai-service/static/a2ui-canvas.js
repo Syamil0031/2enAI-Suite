@@ -6478,13 +6478,13 @@
     const visitedBlocks = new Set();
 
     links.forEach((a) => {
-      if (a.closest("#plaud-a2ui-panel, #plaud-queue-panel, pre, code, [data-plaud-vtt-card], [data-plaud-doc-cards]")) {
+      if (a.closest("#plaud-a2ui-panel, #plaud-queue-panel, #plaud-gov-overlay, #plaud-gov-panel, .plaud-gov-modal-overlay, [data-redact-preview-modal], [data-no-filecard], pre, code, [data-plaud-vtt-card], [data-plaud-doc-cards]")) {
         return;
       }
       if (!parseDocLinkInfo(a.getAttribute("href") || "")) return;
 
       const block = resolveDocBlockContainer(a);
-      if (!block || visitedBlocks.has(block) || block.closest("#plaud-a2ui-panel, #plaud-queue-panel")) return;
+      if (!block || visitedBlocks.has(block) || block.closest("#plaud-a2ui-panel, #plaud-queue-panel, #plaud-gov-overlay, #plaud-gov-panel, .plaud-gov-modal-overlay, [data-redact-preview-modal], [data-no-filecard]")) return;
       visitedBlocks.add(block);
 
       const blockLinks = block.matches("a")
@@ -6498,7 +6498,7 @@
       const seenPaths = new Set();
       const docItems = [];
       blockLinks.forEach((linkEl) => {
-        if (linkEl.closest("#plaud-a2ui-panel, #plaud-queue-panel, pre, code, [data-plaud-vtt-card], [data-plaud-doc-cards]")) {
+        if (linkEl.closest("#plaud-a2ui-panel, #plaud-queue-panel, #plaud-gov-overlay, #plaud-gov-panel, .plaud-gov-modal-overlay, [data-redact-preview-modal], [data-no-filecard], pre, code, [data-plaud-vtt-card], [data-plaud-doc-cards]")) {
           return;
         }
         const info = parseDocLinkInfo(linkEl.getAttribute("href") || "");
@@ -12302,7 +12302,7 @@
       if (!window.__plaudGovHubLoaded && !document.getElementById("plaud-gov-hub-script")) {
         const script = document.createElement("script");
         script.id = "plaud-gov-hub-script";
-        script.src = `${API_BASE}/static/governance-hub.js?v=20261223a`;
+        script.src = `${API_BASE}/static/governance-hub.js?v=20261223b`;
         script.async = true;
         (document.head || document.documentElement).appendChild(script);
       }
