@@ -105,14 +105,40 @@ class TestAgent3TemplatePicker(unittest.TestCase):
                 "X-2enAI-LibreChat-Role": "USER",
             }
 
+            # Seed cached previews for krisa_d01..krisa_d18 in the isolated preview_dir
+            for idx in range(1, 19):
+                kid = f"krisa_d{idx:02d}"
+                self.tm.preview_png_path(kid).write_bytes(b"\x89PNG\r\n\x1a\nfake")
+                self.tm.preview_pdf_path(kid).write_bytes(b"%PDF-1.4\n%fake")
+
             # Staff can read /api/v1/templates/public
             r_pub = client.get("/api/v1/templates/public", headers=staff_headers)
             self.assertEqual(r_pub.status_code, 200, r_pub.text)
             body = r_pub.json()
             self.assertTrue(body["success"])
             self.assertEqual(body["agent_scope"], "agent_3")
-            ids = [x["id"] for x in body["templates"]]
-            self.assertIn(t1["id"], ids)
+            by_id = {x["id"]: x for x in body["templates"]}
+            self.assertIn(t1["id"], by_id)
+
+            # Built-in default template has no preview URLs
+            self.assertIsNone(by_id["default"]["preview_png_url"])
+            self.assertIsNone(by_id["default"]["preview_pdf_url"])
+
+            # All 18 KRISA templates expose valid cached preview_png_url and preview_pdf_url
+            for idx in range(1, 19):
+                kid = f"krisa_d{idx:02d}"
+                self.assertIn(kid, by_id, f"Missing {kid} in /api/v1/templates/public")
+                entry = by_id[kid]
+                self.assertTrue(entry["has_preview_png"], f"{kid} has_preview_png should be True")
+                self.assertTrue(entry["has_preview_pdf"], f"{kid} has_preview_pdf should be True")
+                self.assertTrue(
+                    str(entry["preview_png_url"] or "").endswith(f"/api/v1/templates/{kid}/preview.png"),
+                    f"Unexpected preview_png_url for {kid}: {entry['preview_png_url']}",
+                )
+                self.assertTrue(
+                    str(entry["preview_pdf_url"] or "").endswith(f"/api/v1/templates/{kid}/preview.pdf"),
+                    f"Unexpected preview_pdf_url for {kid}: {entry['preview_pdf_url']}",
+                )
 
             # Staff can save active selection for Agent 3
             r_sel = client.post(

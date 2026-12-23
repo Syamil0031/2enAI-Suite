@@ -12283,7 +12283,7 @@
       if (!window.__plaudTemplatePickerLoaded && !document.getElementById("plaud-template-picker-script")) {
         const tpScript = document.createElement("script");
         tpScript.id = "plaud-template-picker-script";
-        tpScript.src = `${API_BASE}/static/template-picker.js?v=20261218a`;
+        tpScript.src = `${API_BASE}/static/template-picker.js?v=20261223a`;
         tpScript.async = true;
         (document.head || document.documentElement).appendChild(tpScript);
       }

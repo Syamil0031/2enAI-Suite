@@ -10431,7 +10431,9 @@ async def list_public_templates(
     public_list = []
     for t in raw_templates:
         tid = t["id"]
-        is_builtin = tid == "default" or tid.startswith("krisa_")
+        is_default_builtin = tid == "default"
+        has_preview_png = bool(t.get("has_preview_png"))
+        has_preview_pdf = bool(t.get("has_preview_pdf"))
         public_list.append(
             {
                 "id": tid,
@@ -10444,15 +10446,16 @@ async def list_public_templates(
                 "department_code": t.get("department_code"),
                 "shared_with_departments": t.get("shared_with_departments") or [],
                 "is_default": bool(t.get("is_default")),
-                "has_preview_png": bool(t.get("has_preview_png")),
+                "has_preview_png": has_preview_png,
+                "has_preview_pdf": has_preview_pdf,
                 "preview_png_url": (
                     f"{PUBLIC_BASE_URL}/api/v1/templates/{tid}/preview.png"
-                    if (not is_builtin and t.get("has_preview_png"))
+                    if (not is_default_builtin and has_preview_png)
                     else None
                 ),
                 "preview_pdf_url": (
                     None
-                    if is_builtin
+                    if is_default_builtin
                     else f"{PUBLIC_BASE_URL}/api/v1/templates/{tid}/preview.pdf"
                 ),
                 "fields_schema": t.get("fields_schema") or [],

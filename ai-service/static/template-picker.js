@@ -317,6 +317,13 @@
           box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
           background: #ffffff;
         }
+        .plaud-tp-modal-body iframe {
+          width: 100%;
+          height: 460px;
+          border: 0;
+          border-radius: 6px;
+          background: #ffffff;
+        }
         .plaud-tp-modal-foot {
           padding: 10px 16px;
           display: flex;
@@ -405,10 +412,20 @@
       }
     }
 
+    function resolveApiUrl(url) {
+      if (!url) return "";
+      const s = String(url).trim();
+      if (!s) return "";
+      if (/^https?:\/\//i.test(s)) return s;
+      return API_BASE.replace(/\/+$/, "") + (s.startsWith("/") ? s : "/" + s);
+    }
+
     function openPreviewModal() {
       closePreviewModal();
+      const liveId =
+        selectEl && selectEl.value ? String(selectEl.value) : String(state.activeTemplateId || "default");
       const tpl = state.templates.find(function (x) {
-        return x.id === state.activeTemplateId;
+        return x.id === liveId;
       });
       if (!tpl) return;
 
@@ -433,6 +450,16 @@
       xBtn.addEventListener("click", closePreviewModal);
       hdr.append(titleSpan, xBtn);
 
+      const previewPngUrl = resolveApiUrl(tpl.preview_png_url);
+      const previewPdfUrl = resolveApiUrl(tpl.preview_pdf_url);
+
+      function buildPdfFrame(pdfUrl) {
+        const frame = document.createElement("iframe");
+        frame.src = pdfUrl + "#toolbar=0&navpanes=0&view=FitH";
+        frame.title = tpl.name;
+        return frame;
+      }
+
       const body = document.createElement("div");
       body.className = "plaud-tp-modal-body";
       if (tpl.id === "default") {
@@ -440,12 +467,24 @@
         note.style.fontSize = "13px";
         note.textContent = t("builtInNote");
         body.appendChild(note);
-      } else if (tpl.preview_png_url) {
+      } else if (previewPngUrl) {
         const img = document.createElement("img");
-        img.src = tpl.preview_png_url;
+        img.src = previewPngUrl;
         img.alt = tpl.name;
         img.loading = "lazy";
+        img.addEventListener("error", function () {
+          if (previewPdfUrl && tpl.has_preview_pdf) {
+            img.replaceWith(buildPdfFrame(previewPdfUrl));
+          } else {
+            const note = document.createElement("div");
+            note.style.fontSize = "13px";
+            note.textContent = t("noPreview");
+            img.replaceWith(note);
+          }
+        });
         body.appendChild(img);
+      } else if (previewPdfUrl && tpl.has_preview_pdf) {
+        body.appendChild(buildPdfFrame(previewPdfUrl));
       } else {
         const note = document.createElement("div");
         note.style.fontSize = "13px";
@@ -463,11 +502,11 @@
 
       const foot = document.createElement("div");
       foot.className = "plaud-tp-modal-foot";
-      if (tpl.preview_pdf_url) {
+      if (previewPdfUrl) {
         const pdfLink = document.createElement("a");
         pdfLink.className = "plaud-tp-btn";
         pdfLink.style.textDecoration = "none";
-        pdfLink.href = tpl.preview_pdf_url;
+        pdfLink.href = previewPdfUrl;
         pdfLink.target = "_blank";
         pdfLink.rel = "noopener noreferrer";
         pdfLink.textContent = t("openPdf") + " ↗";
