@@ -2882,7 +2882,6 @@
   let currentPdfBlobUrl = "";
   let pdfFetchAbortController = null;
   let pdfHeaderTitleEl = null;
-  let pdfTemplateBarHostEl = null;
   let pdfHeaderSubEl = null;
   let pdfPastRefBtnEl = null;
   let pdfCloseBtnEl = null;
@@ -3084,21 +3083,8 @@
     true
   );
 
-  function renderPdfTemplateBar() {
-    if (!pdfTemplateBarHostEl) return;
-    try {
-      pdfTemplateBarHostEl.textContent = "";
-      const tplBar = createTemplateSelectorBar(renderPdfTemplateBar);
-      tplBar.style.margin = "8px 12px 0 12px";
-      pdfTemplateBarHostEl.appendChild(tplBar);
-    } catch (err) {
-      console.error("[A2UI TemplateBar]", err);
-    }
-  }
-
   function syncPdfPreviewLanguage() {
     if (pdfHeaderTitleEl) pdfHeaderTitleEl.textContent = t("pdfPreviewTitle");
-    renderPdfTemplateBar();
     if (pdfPastRefBtnEl) {
       pdfPastRefBtnEl.textContent = t("pastRefHeaderBtn");
       pdfPastRefBtnEl.title = t("pastRefTooltip");
@@ -3474,7 +3460,6 @@
       pdfQfSurface = currentSurface;
       pdfQfJobId = currentSurface.job_id || currentJobId;
       syncSelectedTemplateFromSurface(currentSurface);
-      renderPdfTemplateBar();
       const safeDocx = sanitizeHttpUrl(currentSurface.docx_download_url || curDm.docx_download_url);
       if (safeDocx && pdfDocxDownloadLinkEl) {
         pdfDocxDownloadLinkEl.href = safeDocx;
@@ -3494,7 +3479,6 @@
         pdfQfSurface = surface;
         pdfQfJobId = surface.job_id;
         syncSelectedTemplateFromSurface(surface);
-        renderPdfTemplateBar();
         const safeDocx = sanitizeHttpUrl(surface.docx_download_url || surface.dataModel?.docx_download_url);
         if (safeDocx && pdfDocxDownloadLinkEl) {
           pdfDocxDownloadLinkEl.href = safeDocx;
@@ -3568,10 +3552,6 @@
     headerActions.appendChild(pdfCloseBtnEl);
     header.appendChild(headerActions);
 
-    pdfTemplateBarHostEl = document.createElement("div");
-    pdfTemplateBarHostEl.style.cssText = "flex-shrink:0;";
-    renderPdfTemplateBar();
-
     pdfQuickFillHostEl = document.createElement("div");
     pdfQuickFillHostEl.style.cssText = "flex-shrink:0;max-height:42vh;overflow-y:auto;display:none;";
 
@@ -3600,7 +3580,7 @@
     setButtonIconLabel(pdfNewTabLinkEl, SVG.externalLink, t("openNewTab"));
 
     footer.append(pdfDownloadLinkEl, pdfDocxDownloadLinkEl, pdfNewTabLinkEl);
-    pdfView.append(header, pdfTemplateBarHostEl, pdfQuickFillHostEl, pdfBodyEl, footer);
+    pdfView.append(header, pdfQuickFillHostEl, pdfBodyEl, footer);
   }
 
   async function loadPdfIntoIframe(inlineUrl) {
@@ -12287,13 +12267,7 @@
   }
 
   window.addEventListener("plaud:templates-updated", function () {
-    loadDocumentTemplates(true).then(function () {
-      if (typeof renderPdfTemplateBar === "function") {
-        try {
-          renderPdfTemplateBar();
-        } catch (_err) {}
-      }
-    });
+    loadDocumentTemplates(true);
   });
 
   // Load Admin & HOD Governance Hub + Agent 3 Template Picker with cache-busting params
